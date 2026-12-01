@@ -1,3 +1,5 @@
+import { useEffect, useState } from "react";
+
 import type {
   BloomLevel,
   DiagramStimulus,
@@ -8,7 +10,7 @@ import type {
   PedagogySnapshot,
   SvgStimulus,
 } from "../../api/adaptiveLearning";
-import { apiClient } from "../../api/client";
+import { useDocumentFigure } from "../../hooks/queries";
 import { Badge, Card } from "../ui";
 import { SafeMarkdown } from "./SafeMarkdown";
 
@@ -128,17 +130,28 @@ export function SvgFigure({ stimulus }: { stimulus: SvgStimulus }) {
   );
 }
 
-// The URL is built here from a numeric ID, never taken from the LLM.
+// Requested by numeric ID only; <img src> alone would not send the session token.
 export function DocumentFigure({ stimulus }: { stimulus: FigureStimulus }) {
-  const src = `${apiClient.defaults.baseURL ?? ""}/documents/figures/${Number(stimulus.asset_id)}`;
+  const figure = useDocumentFigure(Number(stimulus.asset_id));
+  const [src, setSrc] = useState<string>();
+
+  useEffect(() => {
+    if (!figure.data) return;
+    const url = URL.createObjectURL(figure.data);
+    setSrc(url);
+    return () => URL.revokeObjectURL(url);
+  }, [figure.data]);
+
   return (
     <figure className="space-y-2">
-      <img
-        src={src}
-        alt={stimulus.text_alternative}
-        loading="lazy"
-        className="mx-auto max-h-[28rem] w-full rounded-control bg-white object-contain"
-      />
+      {src ? (
+        <img
+          src={src}
+          alt={stimulus.text_alternative}
+          className="mx-auto max-h-[28rem] w-full rounded-control bg-white object-contain"
+        />
+      ) : null}
+      {figure.isError ? <p className="text-sm text-text-muted">No se pudo cargar la figura.</p> : null}
       <figcaption className="text-sm text-text-muted">{stimulus.text_alternative}</figcaption>
     </figure>
   );

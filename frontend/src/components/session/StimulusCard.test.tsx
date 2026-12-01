@@ -1,10 +1,35 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { FigureStimulus, SvgStimulus } from "../../api/adaptiveLearning";
+import type { FigureStimulus, LessonStimulus, SvgStimulus } from "../../api/adaptiveLearning";
+import { apiClient } from "../../api/client";
 import { StimulusCard } from "./LessonBlocks";
 
 const base = { title: "Ciclo del agua", objective_ids: ["ciclo"] };
+const figure: FigureStimulus = {
+  ...base,
+  id: "figura",
+  kind: "figure",
+  origin: "derived",
+  source_id: "fragment-1",
+  asset_id: 7,
+  text_alternative: "Diagrama del libro.",
+};
+
+function renderCard(stimulus: LessonStimulus) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <StimulusCard stimulus={stimulus} />
+    </QueryClientProvider>,
+  );
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 describe("StimulusCard images", () => {
   it("shows an AI drawing only as an image data URI, never as inline markup", () => {
@@ -16,7 +41,7 @@ describe("StimulusCard images", () => {
       svg: "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'><text>Nube → lluvia</text></svg>",
       text_alternative: "Nube y lluvia.",
     };
-    const { container } = render(<StimulusCard stimulus={svg} />);
+    const { container } = renderCard(svg);
 
     const image = screen.getByRole("img", { name: "Nube y lluvia." });
     expect(image.getAttribute("src")).toMatch(/^data:image\/svg\+xml;base64,/);
@@ -24,20 +49,22 @@ describe("StimulusCard images", () => {
     expect(container.querySelector("svg text")).toBeNull();
   });
 
-  it("loads a document figure from the backend by its numeric ID", () => {
-    const figure: FigureStimulus = {
-      ...base,
-      id: "figura",
-      kind: "figure",
-      origin: "derived",
-      source_id: "fragment-1",
-      asset_id: 7,
-      text_alternative: "Diagrama del libro.",
-    };
-    render(<StimulusCard stimulus={figure} />);
+  it("downloads a document figure through the authenticated client and shows it as a blob", async () => {
+    const get = vi.spyOn(apiClient, "get").mockResolvedValue({ data: new Blob(["png"]) });
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => "blob:figure-7", revokeObjectURL: vi.fn() }));
 
-    expect(screen.getByRole("img", { name: "Diagrama del libro." }).getAttribute("src")).toMatch(
-      /\/documents\/figures\/7$/,
-    );
+    renderCard(figure);
+
+    const image = await screen.findByRole("img", { name: "Diagrama del libro." });
+    expect(image.getAttribute("src")).toBe("blob:figure-7");
+    expect(get).toHaveBeenCalledWith("/documents/figures/7", { responseType: "blob" });
+  });
+
+  it("says so when the figure cannot be downloaded", async () => {
+    vi.spyOn(apiClient, "get").mockRejectedValue(new Error("404"));
+
+    renderCard(figure);
+
+    expect(await screen.findByText("No se pudo cargar la figura.")).toBeInTheDocument();
   });
 });

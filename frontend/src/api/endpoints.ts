@@ -54,6 +54,8 @@ export const api = {
   },
   deleteDocument: (id: number) =>
     apiClient.delete<void>(`/documents/${id}`).then(() => undefined),
+  getDocumentFigure: (assetId: number) =>
+    apiClient.get<Blob>(`/documents/figures/${assetId}`, { responseType: "blob" }).then((r) => r.data),
 
   // Goals
   listGoals: () => apiClient.get<GoalDTO[]>("/goals").then((r) => r.data),

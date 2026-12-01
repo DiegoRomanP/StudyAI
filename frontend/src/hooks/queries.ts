@@ -95,6 +95,14 @@ function mergeDocumentLists(
   return [...documentsById.values()];
 }
 
+export function useDocumentFigure(assetId: number) {
+  return useQuery({
+    queryKey: ["document-figure", assetId],
+    queryFn: () => api.getDocumentFigure(assetId),
+    staleTime: Infinity,
+  });
+}
+
 export function useDocuments() {
   return useQuery({
     queryKey: DOCUMENTS_QUERY_KEY,
