@@ -24,7 +24,7 @@ normal credential flow without a key (save → model → test → activate), lik
 - Model discovery (`GET /llm-settings/{p}/models`, cached 60 s): Claude aliases, `opencode models` (free
   `opencode/*-free` first), `pi --list-models`, `codex debug models` (visibility `list`). Pi lists its whole
   catalog, not only logged-in providers: the credential test is what proves a model works.
-- They have `supports_images` and `rich_content` (figuras y estímulos SVG, ver
+- They have `supports_images` and `rich_content` (figuras; los visuales SVG ya no dependen de esto, ver
   [../documentos/ingesta-y-figuras.md](../documentos/ingesta-y-figuras.md)).
 - **Self-hosted only**: personal subscriptions must not serve other users. In `saas` the catalog omits them
   and `build_provider`/`complete`/`list_models` raise `LLM_UNSUPPORTED_CONFIGURATION`.

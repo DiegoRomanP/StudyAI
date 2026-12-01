@@ -8,6 +8,9 @@
   enlaces del LLM siguen **bloqueados**.
 - **SVG de estímulos v2**: solo como `<img>` con data URI (`SvgFigure` en `LessonBlocks.tsx`), nunca inline
   en el DOM. El backend ya lo sanea (ver [../backend/documentos/ingesta-y-figuras.md](../backend/documentos/ingesta-y-figuras.md)).
+- **Visual por pasos** (`VisualPlayer`, `lib/svgImage.ts`): el SVG saneado se parsea con `DOMParser` sin
+  insertarlo, se ocultan los grupos de pasos posteriores y se serializa a otro data URI. No anima al cargar;
+  «Reproducir» crea una imagen nueva. Con `prefers-reduced-motion` no hay botón ni elementos `animate*`.
 - **Figuras del documento**: se piden por el ID numérico (`DocumentFigure` → `useDocumentFigure`) con
   `apiClient`, que envía el token, y se muestran como object URL (`img-src blob:` de la CSP). Nunca se usa
   texto del LLM como URL.

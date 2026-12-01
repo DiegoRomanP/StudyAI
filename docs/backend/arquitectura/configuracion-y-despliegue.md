@@ -13,6 +13,9 @@ boots with no `.env` at all. Note `CORS_ORIGINS` and `REVIEW_INTERVALS_DAYS` use
 `field_validator` to accept plain comma-separated strings — pydantic-settings would otherwise try
 `json.loads()` on them first and crash on boot.
 
+`VISUALS_PER_PLAN` (4 por defecto, 0–12; `0` apaga) limita las sesiones con visual dibujado por la IA, que
+gasta tokens de salida (ver [../documentos/ingesta-y-figuras.md](../documentos/ingesta-y-figuras.md)).
+
 `MAX_PDF_PAGES` (200 por defecto) limita las páginas de un PDF subido (ver [../documentos/ingesta-y-figuras.md](../documentos/ingesta-y-figuras.md)).
 
 `Settings` reads the **repo-root `.env`** and then `backend/.env` (the latter wins; both git-ignored).

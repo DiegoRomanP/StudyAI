@@ -432,7 +432,7 @@ def _demo_visual(topic: str, objective_ids: list[str]) -> dict:
             f"<g id='paso-{index + 1}'>{arrow}"
             f"<rect x='{x}' y='90' width='100' height='60' rx='8' fill='#dbeafe' stroke='#1e3a8a'>"
             "<animate attributeName='stroke-width' values='1;5;2' dur='1.5s' repeatCount='2'/></rect>"
-            f"<text x='{x + 50}' y='125' text-anchor='middle' font-size='14' fill='#101a30'>{label}</text></g>"
+            f"<text x='{x + 50}' y='125' text-anchor='middle' font-family='sans-serif' font-size='14' fill='#101a30'>{label}</text></g>"
         )
     return {
         "id": "visual-demo", "kind": "svg", "title": "Visual simulado", "objective_ids": objective_ids,

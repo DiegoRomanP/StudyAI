@@ -75,7 +75,7 @@ VISUAL (opcional, como máximo uno en stimuli). Decide en este orden:
  "steps":[{"group_id":"paso-1","caption":"..."},{"group_id":"paso-2","caption":"..."}],
  "svg":"<svg viewBox='0 0 400 240'><g id='paso-1'>...</g><g id='paso-2'>...</g></svg>","text_alternative":"..."}
 Reglas del svg: viewBox '0 0 400 H' con H entre 200 y 300; comillas simples en los atributos; texto
-oscuro (fill #101a30) de font-size 12 o más sobre rellenos claros; como máximo 12 textos; estático hasta
+oscuro (fill #101a30) sans-serif de font-size 12 o más sobre rellenos claros; como máximo 12 textos; estático hasta
 8000 caracteres y 40 formas o textos, animado hasta 12000 y 60. Cada group_id es un <g id> propio, sin
 anidar. Solo animate, animateTransform y animateMotion, con dur de 8s o menos, begin numérico y
 repeatCount de 3 o menos. Sin animación el dibujo debe quedar completo: los atributos base muestran el
