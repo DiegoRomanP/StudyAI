@@ -27,3 +27,23 @@ def test_raises_on_unrecoverable_output():
 def test_raises_on_empty():
     with pytest.raises(LLMError):
         parse_llm_json("")
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        (r'{"latex": "\sqrt{x}"}', {"latex": r"\sqrt{x}"}),
+        (r'{"latex": "\alpha + \left(x\right)"}', {"latex": "\\alpha + \\left(x\right)"}),
+        (r'{"latex": "\Big(x\Bigg) \Rightarrow \Re(z)"}', {"latex": r"\Big(x\Bigg) \Rightarrow \Re(z)"}),
+        (r'{"latex": "\(x^2\)"}', {"latex": r"\(x^2\)"}),
+        (r'{"latex": "\uparrow"}', {"latex": r"\uparrow"}),
+        (r'{"latex": "\\sqrt{x}", "ok": "\alpha"}', {"latex": r"\sqrt{x}", "ok": r"\alpha"}),
+        (r'{"a": "\sqrt{2}", "b": "\u00e1",}', {"a": r"\sqrt{2}", "b": "á"}),
+        (
+            r'{"s": "Hola \"mundo\"\n\\sqrt{x}\t\u00e1\left(",}',
+            {"s": 'Hola "mundo"\n\\sqrt{x}\tá\\left('},
+        ),
+    ],
+)
+def test_repairs_invalid_json_escapes_preserving_valid_escapes(raw, expected):
+    assert parse_llm_json(raw) == expected
