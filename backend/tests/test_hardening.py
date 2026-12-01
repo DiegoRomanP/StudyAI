@@ -91,6 +91,7 @@ _PRODUCTION_OK = dict(
     SECRET_KEY="a-long-random-secret", CORS_ORIGINS=["https://studyinflow.app"],
     DATABASE_URL="postgresql+psycopg://u:p@db.example:5432/postgres",
     SAAS_LLM_PROVIDER="gemini", GEMINI_API_KEY="gem",
+    PUBLIC_APP_URL="https://studyinflow.app", PUBLIC_API_URL="https://api.studyinflow.app",
 )
 
 
@@ -115,6 +116,9 @@ def test_complete_production_config_boots():
         ({"CORS_ORIGINS": ["*"]}, "CORS_ORIGINS"),
         ({"CORS_ORIGINS": ["http://localhost:5173"]}, "CORS_ORIGINS"),
         ({"GEMINI_API_KEY": ""}, "GEMINI_API_KEY"),
+        ({"PUBLIC_APP_URL": "http://localhost:5173"}, "PUBLIC_APP_URL"),
+        ({"PUBLIC_API_URL": "http://api.studyinflow.app"}, "PUBLIC_API_URL"),
+        ({"PUBLIC_API_URL": "https://127.0.0.1:8001"}, "PUBLIC_API_URL"),
         ({"SAAS_LLM_PROVIDER": "anthropic", "ANTHROPIC_API_KEY": ""}, "ANTHROPIC_API_KEY"),
     ],
 )

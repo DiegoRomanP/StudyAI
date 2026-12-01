@@ -5,7 +5,6 @@ from __future__ import annotations
 import io
 import uuid
 
-import fitz
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import delete
@@ -127,6 +126,7 @@ def test_history_only_has_the_current_users_rows_newest_first(client):
 
 
 def _pdf(pages: int, password: str | None = None) -> bytes:
+    fitz = pytest.importorskip("fitz")
     doc = fitz.open()
     for i in range(pages):
         doc.new_page().insert_text((72, 72), f"Pagina {i} con texto suficiente para indexar.")

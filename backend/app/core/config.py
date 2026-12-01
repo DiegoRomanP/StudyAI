@@ -245,6 +245,10 @@ class Settings(BaseSettings):
             problems.append(f"SAAS_LLM_PROVIDER={self.SAAS_LLM_PROVIDER} exige {variable}")
         if any(o == "*" or "localhost" in o or "127.0.0.1" in o for o in self.CORS_ORIGINS):
             problems.append("CORS_ORIGINS no admite '*' ni localhost en producción")
+        for variable in ("PUBLIC_APP_URL", "PUBLIC_API_URL"):
+            url = getattr(self, variable).strip().lower()
+            if not url.startswith("https://") or "localhost" in url or "127.0.0.1" in url:
+                problems.append(f"{variable} debe ser la URL pública https")
         if problems:
             raise ValueError("Configuración de producción incompleta: " + "; ".join(problems) + ".")
         return self

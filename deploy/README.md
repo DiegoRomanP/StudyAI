@@ -18,6 +18,8 @@ Pasos que se hacen **una sola vez** en la VM. Después, cada despliegue es `depl
    APP_ENV=production
    SECRET_KEY=<cadena aleatoria larga: openssl rand -hex 32>
    CORS_ORIGINS=https://studyinflow.app
+   PUBLIC_APP_URL=https://studyinflow.app
+   PUBLIC_API_URL=https://api.studyinflow.app
    DATABASE_URL=<Supabase session pooler, postgresql+psycopg://...>
    VECTOR_BACKEND=pgvector
    AUTH_MODE=supabase
