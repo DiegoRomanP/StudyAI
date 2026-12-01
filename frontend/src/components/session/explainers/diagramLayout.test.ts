@@ -24,12 +24,14 @@ function graph(count: number, edgeCount: number) {
 }
 
 describe("wrapLabel", () => {
-  it("keeps every character and never exceeds the width", () => {
-    for (const label of LABELS) {
-      const lines = wrapLabel(label, 110);
+  it("wraps at whitespace within maxWidth and never splits a single word", () => {
+    const multi = "Fotosíntesis de las plantas verdes en presencia de luz solar";
+    const wrapped = wrapLabel(multi, 130);
+    expect(wrapped.join(" ")).toBe(multi);
+    expect(Math.max(...wrapped.map((line) => textWidth(line)))).toBeLessThanOrEqual(130);
 
-      expect(lines.join("").replace(/ /g, "")).toBe(label.replace(/ /g, ""));
-      expect(Math.max(...lines.map(textWidth))).toBeLessThanOrEqual(110);
+    for (const singleWord of ["W".repeat(60), "Electroencefalografistamente".repeat(2), "Sol"]) {
+      expect(wrapLabel(singleWord, 110)).toEqual([singleWord]);
     }
   });
 });
@@ -39,8 +41,10 @@ describe.each(LAYOUTS)("layoutDiagram %s", (layout) => {
     for (let count = 2; count <= 8; count += 1) {
       for (let edgeCount = 0; edgeCount <= 10; edgeCount += 1) {
         const input = graph(count, edgeCount);
-        const { width, height, boxes, edges } = layoutDiagram({ layout, ...input });
+        const { width, height, fontSize, lineHeight, boxes, edges } = layoutDiagram({ layout, ...input });
 
+        expect(fontSize).toBeGreaterThanOrEqual(13);
+        expect(fontSize).toBeLessThanOrEqual(16);
         expect(boxes.map((box) => box.node.id).sort()).toEqual(input.nodes.map((node) => node.id));
         expect(edges).toHaveLength(input.edges.length);
         for (const box of boxes) {
@@ -48,8 +52,10 @@ describe.each(LAYOUTS)("layoutDiagram %s", (layout) => {
           expect(box.y).toBeGreaterThanOrEqual(0);
           expect(box.x + box.width).toBeLessThanOrEqual(width);
           expect(box.y + box.height).toBeLessThanOrEqual(height);
-          expect(Math.max(...box.lines.map(textWidth))).toBeLessThanOrEqual(box.width - DIAGRAM.padX * 2);
-          expect(box.height).toBeGreaterThanOrEqual(box.lines.length * DIAGRAM.lineHeight + DIAGRAM.padY * 2);
+          expect(Math.max(...box.lines.map((line) => textWidth(line, fontSize)))).toBeLessThanOrEqual(
+            box.width - DIAGRAM.padX * 2,
+          );
+          expect(box.height).toBeGreaterThanOrEqual(box.lines.length * lineHeight + DIAGRAM.padY * 2);
         }
         boxes.forEach((a, index) =>
           boxes.slice(index + 1).forEach((b) => {
@@ -67,6 +73,57 @@ describe.each(LAYOUTS)("layoutDiagram %s", (layout) => {
         }
       }
     }
+  });
+});
+
+describe("layoutDiagram responsive sizing", () => {
+  it("shrinks font down to 13px before collapsing two columns to one at 320px", () => {
+    const word14 = "Comunicación";
+    const mild = layoutDiagram(
+      {
+        layout: "compare",
+        nodes: [
+          { id: "a", label: word14 },
+          { id: "b", label: "Respuesta" },
+        ],
+        edges: [],
+      },
+      260,
+    );
+    expect(mild.fontSize).toBeGreaterThanOrEqual(13);
+    expect(mild.width).toBe(260);
+
+    const longWord = "Desoxirribonucleico";
+    const collapsed = layoutDiagram(
+      {
+        layout: "compare",
+        nodes: [
+          { id: "a", label: longWord },
+          { id: "b", label: "ARN" },
+        ],
+        edges: [],
+      },
+      320,
+    );
+    expect(collapsed.width).toBe(320);
+    expect(collapsed.fontSize).toBeGreaterThanOrEqual(13);
+    expect(new Set(collapsed.boxes.map((box) => box.x)).size).toBe(1);
+    expect(collapsed.boxes[0].lines).toEqual([longWord]);
+  });
+
+  it("widens the svg when a single word still exceeds single-column width at 13px", () => {
+    const huge = "Electroencefalografistamente".repeat(2);
+    const wide = layoutDiagram(
+      {
+        layout: "process",
+        nodes: [{ id: "a", label: huge }],
+        edges: [],
+      },
+      320,
+    );
+    expect(wide.fontSize).toBe(13);
+    expect(wide.width).toBeGreaterThan(320);
+    expect(wide.boxes[0].lines).toEqual([huge]);
   });
 });
 

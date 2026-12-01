@@ -1,4 +1,7 @@
 import type { ExplainerStimulus } from "../../../api/adaptiveLearning";
+import { textWidth } from "../../../lib/textWidth";
+
+export { textWidth };
 
 type Node = ExplainerStimulus["nodes"][number];
 type Edge = ExplainerStimulus["edges"][number];
@@ -28,44 +31,33 @@ export const DIAGRAM = {
   spineX: 12,
 } as const;
 
-const { width: WIDTH } = DIAGRAM;
+const FONT_SIZES = [16, 15, 14, 13] as const;
+const MIN_WIDTH = 240;
 const PAIR_MARGIN = 8;
 const PAIR_GUTTER = 22;
 const SINGLE_MARGIN = 24;
 const TIMELINE_LEFT = 32;
 
-export function textWidth(text: string): number {
-  let em = 0;
-  for (const char of text) {
-    if (/[ .,:;'!|()ijlI[\]]/.test(char)) em += 0.36;
-    else if (/[mwMW@%—]/.test(char)) em += 1;
-    else if (char.codePointAt(0)! >= 0x2e80) em += 1.25;
-    else if (/[\p{Lu}\d]/u.test(char)) em += 0.74;
-    else em += 0.62;
-  }
-  return em * DIAGRAM.fontSize;
+function wordsOf(text: string): string[] {
+  return text.trim().split(/\s+/).filter(Boolean);
 }
 
-export function wrapLabel(label: string, maxWidth: number): string[] {
+export function wrapLabel(label: string, maxWidth: number, fontSize: number = DIAGRAM.fontSize): string[] {
+  const words = wordsOf(label);
+  if (words.length === 0) return [""];
   const lines: string[] = [];
   let line = "";
-  for (const word of label.trim().split(/\s+/)) {
+  for (const word of words) {
     const joined = line ? `${line} ${word}` : word;
-    if (textWidth(joined) <= maxWidth) {
+    if (textWidth(joined, fontSize) <= maxWidth) {
       line = joined;
-      continue;
-    }
-    if (line) lines.push(line);
-    line = "";
-    for (const char of word) {
-      if (line && textWidth(line + char) > maxWidth) {
-        lines.push(line);
-        line = "";
-      }
-      line += char;
+    } else {
+      if (line) lines.push(line);
+      line = word;
     }
   }
-  return [...lines, line];
+  if (line) lines.push(line);
+  return lines;
 }
 
 function pairs(nodes: Node[]): Row[] {
@@ -112,16 +104,68 @@ function toRows(layout: ExplainerStimulus["layout"], nodes: Node[], edges: Edge[
   }
 }
 
-function horizontal(layout: ExplainerStimulus["layout"], column: Column) {
+function horizontal(layout: ExplainerStimulus["layout"], column: Column, svgWidth: number) {
   if (column !== 0) {
-    const width = (WIDTH - PAIR_MARGIN * 2 - PAIR_GUTTER) / 2;
-    return { x: column === -1 ? PAIR_MARGIN : WIDTH - PAIR_MARGIN - width, width };
+    const width = (svgWidth - PAIR_MARGIN * 2 - PAIR_GUTTER) / 2;
+    return { x: column === -1 ? PAIR_MARGIN : svgWidth - PAIR_MARGIN - width, width };
   }
   const x = layout === "timeline" ? TIMELINE_LEFT : SINGLE_MARGIN;
-  return { x, width: WIDTH - x - SINGLE_MARGIN };
+  return { x, width: svgWidth - x - SINGLE_MARGIN };
 }
 
-function edgePath(from: DiagramBox, to: DiagramBox): string {
+function fitsRows(
+  rows: Row[],
+  layout: ExplainerStimulus["layout"],
+  svgWidth: number,
+  fontSize: number,
+): boolean {
+  return rows.every((slots) =>
+    slots.every((node, slot) => {
+      if (!node) return true;
+      const column: Column = slots.length === 1 ? 0 : slot === 0 ? -1 : 1;
+      const maxWidth = horizontal(layout, column, svgWidth).width - DIAGRAM.padX * 2;
+      return wordsOf(node.label).every((word) => textWidth(word, fontSize) <= maxWidth);
+    }),
+  );
+}
+
+function resolveFit(
+  layout: ExplainerStimulus["layout"],
+  nodes: Node[],
+  edges: Edge[],
+  containerWidth: number,
+) {
+  const initialWidth =
+    Number.isFinite(containerWidth) && containerWidth > 0 ? Math.max(MIN_WIDTH, Math.round(containerWidth)) : DIAGRAM.width;
+  const baseRows = toRows(layout, nodes, edges);
+
+  for (const fontSize of FONT_SIZES) {
+    if (fitsRows(baseRows, layout, initialWidth, fontSize)) {
+      return { rows: baseRows, svgWidth: initialWidth, fontSize };
+    }
+  }
+
+  const hasTwoColumns = baseRows.some((slots) => slots.length > 1);
+  const singleRows = hasTwoColumns
+    ? (layout === "hierarchy" ? levels(nodes, edges).flat() : nodes).map((node) => [node] as Row)
+    : baseRows;
+
+  if (hasTwoColumns) {
+    for (const fontSize of FONT_SIZES) {
+      if (fitsRows(singleRows, layout, initialWidth, fontSize)) {
+        return { rows: singleRows, svgWidth: initialWidth, fontSize };
+      }
+    }
+  }
+
+  const minFontSize = FONT_SIZES[FONT_SIZES.length - 1];
+  const marginLeft = layout === "timeline" ? TIMELINE_LEFT : SINGLE_MARGIN;
+  const maxWord = Math.max(0, ...nodes.flatMap((node) => wordsOf(node.label)).map((word) => textWidth(word, minFontSize)));
+  const svgWidth = Math.max(initialWidth, Math.ceil(maxWord + marginLeft + SINGLE_MARGIN + DIAGRAM.padX * 2));
+  return { rows: singleRows, svgWidth, fontSize: minFontSize };
+}
+
+function edgePath(from: DiagramBox, to: DiagramBox, svgWidth: number): string {
   const middle = (box: DiagramBox) => box.y + box.height / 2;
   const center = (box: DiagramBox) => box.x + box.width / 2;
   const distance = to.row - from.row;
@@ -137,13 +181,13 @@ function edgePath(from: DiagramBox, to: DiagramBox): string {
   if (from.column === to.column) {
     const left = from.column === -1;
     const side = (box: DiagramBox) => box.x + (left ? 0 : box.width);
-    const outer = left ? 0 : WIDTH;
+    const outer = left ? 0 : svgWidth;
     const loop = from === to ? 10 : 0;
     const start = middle(from) - loop;
     const end = middle(to) + loop;
     return `M ${side(from)} ${start} C ${outer} ${start} ${outer} ${end} ${side(to)} ${end}`;
   }
-  const gutter = WIDTH / 2;
+  const gutter = svgWidth / 2;
   const anchor = (box: DiagramBox, other: DiagramBox) =>
     box.column === 0
       ? { x: gutter, y: box.y + (other.row > box.row ? box.height : 0) }
@@ -153,19 +197,26 @@ function edgePath(from: DiagramBox, to: DiagramBox): string {
   return `M ${start.x} ${start.y} C ${gutter} ${start.y} ${gutter} ${end.y} ${end.x} ${end.y}`;
 }
 
-export function layoutDiagram({ layout, nodes, edges }: Pick<ExplainerStimulus, "layout" | "nodes" | "edges">) {
+export function layoutDiagram(
+  { layout, nodes, edges }: Pick<ExplainerStimulus, "layout" | "nodes" | "edges">,
+  containerWidth: number = DIAGRAM.width,
+) {
+  const { rows, svgWidth, fontSize } = resolveFit(layout, nodes, edges, containerWidth);
+  const lineHeight = fontSize + 4;
   const boxes: DiagramBox[] = [];
   let top = 2;
-  toRows(layout, nodes, edges).forEach((slots, row) => {
+
+  rows.forEach((slots, row) => {
     const placed = slots.flatMap((node, slot) => {
       if (!node) return [];
       const column: Column = slots.length === 1 ? 0 : slot === 0 ? -1 : 1;
-      const { x, width } = horizontal(layout, column);
-      const lines = wrapLabel(node.label, width - DIAGRAM.padX * 2);
+      const { x, width } = horizontal(layout, column, svgWidth);
+      const lines = wrapLabel(node.label, width - DIAGRAM.padX * 2, fontSize);
       const iconHeight = node.icon ? DIAGRAM.icon + DIAGRAM.iconGap : 0;
-      const height = DIAGRAM.padY * 2 + iconHeight + lines.length * DIAGRAM.lineHeight;
+      const height = DIAGRAM.padY * 2 + iconHeight + lines.length * lineHeight;
       return [{ node, row, column, x, y: top, width, height, lines }];
     });
+    if (placed.length === 0) return;
     const height = Math.max(...placed.map((box) => box.height));
     boxes.push(...placed.map((box) => ({ ...box, height })));
     top += height + DIAGRAM.rowGap;
@@ -175,7 +226,14 @@ export function layoutDiagram({ layout, nodes, edges }: Pick<ExplainerStimulus, 
   const links = edges.flatMap((edge) => {
     const from = byId.get(edge.from_id);
     const to = byId.get(edge.to_id);
-    return from && to ? [{ ...edge, path: edgePath(from, to) }] : [];
+    return from && to ? [{ ...edge, path: edgePath(from, to, svgWidth) }] : [];
   });
-  return { width: WIDTH, height: top - DIAGRAM.rowGap + 2, boxes, edges: links };
+  return {
+    width: svgWidth,
+    height: boxes.length === 0 ? 0 : top - DIAGRAM.rowGap + 2,
+    fontSize,
+    lineHeight,
+    boxes,
+    edges: links,
+  };
 }

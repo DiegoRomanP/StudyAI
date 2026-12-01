@@ -1,15 +1,22 @@
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, XAxis, YAxis } from "recharts";
 
 import type { FunctionPlotStimulus } from "../../../api/adaptiveLearning";
+import { textWidth } from "../../../lib/textWidth";
 
 const AXIS_TICK = { fontSize: 12, fill: "rgb(var(--color-text-muted))" };
 const AXIS_STROKE = "rgb(var(--color-line))";
 const PREVIOUS_DASHES = ["8 4", "2 4", "12 4 2 4", "16 6", "5 2", "10 3 2 3 2 3"];
+const COMPACT_NUMBER = new Intl.NumberFormat("es", {
+  notation: "compact",
+  maximumSignificantDigits: 4,
+});
 
 interface FunctionPlotProps {
   stimulus: FunctionPlotStimulus;
   step: number;
   reduceMotion: boolean;
+  animate?: "none" | "step";
+  hidden?: string[];
 }
 
 function lineStyle(index: number, current: boolean) {
@@ -23,23 +30,62 @@ function lineStyle(index: number, current: boolean) {
 }
 
 function yDomain(series: FunctionPlotStimulus["series"]): [number, number] {
-  const values = series.flat().map((point) => point.y);
+  const values = series
+    .flat()
+    .map((point) => point.y)
+    .filter((value): value is number => typeof value === "number" && Number.isFinite(value));
   if (values.length === 0) return [0, 1];
   const min = Math.min(...values);
   const max = Math.max(...values);
   return min === max ? [min - 1, max + 1] : [min, max];
 }
 
-function formatTick(value: number) {
-  return String(Number(value.toPrecision(6)));
+function formatTick(value: number): string {
+  if (!Number.isFinite(value)) return "";
+  if (value === 0) return "0";
+  const abs = Math.abs(value);
+  if (abs >= 1e-3 && abs < 1e12) return COMPACT_NUMBER.format(value);
+  return value.toExponential(1);
 }
 
-export function FunctionPlot({ stimulus, step, reduceMotion }: FunctionPlotProps) {
-  const { parameter, values, series, x_min, x_max, x_label, y_label, steps } = stimulus;
+export function FunctionPlot({
+  stimulus,
+  step,
+  reduceMotion,
+  animate = "step",
+  hidden,
+}: FunctionPlotProps) {
+  const { parameter, values, series, x_min, x_max, y_min, y_max, x_label, y_label, steps } = stimulus;
   const current = Number(steps[step]?.focus);
   const cited = new Set(steps.slice(0, step + 1).map(({ focus }) => Number(focus)));
-  const visible = values.map((_, index) => index).filter((index) => cited.has(index));
+  const hiddenSet = new Set(hidden ?? []);
+  const visible = values
+    .map((_, index) => index)
+    .filter((index) => cited.has(index) && !hiddenSet.has(String(index)));
   const currentOnTop = [...visible].sort((a, b) => Number(a === current) - Number(b === current));
+
+  const hasServerBounds =
+    typeof y_min === "number" &&
+    Number.isFinite(y_min) &&
+    typeof y_max === "number" &&
+    Number.isFinite(y_max);
+  const domain: [number, number] = hasServerBounds
+    ? y_min === y_max
+      ? [y_min - 1, y_max + 1]
+      : [y_min, y_max]
+    : yDomain(series);
+  const [domainMin, domainMax] = domain;
+  const mid = (domainMin + domainMax) / 2;
+  const candidates = [
+    domainMin,
+    (domainMin + mid) / 2,
+    mid,
+    (mid + domainMax) / 2,
+    domainMax,
+    ...(domainMin <= 0 && domainMax >= 0 ? [0] : []),
+  ];
+  const maxTickWidth = Math.max(0, ...candidates.map((value) => textWidth(formatTick(value), 12)));
+  const yAxisWidth = Math.max(40, Math.ceil(maxTickWidth) + 12);
 
   return (
     <div className="min-w-0 space-y-study-2 rounded-control border border-line bg-surface-paper p-study-2">
@@ -58,8 +104,9 @@ export function FunctionPlot({ stimulus, step, reduceMotion }: FunctionPlotProps
             />
             <YAxis
               type="number"
-              domain={yDomain(series)}
-              width={64}
+              domain={domain}
+              allowDataOverflow={hasServerBounds}
+              width={yAxisWidth}
               tick={AXIS_TICK}
               tickFormatter={formatTick}
               stroke={AXIS_STROKE}
@@ -69,8 +116,9 @@ export function FunctionPlot({ stimulus, step, reduceMotion }: FunctionPlotProps
                 key={index}
                 data={series[index] ?? []}
                 dataKey="y"
+                connectNulls={false}
                 dot={series[index]?.length === 1}
-                isAnimationActive={!reduceMotion && index === current}
+                isAnimationActive={!reduceMotion && animate === "step" && index === current}
                 animationDuration={300}
                 animationEasing="ease-out"
                 {...lineStyle(index, index === current)}

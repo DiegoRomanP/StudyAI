@@ -37,8 +37,20 @@ const stimulus: FunctionPlotStimulus = {
   ],
 };
 
-const draw = (step: number, reduceMotion = true, value = stimulus) => (
-  <FunctionPlot stimulus={value} step={step} reduceMotion={reduceMotion} />
+const draw = (
+  step: number,
+  reduceMotion = true,
+  value = stimulus,
+  animate?: "none" | "step",
+  hidden?: string[],
+) => (
+  <FunctionPlot
+    stimulus={value}
+    step={step}
+    reduceMotion={reduceMotion}
+    animate={animate}
+    hidden={hidden}
+  />
 );
 const curves = (container: HTMLElement) => [...container.querySelectorAll("path.recharts-line-curve")];
 const ticks = (container: HTMLElement) =>
@@ -68,13 +80,60 @@ describe("FunctionPlot", () => {
     expect(ticks(container)).toEqual(initialTicks);
   });
 
-  it("animates only when motion is allowed", () => {
+  it("animates only when motion is allowed and animate='step'", () => {
     const still = render(draw(0));
     expect(curves(still.container)[0]).not.toHaveAttribute("stroke-dasharray");
     still.unmount();
 
+    const staticMode = render(draw(0, false, stimulus, "none"));
+    expect(curves(staticMode.container)[0]).not.toHaveAttribute("stroke-dasharray");
+    staticMode.unmount();
+
     const moving = render(draw(0, false));
     expect(curves(moving.container)[0]).toHaveAttribute("stroke-dasharray");
+  });
+
+  it("breaks curves at null points and respects server y_min/y_max", () => {
+    const asymptotic: FunctionPlotStimulus = {
+      ...stimulus,
+      values: [1],
+      y_min: -5,
+      y_max: 5,
+      series: [
+        [
+          { x: 0, y: 1 },
+          { x: 1, y: null },
+          { x: 2, y: -1 },
+        ],
+      ],
+      steps: [{ focus: "0", caption: "asíntota" }],
+    };
+    const { container } = render(draw(0, true, asymptotic));
+    expect(ticks(container)).toContain("-5");
+    expect(ticks(container)).toContain("5");
+    expect(curves(container)[0].getAttribute("d")).toMatch(/M[^M]+M/);
+  });
+
+  it("formats compact/exponential ticks and expands YAxis width for wide numbers", () => {
+    const wideNumbers: FunctionPlotStimulus = {
+      ...stimulus,
+      values: [1],
+      y_min: -12345.678,
+      y_max: 1_000_000,
+      series: [[{ x: 0, y: -12345.678 }, { x: 2, y: 1_000_000 }]],
+      steps: [{ focus: "0", caption: "amplio" }],
+    };
+    const { container } = render(draw(0, true, wideNumbers));
+    const yAxisSvg = container.querySelector(".recharts-yAxis");
+    expect(yAxisSvg).not.toBeNull();
+    expect(ticks(container).some((t) => t?.includes("M") || t?.includes("mil"))).toBe(true);
+  });
+
+  it("omits hidden series from both curves and legend", () => {
+    const { container } = render(draw(3, true, stimulus, "none", ["1"]));
+    expect(legend()).toEqual(["a = 1", "a = 50 (actual)"]);
+    expect(curves(container)).toHaveLength(2);
+    expect(container.textContent).not.toContain("a = 2");
   });
 
   it.each([

@@ -1,23 +1,32 @@
-import katex from "katex";
+import katex, { type KatexOptions } from "katex";
 import "katex/dist/katex.min.css";
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useMemo, useRef } from "react";
 
 import type { EquationStepsStimulus } from "../../../api/adaptiveLearning";
-import { useEnterAnimation } from "../../motion/useEnterAnimation";
+import { PRESETS } from "../../motion/presets";
 
-const KATEX_OPTIONS = {
+const KATEX_OPTIONS: KatexOptions = {
   displayMode: true,
-  throwOnError: false,
+  throwOnError: true,
   trust: false,
   maxSize: 10,
   maxExpand: 200,
-  errorColor: "rgb(var(--color-state-error))",
 };
+
+function renderLatex(latex: string): string | null {
+  try {
+    return katex.renderToString(latex, KATEX_OPTIONS);
+  } catch {
+    return null;
+  }
+}
 
 interface EquationStepsProps {
   stimulus: EquationStepsStimulus;
   step: number;
   reduceMotion: boolean;
+  animate?: "none" | "step";
+  hidden?: string[];
 }
 
 interface LineProps {
@@ -25,16 +34,42 @@ interface LineProps {
   position: number;
   current: boolean;
   reduceMotion: boolean;
+  animate: "none" | "step";
+  isStepTarget: boolean;
+  isHidden: boolean;
+  showNumber: boolean;
 }
 
-function Line({ line, position, current, reduceMotion }: LineProps) {
+function Line({
+  line,
+  position,
+  current,
+  reduceMotion,
+  animate,
+  isStepTarget,
+  isHidden,
+  showNumber,
+}: LineProps) {
   const itemRef = useRef<HTMLLIElement>(null);
-  const mathRef = useRef<HTMLDivElement>(null);
-  useEnterAnimation(itemRef, "reveal");
+  const runningRef = useRef<Animation | null>(null);
+  const hasMountedRef = useRef(false);
+  const prevAnimateRef = useRef(animate);
+
+  const html = useMemo(() => (isHidden ? null : renderLatex(line.latex)), [isHidden, line.latex]);
 
   useLayoutEffect(() => {
-    if (mathRef.current) katex.render(line.latex, mathRef.current, KATEX_OPTIONS);
-  }, [line.latex]);
+    const isMount = !hasMountedRef.current;
+    hasMountedRef.current = true;
+    const becameActive = prevAnimateRef.current === "none" && animate === "step";
+    prevAnimateRef.current = animate;
+    const el = itemRef.current;
+    if (!el || typeof el.animate !== "function") return;
+    if (reduceMotion || animate !== "step" || !isStepTarget) return;
+    if (!isMount && !becameActive) return;
+    runningRef.current?.cancel();
+    const { keyframes, duration, easing } = PRESETS.reveal;
+    runningRef.current = el.animate(keyframes, { duration, easing, fill: "none" });
+  }, [animate, reduceMotion, isStepTarget]);
 
   return (
     <li
@@ -45,37 +80,78 @@ function Line({ line, position, current, reduceMotion }: LineProps) {
       } ${reduceMotion ? "" : "transition-colors duration-step ease-flow"}`}
     >
       {current && <p className="text-caption font-semibold text-action">Línea actual</p>}
-      <div
-        ref={mathRef}
-        role="group"
-        aria-label={`Ecuación ${position}`}
-        tabIndex={0}
-        className="relative overflow-x-auto text-text-primary"
-      />
-      <p className={`break-words text-small ${current ? "text-text-primary" : "text-text-muted"}`}>
-        {line.explanation}
-      </p>
+      <div className="flex items-center gap-study-2">
+        <div
+          role="group"
+          aria-label={`Ecuación ${position}`}
+          tabIndex={0}
+          className="relative min-w-0 flex-1 overflow-x-auto text-text-primary"
+        >
+          {isHidden ? (
+            <span className="font-mono text-base text-text-muted">?</span>
+          ) : html !== null ? (
+            <div dangerouslySetInnerHTML={{ __html: html }} />
+          ) : (
+            <code className="block overflow-x-auto font-mono text-small text-text-primary">{line.latex}</code>
+          )}
+        </div>
+        {showNumber && (
+          <span aria-hidden="true" className="shrink-0 font-mono text-caption text-text-muted">
+            ({position})
+          </span>
+        )}
+      </div>
+      {!isHidden && (
+        <p className={`break-words text-small ${current ? "text-text-primary" : "text-text-muted"}`}>
+          {line.explanation}
+        </p>
+      )}
     </li>
   );
 }
 
-export function EquationSteps({ stimulus, step, reduceMotion }: EquationStepsProps) {
-  const cited = stimulus.steps
-    .slice(0, step + 1)
-    .map(({ focus }) => stimulus.lines.findIndex((line) => line.id === focus));
-  const visible = stimulus.lines.slice(0, Math.max(-1, ...cited) + 1);
+function maxCitedIndex(stimulus: EquationStepsStimulus, targetStep: number): number {
+  if (targetStep < 0) return -1;
+  return Math.max(
+    -1,
+    ...stimulus.steps
+      .slice(0, targetStep + 1)
+      .map(({ focus }) => stimulus.lines.findIndex((line) => line.id === focus)),
+  );
+}
+
+export function EquationSteps({
+  stimulus,
+  step,
+  reduceMotion,
+  animate = "step",
+  hidden,
+}: EquationStepsProps) {
+  const currMax = maxCitedIndex(stimulus, step);
+  const prevMax = maxCitedIndex(stimulus, step - 1);
+  const visible = stimulus.lines.slice(0, currMax + 1);
+  const hiddenSet = new Set(hidden ?? []);
+  const focus = stimulus.steps[step]?.focus;
 
   return (
-    <ol className="space-y-study-2">
-      {visible.map((line, index) => (
-        <Line
-          key={line.id}
-          line={line}
-          position={index + 1}
-          current={line.id === stimulus.steps[step]?.focus}
-          reduceMotion={reduceMotion}
-        />
-      ))}
+    <ol className="list-none space-y-study-2 pl-0">
+      {visible.map((line, index) => {
+        const current = line.id === focus;
+        const isStepTarget = index > prevMax || (currMax === prevMax && current);
+        return (
+          <Line
+            key={line.id}
+            line={line}
+            position={index + 1}
+            current={current}
+            reduceMotion={reduceMotion}
+            animate={animate}
+            isStepTarget={isStepTarget}
+            isHidden={hiddenSet.has(line.id)}
+            showNumber={visible.length >= 2 && !line.latex.includes("\\tag")}
+          />
+        );
+      })}
     </ol>
   );
 }
