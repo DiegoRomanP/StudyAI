@@ -75,7 +75,7 @@ function Line({
     <li
       ref={reduceMotion ? undefined : itemRef}
       aria-current={current ? "step" : undefined}
-      className={`min-w-0 space-y-study-1 rounded-control border-2 bg-surface-paper p-study-2 ${
+      className={`!my-0 min-w-0 space-y-study-1 rounded-control border-2 bg-surface-paper p-study-2 ${
         current ? "border-action" : "border-line"
       } ${reduceMotion ? "" : "transition-colors duration-step ease-flow"}`}
     >
@@ -134,7 +134,7 @@ export function EquationSteps({
   const focus = stimulus.steps[step]?.focus;
 
   return (
-    <ol className="list-none space-y-study-2 pl-0">
+    <ol className="!list-none space-y-study-2 !pl-0">
       {visible.map((line, index) => {
         const current = line.id === focus;
         const isStepTarget = index > prevMax || (currMax === prevMax && current);

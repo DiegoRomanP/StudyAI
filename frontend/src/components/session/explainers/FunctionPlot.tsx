@@ -128,12 +128,12 @@ export function FunctionPlot({
         </ResponsiveContainer>
       </div>
       <p className="break-words text-right text-caption text-text-muted">Eje horizontal: {x_label}</p>
-      <ul aria-label="Leyenda" className="flex flex-wrap gap-x-study-3 gap-y-study-1 text-small">
+      <ul aria-label="Leyenda" className="!list-none !pl-0 flex flex-wrap gap-x-study-3 gap-y-study-1 text-small">
         {visible.map((index) => (
           <li
             key={index}
             aria-current={index === current ? "step" : undefined}
-            className={`flex items-center gap-study-1 ${
+            className={`!my-0 flex items-center gap-study-1 ${
               index === current ? "font-semibold text-text-primary" : "text-text-muted"
             }`}
           >
