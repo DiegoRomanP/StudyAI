@@ -6,7 +6,7 @@ import re
 import unicodedata
 from collections.abc import Mapping, Sequence
 from decimal import Decimal
-from typing import Annotated, Literal
+from typing import Annotated, Literal, get_args
 
 from pydantic import (
     AfterValidator,
@@ -17,6 +17,7 @@ from pydantic import (
     FiniteFloat,
     StringConstraints,
     TypeAdapter,
+    field_validator,
     model_validator,
 )
 
@@ -47,10 +48,14 @@ Body = Annotated[
 EquivalentText = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=24000), AfterValidator(_safe_text)
 ]
+ShortLabel = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60), AfterValidator(_safe_text)
+]
 Identifier = Annotated[
     str, StringConstraints(min_length=1, max_length=80, pattern=r"^[A-Za-z0-9][A-Za-z0-9_.:-]*$")
 ]
-GraphValue = Label | Annotated[FiniteFloat, Field(strict=True)]
+Number = Annotated[FiniteFloat, Field(strict=True)]
+GraphValue = Label | Number
 
 
 class _StimulusModel(BaseModel):
@@ -84,6 +89,16 @@ class DiagramEdge(_StimulusModel):
     label: Label
 
 
+def _check_links(nodes: Sequence[DiagramNode], edges: Sequence[DiagramEdge]) -> set[str]:
+    ids = {node.id for node in nodes}
+    links = {(edge.from_id, edge.to_id, edge.label) for edge in edges}
+    if len(ids) != len(nodes) or len(links) != len(edges):
+        raise ValueError("Los nodos y relaciones del diagrama deben ser únicos.")
+    if any(start not in ids or end not in ids for start, end, _ in links):
+        raise ValueError("Cada relación debe referirse a nodos del diagrama.")
+    return ids
+
+
 class DiagramStimulus(_StimulusBase):
     kind: Literal["diagram"]
     origin: Literal["derived"]
@@ -93,18 +108,13 @@ class DiagramStimulus(_StimulusBase):
 
     @model_validator(mode="after")
     def validate_links(self) -> DiagramStimulus:
-        ids = {node.id for node in self.nodes}
-        links = {(edge.from_id, edge.to_id, edge.label) for edge in self.edges}
-        if len(ids) != len(self.nodes) or len(links) != len(self.edges):
-            raise ValueError("Los nodos y relaciones del diagrama deben ser únicos.")
-        if any(start not in ids or end not in ids for start, end, _ in links):
-            raise ValueError("Cada relación debe referirse a nodos del diagrama.")
+        _check_links(self.nodes, self.edges)
         return self
 
 
 class GraphPoint(_StimulusModel):
     x: GraphValue
-    y: Annotated[FiniteFloat, Field(strict=True)]
+    y: Number
 
 
 class GraphSeries(_StimulusModel):
@@ -161,8 +171,116 @@ class FigureStimulus(_StimulusBase):
     text_alternative: EquivalentText
 
 
+class VisualStep(_StimulusModel):
+    focus: Identifier
+    caption: Label
+
+
+class VisualStimulus(_StimulusBase):
+    origin: Literal["generated_example"]
+    purpose: Label
+    steps: list[VisualStep] = Field(min_length=2, max_length=6)
+    text_alternative: EquivalentText
+
+    def _require_focus(self, ids: set[str]) -> None:
+        if any(step.focus not in ids for step in self.steps):
+            raise ValueError("Cada paso debe señalar un elemento del visual.")
+
+
+ExplainerLayout = Literal["process", "cycle", "parts", "compare", "timeline", "hierarchy"]
+ExplainerIcon = Literal[
+    "activity", "atom", "book-open", "brain", "calculator", "calendar", "check", "circle-alert", "clock",
+    "cloud", "cog", "cpu", "database", "dna", "droplet", "factory", "file-text", "flag", "flame",
+    "flask-conical", "globe", "heart-pulse", "landmark", "leaf", "lightbulb", "link", "map-pin",
+    "microscope", "refresh-cw", "scale", "search", "shield", "sun", "target", "users", "zap",
+]
+EXPLAINER_ICONS: tuple[str, ...] = get_args(ExplainerIcon)
+
+
+class ExplainerNode(DiagramNode):
+    label: ShortLabel
+    icon: ExplainerIcon | None = None
+
+
+class ExplainerEdge(DiagramEdge):
+    label: ShortLabel
+
+
+class ExplainerStimulus(VisualStimulus):
+    kind: Literal["explainer"]
+    layout: ExplainerLayout
+    nodes: list[ExplainerNode] = Field(min_length=2, max_length=8)
+    edges: list[ExplainerEdge] = Field(default_factory=list, max_length=10)
+
+    @model_validator(mode="after")
+    def validate_elements(self) -> ExplainerStimulus:
+        self._require_focus(_check_links(self.nodes, self.edges))
+        return self
+
+
+class EquationLine(_StimulusModel):
+    id: Identifier
+    latex: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+    explanation: Label
+
+    @field_validator("latex")
+    @classmethod
+    def safe_latex(cls, value: str) -> str:
+        from app.pedagogy.function_plot import check_latex
+
+        return check_latex(value)
+
+
+class EquationStepsStimulus(VisualStimulus):
+    kind: Literal["equation_steps"]
+    lines: list[EquationLine] = Field(min_length=2, max_length=6)
+
+    @model_validator(mode="after")
+    def validate_elements(self) -> EquationStepsStimulus:
+        ids = {line.id for line in self.lines}
+        if len(ids) != len(self.lines):
+            raise ValueError("Las líneas de la derivación deben ser únicas.")
+        self._require_focus(ids)
+        return self
+
+
+class FunctionPlotStimulus(VisualStimulus):
+    kind: Literal["function_plot"]
+    expression: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80), AfterValidator(_safe_text)
+    ]
+    parameter: Annotated[str, StringConstraints(pattern=r"^[A-Za-z][A-Za-z0-9_]{0,15}$")]
+    values: list[Number] = Field(min_length=2, max_length=6)
+    x_min: Number
+    x_max: Number
+    x_label: Label
+    y_label: Label
+    series: list[Annotated[list[GraphPoint], Field(min_length=1, max_length=41)]] = Field(
+        default_factory=list, max_length=6
+    )
+
+    @model_validator(mode="after")
+    def validate_elements(self) -> FunctionPlotStimulus:
+        if self.parameter == "x" or len(set(self.values)) != len(self.values):
+            raise ValueError("El parámetro debe ser distinto de x y sus valores, únicos.")
+        if not 0 < self.x_max - self.x_min <= 1000:
+            raise ValueError("El rango de x debe ser creciente y de ancho máximo 1000.")
+        if self.series and len(self.series) != len(self.values):
+            raise ValueError("Debe haber una serie por cada valor del parámetro.")
+        self._require_focus({str(index) for index in range(len(self.values))})
+        return self
+
+
 Stimulus = Annotated[
-    DiagramStimulus | GraphStimulus | CaseStimulus | LongTextStimulus | SvgStimulus | FigureStimulus,
+    DiagramStimulus
+    | GraphStimulus
+    | CaseStimulus
+    | LongTextStimulus
+    | SvgStimulus
+    | FigureStimulus
+    | ExplainerStimulus
+    | EquationStepsStimulus
+    | FunctionPlotStimulus,
     Field(discriminator="kind"),
 ]
 _STIMULUS = TypeAdapter(Stimulus)

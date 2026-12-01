@@ -2,13 +2,19 @@
 
 from __future__ import annotations
 
+from typing import get_args
+
 from app.pedagogy.contracts import (
     LearningObjective,
     MinuteRange,
     PedagogyProfile,
     PedagogySnapshot,
+    ProfileId,
     QuestionFormat,
+    VisualFit,
+    VisualToken,
 )
+from app.pedagogy.stimuli import ExplainerLayout
 
 
 _ALL_FORMATS: list[QuestionFormat] = [
@@ -142,6 +148,15 @@ _PROFILE_REGISTRY: dict[str, PedagogyProfile] = {
     ),
 }
 
+PROFILE_VISUALS: dict[ProfileId, frozenset[VisualToken]] = {
+    "logical_deductive": frozenset({"equation_steps", "function_plot", "process", "hierarchy"}),
+    "critical_argumentative": frozenset({"timeline", "compare", "process", "hierarchy"}),
+    "linguistic_interpretive": frozenset({"compare", "hierarchy", "parts"}),
+    "systemic_empirical": frozenset({"cycle", "process", "parts", "function_plot"}),
+    "applied_practical": frozenset({"process", "compare", "parts"}),
+    "general": frozenset({"equation_steps", "function_plot", *get_args(ExplainerLayout)}),
+}
+
 _ALIASES = {
     "history": "critical_argumentative",
     "mathematics": "logical_deductive",
@@ -185,7 +200,9 @@ def resolve_question_time(
 
 
 def snapshot_profile(
-    profile: PedagogyProfile, objectives: list[LearningObjective]
+    profile: PedagogyProfile,
+    objectives: list[LearningObjective],
+    visual_fit: VisualFit | None = None,
 ) -> PedagogySnapshot:
     """Freeze the complete profile configuration and objectives for a session."""
     return PedagogySnapshot(
@@ -196,6 +213,7 @@ def snapshot_profile(
         discipline_examples=list(profile.discipline_examples),
         rules=list(profile.rules),
         objectives=[objective.model_copy(deep=True) for objective in objectives],
+        visual_fit=visual_fit,
         bloom_levels=list(profile.bloom_levels),
         allowed_question_types=list(profile.allowed_question_types),
         primary_evaluation_criterion=profile.primary_evaluation_criterion,

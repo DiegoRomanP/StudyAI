@@ -1524,11 +1524,16 @@ components:
         - {$ref: '#/components/schemas/LongTextStimulus'}
         - {$ref: '#/components/schemas/SvgStimulus'}
         - {$ref: '#/components/schemas/FigureStimulus'}
+        - {$ref: '#/components/schemas/ExplainerStimulus'}
+        - {$ref: '#/components/schemas/EquationStepsStimulus'}
+        - {$ref: '#/components/schemas/FunctionPlotStimulus'}
       discriminator:
         propertyName: kind
         mapping: {case: '#/components/schemas/CaseStimulus', diagram: '#/components/schemas/DiagramStimulus', graph: '#/components/schemas/GraphStimulus',
           long_text: '#/components/schemas/LongTextStimulus', svg: '#/components/schemas/SvgStimulus',
-          figure: '#/components/schemas/FigureStimulus'}
+          figure: '#/components/schemas/FigureStimulus', explainer: '#/components/schemas/ExplainerStimulus',
+          equation_steps: '#/components/schemas/EquationStepsStimulus',
+          function_plot: '#/components/schemas/FunctionPlotStimulus'}
     FlashcardQuestionResponseV2:
       properties:
         question_id: {type: string}
@@ -2071,6 +2076,115 @@ components:
       additionalProperties: false
       type: object
       required: [id, title, objective_ids, origin, kind, svg, text_alternative]
+    VisualStep:
+      description: Paso de un visual. focus es el id de un nodo (explainer), el id de una línea (equation_steps) o el índice de un valor como texto, "0" a "5" (function_plot). Puede repetirse como repaso.
+      properties:
+        focus: {type: string, maxLength: 80, minLength: 1, pattern: '^[A-Za-z0-9][A-Za-z0-9_.:-]*$'}
+        caption: {type: string, maxLength: 160, minLength: 1}
+      additionalProperties: false
+      type: object
+      required: [focus, caption]
+    ExplainerStimulus:
+      description: >-
+        Diagrama generado por la IA como datos; lo dibuja el cliente. Revelado: los nodos citados por algún paso
+        aparecen cuando llega su paso y los no citados están desde el inicio; una relación se ve cuando se ven sus
+        dos extremos; el nodo del paso actual se resalta. Un paso nunca oculta lo ya visto.
+      properties:
+        id: {type: string, maxLength: 80, minLength: 1, pattern: '^[A-Za-z0-9][A-Za-z0-9_.:-]*$'}
+        title: {type: string, maxLength: 160, minLength: 1}
+        objective_ids: {type: array, items: {type: string}, minItems: 1, maxItems: 12}
+        origin: {type: string, enum: [generated_example]}
+        source_id: {type: string, nullable: true, enum: [null]}
+        purpose: {type: string, maxLength: 160, minLength: 1}
+        steps: {type: array, items: {$ref: '#/components/schemas/VisualStep'}, minItems: 2, maxItems: 6}
+        text_alternative: {type: string, minLength: 1, maxLength: 24000}
+        kind: {type: string, enum: [explainer]}
+        layout: {type: string, enum: [process, cycle, parts, compare, timeline, hierarchy]}
+        nodes: {type: array, items: {$ref: '#/components/schemas/ExplainerNode'}, minItems: 2, maxItems: 8}
+        edges: {type: array, items: {$ref: '#/components/schemas/ExplainerEdge'}, maxItems: 10}
+      additionalProperties: false
+      type: object
+      required: [id, title, objective_ids, origin, kind, purpose, steps, text_alternative, layout, nodes]
+    ExplainerNode:
+      properties:
+        id: {type: string, maxLength: 80, minLength: 1, pattern: '^[A-Za-z0-9][A-Za-z0-9_.:-]*$'}
+        label: {type: string, maxLength: 60, minLength: 1}
+        icon:
+          type: string
+          nullable: true
+          description: Nombre de icono lucide.
+          enum: [activity, atom, book-open, brain, calculator, calendar, check, circle-alert, clock, cloud, cog,
+            cpu, database, dna, droplet, factory, file-text, flag, flame, flask-conical, globe, heart-pulse,
+            landmark, leaf, lightbulb, link, map-pin, microscope, refresh-cw, scale, search, shield, sun, target,
+            users, zap, null]
+      additionalProperties: false
+      type: object
+      required: [id, label]
+    ExplainerEdge:
+      description: Los extremos son ids de nodos del mismo visual; no se repiten relaciones.
+      properties:
+        from_id: {type: string, maxLength: 80, minLength: 1, pattern: '^[A-Za-z0-9][A-Za-z0-9_.:-]*$'}
+        to_id: {type: string, maxLength: 80, minLength: 1, pattern: '^[A-Za-z0-9][A-Za-z0-9_.:-]*$'}
+        label: {type: string, maxLength: 60, minLength: 1}
+      additionalProperties: false
+      type: object
+      required: [from_id, to_id, label]
+    EquationStepsStimulus:
+      description: >-
+        Derivación en LaTeX generada por la IA. Revelado: se ven las líneas hasta la más avanzada citada hasta
+        ahora y la actual se resalta. Un paso nunca oculta lo ya visto.
+      properties:
+        id: {type: string, maxLength: 80, minLength: 1, pattern: '^[A-Za-z0-9][A-Za-z0-9_.:-]*$'}
+        title: {type: string, maxLength: 160, minLength: 1}
+        objective_ids: {type: array, items: {type: string}, minItems: 1, maxItems: 12}
+        origin: {type: string, enum: [generated_example]}
+        source_id: {type: string, nullable: true, enum: [null]}
+        purpose: {type: string, maxLength: 160, minLength: 1}
+        steps: {type: array, items: {$ref: '#/components/schemas/VisualStep'}, minItems: 2, maxItems: 6}
+        text_alternative: {type: string, minLength: 1, maxLength: 24000}
+        kind: {type: string, enum: [equation_steps]}
+        lines: {type: array, items: {$ref: '#/components/schemas/EquationLine'}, minItems: 2, maxItems: 6}
+      additionalProperties: false
+      type: object
+      required: [id, title, objective_ids, origin, kind, purpose, steps, text_alternative, lines]
+    EquationLine:
+      description: Los ids de línea son únicos. latex lo valida el servidor contra comandos con enlaces, imágenes o HTML.
+      properties:
+        id: {type: string, maxLength: 80, minLength: 1, pattern: '^[A-Za-z0-9][A-Za-z0-9_.:-]*$'}
+        latex: {type: string, minLength: 1, maxLength: 200}
+        explanation: {type: string, maxLength: 160, minLength: 1}
+      additionalProperties: false
+      type: object
+      required: [id, latex, explanation]
+    FunctionPlotStimulus:
+      description: >-
+        Función de x con un parámetro; el servidor la evalúa y guarda los puntos en series (una por valor, mismo
+        orden; x numérica). Revelado: se ven las series de los valores citados hasta ahora, la actual resaltada y
+        las anteriores atenuadas. Un paso nunca oculta lo ya visto.
+      properties:
+        id: {type: string, maxLength: 80, minLength: 1, pattern: '^[A-Za-z0-9][A-Za-z0-9_.:-]*$'}
+        title: {type: string, maxLength: 160, minLength: 1}
+        objective_ids: {type: array, items: {type: string}, minItems: 1, maxItems: 12}
+        origin: {type: string, enum: [generated_example]}
+        source_id: {type: string, nullable: true, enum: [null]}
+        purpose: {type: string, maxLength: 160, minLength: 1}
+        steps: {type: array, items: {$ref: '#/components/schemas/VisualStep'}, minItems: 2, maxItems: 6}
+        text_alternative: {type: string, minLength: 1, maxLength: 24000}
+        kind: {type: string, enum: [function_plot]}
+        expression: {type: string, minLength: 1, maxLength: 80}
+        parameter: {type: string, pattern: '^[A-Za-z][A-Za-z0-9_]{0,15}$', description: Distinto de x.}
+        values: {type: array, items: {type: number}, minItems: 2, maxItems: 6, uniqueItems: true}
+        x_min: {type: number}
+        x_max: {type: number, description: Mayor que x_min; ancho máximo 1000.}
+        x_label: {type: string, maxLength: 160, minLength: 1}
+        y_label: {type: string, maxLength: 160, minLength: 1}
+        series:
+          type: array
+          maxItems: 6
+          items: {type: array, items: {$ref: '#/components/schemas/GraphPoint'}, minItems: 1, maxItems: 41}
+      additionalProperties: false
+      type: object
+      required: [id, title, objective_ids, origin, kind, purpose, steps, text_alternative, expression, parameter, values, x_min, x_max, x_label, y_label]
     FigureStimulus:
       description: Figura de un documento del estudiante; asset_id debe aparecer como [figura:N] en el fragmento citado. Se sirve en /documents/figures/{asset_id}.
       properties:
@@ -2206,6 +2320,11 @@ components:
             result: { type: number }
             procedure: { type: number }
         objectives: { type: array, items: { $ref: "#/components/schemas/LearningObjective" } }
+        visual_fit:
+          type: string
+          nullable: true
+          description: Visual que mejor explica el tema. null = sin dato (planes anteriores).
+          enum: [none, process, cycle, parts, compare, timeline, hierarchy, equation_steps, function_plot, null]
     LegacyPedagogySnapshot:
       type: object
       additionalProperties: false

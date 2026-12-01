@@ -18,7 +18,7 @@ from pydantic import (
 from pydantic.json_schema import SkipJsonSchema
 
 from app.pedagogy.answer_normalization import normalize_exact_answer, parse_numeric_answer
-from app.pedagogy.stimuli import Stimulus
+from app.pedagogy.stimuli import ExplainerLayout, Stimulus
 
 _STORED_CONTENT_CONTEXT = object()
 
@@ -43,6 +43,8 @@ ProfileId = Literal[
     "applied_practical",
     "general",
 ]
+VisualToken = ExplainerLayout | Literal["equation_steps", "function_plot"]
+VisualFit = Literal["none"] | VisualToken
 
 
 class MinuteRange(ContractModel):
@@ -122,6 +124,7 @@ class PedagogySnapshot(PedagogyConfiguration):
     profile_id: ProfileId
     profile_version: int = Field(ge=1)
     objectives: list[LearningObjective]
+    visual_fit: VisualFit | None = None
 
     @model_validator(mode="after")
     def objectives_use_configured_bloom_levels(self) -> PedagogySnapshot:
