@@ -56,6 +56,12 @@ venderlo como SaaS faltan cuatro bloques de producto y una capa transversal:
 | Repositorio | Será **open source** y conserva "Mi API key" y Ollama para quien lo monte en su máquina. |
 | RUC | Aún no hay, pero se puede sacar rápido → se tramita antes de abrir pagos reales. |
 
+### Cambio de proveedor de IA (2026-12-01)
+
+El SaaS usa **Google Gemini `gemini-4-hydrogen`** con clave de nivel de pago. Claude Haiku sigue
+disponible con `SAAS_LLM_PROVIDER=anthropic` (habría que actualizar también la política de privacidad).
+Sustituye a la fila «Proveedor de IA del SaaS» de la tabla siguiente.
+
 ### Decisiones confirmadas (2026-10-21)
 
 | Tema | Decisión |
@@ -180,6 +186,11 @@ terminado y abre otro sin pagar y sin perder su historial.
 
 Supuestos: venta como persona con RUC en régimen con IGV (18% incluido en el precio), pasarela con
 ~3–4% + monto fijo + IGV sobre la comisión, IA con DeepSeek.
+
+> **Aviso (2026-12-01):** las cifras de esta sección suponen DeepSeek. Con `gemini-4-hydrogen`
+> (US$ 1,50 de entrada y 7,50 de salida por millón de tokens, el razonamiento cuenta como salida) el mismo
+> volumen sale a ~US$ 0,23 (S/ 0,87) por plan: 10 planes (S/ 8,70) superan el neto del paquete de S/ 4,90
+> (≈ S/ 3,62). Hay que medir el costo real y fijar precios o créditos antes de abrir cobros.
 
 **Costo de IA estimado por crédito** (hay que medirlo, ver §8):
 - Plan: ~8–12 llamadas, ~30k tokens de entrada y ~25k de salida → **~US$0.02–0.06** (S/ 0.08–0.23).

@@ -46,6 +46,7 @@ Reasoning models spend hidden tokens that eat each call's sized `max_tokens` bud
 | NVIDIA NIM | `nvidia_models.py` | `"reasoning_effort": "none"` |
 | Gemini 3.x Flash / Pro | `providers/gemini.py` (`gemini-3*` profiles) | `thinkingConfig.thinkingLevel` `"minimal"` / `"low"` |
 | DeepSeek | `providers/deepseek.py` | `"thinking": {"type": "disabled"}` |
+| Gemini 4 | `providers/gemini.py` (`gemini-4*` profile) | `thinkingLevel` `"low"` (`"minimal"` is rejected) plus `thinking_headroom_tokens` (4096) added to `maxOutputTokens` |
 | Gemma, Gemini 2.x, OpenRouter, OpenAI, Anthropic | — | unchanged |
 
 Changing a profile's identity (`identifier`/`version`, NVIDIA `contract_version`) invalidates every

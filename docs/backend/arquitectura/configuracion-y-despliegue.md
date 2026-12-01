@@ -25,8 +25,9 @@ shell silently overrides them (it showed up as 403 "Authorization failed" with t
 ## Deployment mode (`self_hosted` | `saas`)
 
 `Settings.DEPLOYMENT_MODE` (default `self_hosted` = everything, unchanged). In `saas`,
-`resolve_llm_provider` skips the learner's credential and the free tier and uses **only** the server's
-Anthropic key; without it, `UnavailableLLMProvider` raises `LLM_UNAVAILABLE` and the runtime reports
+`resolve_llm_provider` skips the learner's credential and the free tier and uses **only** the server key
+of `SAAS_LLM_PROVIDER` (`gemini` by default, or `anthropic`), built by that definition's
+`build_server_provider()`; without it, `UnavailableLLMProvider` raises `LLM_UNAVAILABLE` and the runtime reports
 `source="UNAVAILABLE"` — never the mock, so a paying user never gets fake content. `require_self_hosted`
 (`app/api/deps.py`) makes every `/llm-settings/*` route except `catalog` and `runtime` answer 404.
 `GET /config` tells the frontend the mode (ver [frontend/funcionalidades/conectar-ia.md](../../frontend/funcionalidades/conectar-ia.md)).
@@ -47,6 +48,9 @@ Todas con default seguro (self-hosted/demo); `tests/conftest.py` las fuerza vac�
 | `SUPABASE_JWT_AUDIENCE` | `authenticated` | `aud` esperado del token |
 | `STORAGE_BACKEND` | `local` | `local` (`UPLOAD_DIR`) \| `s3` (compatible S3, p. ej. R2) |
 | `S3_ENDPOINT_URL`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_REGION` | vacío (`auto`) | Credenciales del almacenamiento S3 (`app/storage`; requiere `boto3` de `requirements-saas.txt`; si faltan o `boto3` no está, cae a local con warning, **salvo en saas + producción**, donde el arranque falla). Detalle: [../documentos/ingesta-y-figuras.md](../documentos/ingesta-y-figuras.md) |
+| `SAAS_LLM_PROVIDER` | `gemini` | `gemini` \| `anthropic`; en saas + producción el arranque exige su clave |
+| `SAAS_LLM_MODEL` | `gemini-4-hydrogen` | Modelo cuando el proveedor es `gemini` (`anthropic` usa `LLM_MODEL_PLAN`/`QUIZ`) |
+| `GEMINI_API_KEY` | vacío | Clave del servidor, **de nivel de pago**: en el gratuito Google usa el contenido para mejorar sus productos |
 | `PAYMENT_GATEWAY` | `fake` | `fake` \| `mercadopago` |
 | `MP_ACCESS_TOKEN`, `MP_WEBHOOK_SECRET` | vacío | Mercado Pago |
 | `RATE_LIMIT_ENABLED` | `true` | Límites por usuario/IP (solo actúan en `saas`); `tests/conftest.py` lo pone a `false` |
