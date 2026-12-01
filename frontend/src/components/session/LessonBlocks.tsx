@@ -158,7 +158,15 @@ export function DocumentFigure({ stimulus }: { stimulus: FigureStimulus }) {
   );
 }
 
-export function StimulusCard({ stimulus }: { stimulus: LessonStimulus }) {
+export function StimulusCard({
+  stimulus,
+  mode = "lesson",
+  hidden,
+}: {
+  stimulus: LessonStimulus;
+  mode?: "lesson" | "schema";
+  hidden?: string[];
+}) {
   return (
     <Card className="space-y-3 bg-surface-subtle" aria-label={`Estímulo: ${stimulus.title}`}>
       <h4 className="font-semibold text-text-primary">{stimulus.title}</h4>
@@ -172,7 +180,7 @@ export function StimulusCard({ stimulus }: { stimulus: LessonStimulus }) {
       ) : stimulus.kind === "figure" ? (
         <DocumentFigure stimulus={stimulus} />
       ) : "steps" in stimulus ? (
-        <VisualPlayer key={stimulus.id} stimulus={stimulus} />
+        <VisualPlayer key={stimulus.id} stimulus={stimulus} mode={mode} hidden={hidden} />
       ) : "body_markdown" in stimulus ? (
         <div className="prose-study max-w-none">
           <SafeMarkdown>{stimulus.body_markdown}</SafeMarkdown>

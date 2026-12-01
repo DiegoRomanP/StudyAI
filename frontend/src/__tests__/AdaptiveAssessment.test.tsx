@@ -5,6 +5,19 @@ import { apiClient } from "../api/client";
 import { adaptiveLearningApi, type AssessmentResponseV2, type AssessmentResultV2 } from "../api/adaptiveLearning";
 import { AdaptiveAssessment } from "../components/session/AdaptiveAssessment";
 
+const stimulusCardSpy = vi.hoisted(() => vi.fn());
+
+vi.mock("../components/session/LessonBlocks", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../components/session/LessonBlocks")>();
+  return {
+    ...actual,
+    StimulusCard: (props: Parameters<typeof actual.StimulusCard>[0]) => {
+      stimulusCardSpy(props);
+      return <actual.StimulusCard {...props} />;
+    },
+  };
+});
+
 // The mixed order has its own test (lib/shuffle.test.ts); these flows assert the server order.
 vi.mock("../lib/shuffle", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../lib/shuffle")>()),
@@ -208,7 +221,10 @@ function goNext(position: number) {
   fireEvent.click(within(currentQuestion(position)).getByRole("button", { name: "Siguiente pregunta" }));
 }
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  stimulusCardSpy.mockClear();
+});
 
 describe("adaptive assessment API", () => {
   it("uses typed assessment, submit, and persisted result routes", async () => {
@@ -429,5 +445,59 @@ describe("AdaptiveAssessment", () => {
 
     await waitFor(() => expect(within(currentQuestion(1, 1)).getByRole("radio", { name: "Segunda" })).not.toBeChecked());
     expect(onReload).toHaveBeenCalledOnce();
+  });
+
+  it("passes schema mode and stimulus_hidden to StimulusCard without step controls or text alternative", () => {
+    const schemaAssessment: AssessmentResponseV2 = {
+      quiz_id: 99,
+      revision: "revision-schema",
+      questions: [
+        {
+          question_id: "q-schema",
+          kind: "short_answer",
+          grading_mode: "exact",
+          prompt: "¿Cuál es la solución final?",
+          objective_ids: ["objective-1"],
+          stimulus_id: "eq-1",
+          stimulus_hidden: ["dos"],
+        },
+      ],
+      stimuli: [
+        {
+          id: "eq-1",
+          kind: "equation_steps",
+          title: "Despeje",
+          objective_ids: ["objective-1"],
+          origin: "generated_example",
+          purpose: "Seguir el despeje.",
+          steps: [
+            { focus: "uno", caption: "Primero" },
+            { focus: "dos", caption: "Solución secreta" },
+          ],
+          lines: [
+            { id: "uno", latex: "x+1=2", explanation: "Inicio" },
+            { id: "dos", latex: "x=1", explanation: "Final" },
+          ],
+          text_alternative: "El resultado final es x igual a uno.",
+        },
+      ],
+    };
+
+    renderAssessment({ currentAssessment: schemaAssessment });
+
+    expect(stimulusCardSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        stimulus: schemaAssessment.stimuli[0],
+        mode: "schema",
+        hidden: ["dos"],
+      }),
+    );
+    const region = currentQuestion(1, 1);
+    expect(within(region).getByRole("figure", { name: "Esquema: Despeje" })).toBeInTheDocument();
+    expect(within(region).queryByRole("button", { name: "Paso siguiente" })).toBeNull();
+    expect(within(region).queryByRole("button", { name: "Animar paso" })).toBeNull();
+    expect(within(region).queryByRole("button", { name: "Animar todo" })).toBeNull();
+    expect(within(region).queryByText(/Paso \d+ de/)).toBeNull();
+    expect(within(region).queryByText("El resultado final es x igual a uno.")).toBeNull();
   });
 });

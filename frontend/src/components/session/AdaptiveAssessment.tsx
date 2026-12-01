@@ -589,7 +589,7 @@ export function AdaptiveAssessment({
               Tiempo estimado: {estimate.min}–{estimate.max} min
             </p>
           )}
-          {stimulus && <StimulusCard stimulus={stimulus} />}
+          {stimulus && <StimulusCard stimulus={stimulus} mode="schema" hidden={question.stimulus_hidden} />}
           {allDraftInputs}
           {incompleteHint && (
             <p id={answerHintId} className="text-sm text-text-muted">
