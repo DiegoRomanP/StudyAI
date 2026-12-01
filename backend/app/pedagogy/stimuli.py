@@ -140,11 +140,6 @@ class LongTextStimulus(_StimulusBase):
     body_markdown: Body
 
 
-class VisualStep(_StimulusModel):
-    group_id: Identifier
-    caption: Label
-
-
 class SvgStimulus(_StimulusBase):
     """An illustrative drawing written by the AI; stored already sanitized."""
 
@@ -152,16 +147,6 @@ class SvgStimulus(_StimulusBase):
     origin: Literal["generated_example"]
     svg: Annotated[str, BeforeValidator(sanitize_svg)]
     text_alternative: EquivalentText
-    purpose: Label | None = None
-    steps: list[VisualStep] = Field(default_factory=list, max_length=5)
-
-    @model_validator(mode="after")
-    def validate_steps(self) -> SvgStimulus:
-        if self.steps and (
-            len(self.steps) < 2 or len({step.group_id for step in self.steps}) != len(self.steps)
-        ):
-            raise ValueError("Un visual por pasos tiene entre 2 y 5 pasos distintos.")
-        return self
 
 
 FIGURE_MARKER = re.compile(r"\[figura:(\d+)\]")
