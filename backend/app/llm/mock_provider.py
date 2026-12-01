@@ -14,6 +14,7 @@ import unicodedata
 from app.core.config import get_settings
 from app.llm.base import LLMProvider
 from app.llm.prompts.adaptive_session_content import PROFILE_LESSON_KINDS
+from app.pedagogy.registry import PROFILE_VISUALS, resolve_profile
 
 _LESSON_KIND_COPY = {
     "worked_example": (
@@ -61,8 +62,60 @@ _LESSON_KIND_COPY = {
 }
 
 
+_VISUAL_ROTATION = (
+    "process", "equation_steps", "function_plot", "cycle", "parts", "compare", "timeline", "hierarchy",
+)
+
+
+def _demo_tokens(profile_id: str) -> list[str]:
+    return [token for token in _VISUAL_ROTATION if token in PROFILE_VISUALS[profile_id]]
+
+
+def _demo_visual(token: str, objective_ids: list[str]) -> dict:
+    visual = {
+        "id": "visual-demo",
+        "kind": token,
+        "title": "Visual simulado",
+        "objective_ids": objective_ids,
+        "origin": "generated_example",
+        "purpose": "Recorrer la idea paso a paso en modo demo.",
+        "text_alternative": "Ejemplo simulado de tres pasos relacionados.",
+    }
+    focus = ("1", "2", "3")
+    if token == "equation_steps":
+        visual["lines"] = [
+            {"id": "1", "latex": "2x + 4 = 10", "explanation": "Planteamiento"},
+            {"id": "2", "latex": "2x = 6", "explanation": "Se resta 4 en ambos lados"},
+            {"id": "3", "latex": "x = 3", "explanation": "Se divide entre 2"},
+        ]
+    elif token == "function_plot":
+        focus = ("0", "1", "2")
+        visual.update(
+            expression="a*x**2", parameter="a", values=[1, 2, 3], x_min=-5, x_max=5, x_label="x", y_label="y"
+        )
+    else:
+        links = {
+            "cycle": (("1", "2"), ("2", "3"), ("3", "1")),
+            "parts": (("1", "2"), ("1", "3")),
+            "hierarchy": (("1", "2"), ("1", "3")),
+        }.get(token, (("1", "2"), ("2", "3")))
+        visual.update(
+            kind="explainer",
+            layout=token,
+            nodes=[
+                {"id": "1", "label": "Idea inicial", "icon": "lightbulb"},
+                {"id": "2", "label": "Relación", "icon": "link"},
+                {"id": "3", "label": "Resultado", "icon": "target"},
+            ],
+            edges=[{"from_id": start, "to_id": end, "label": "se relaciona con"} for start, end in links],
+        )
+    visual["steps"] = [{"focus": item, "caption": f"Observa el paso {i}."} for i, item in enumerate(focus, 1)]
+    return visual
+
+
 class MockLLMProvider(LLMProvider):
     requires_request_pacing = False
+    _visual_turn = 0
 
     def complete(
         self,
@@ -110,9 +163,14 @@ class MockLLMProvider(LLMProvider):
                 "relevance": relevance,
             }
             if ctx.get("content_version") == 2:
+                topic_profile = self._topic_profile(str(name))
+                hints = (ctx.get("profile_hint"), ctx.get("subject_hint"))
+                hint = next((item for item in hints if item and item != "auto"), None)
+                tokens = _demo_tokens(resolve_profile(hint, topic_profile).id)
                 topic.update(
                     {
-                        "topic_profile": self._topic_profile(str(name)),
+                        "topic_profile": topic_profile,
+                        "visual_fit": tokens[i % len(tokens)],
                         "objectives": [
                             {
                                 "id": f"topic-{i + 1}-objective-1",
@@ -166,8 +224,11 @@ class MockLLMProvider(LLMProvider):
         num_flashcards = int(ctx.get("flashcards", 5) or 0)
         num_multiple_choice = int(ctx.get("multiple_choice", 5) or 0)
         if ctx.get("content_version") == 2:
+            turn = self._visual_turn
+            if ctx.get("allow_visual"):
+                self._visual_turn += 1
             return self._adaptive_session_content(
-                ctx, topic, num_flashcards, num_multiple_choice
+                ctx, topic, num_flashcards, num_multiple_choice, turn
             )
         if ctx.get("reinforcement") and ctx.get("failed_points"):
             return self._reinforcement(topic, ctx["failed_points"], num_flashcards, num_multiple_choice)
@@ -221,6 +282,7 @@ class MockLLMProvider(LLMProvider):
         topic: str,
         num_flashcards: int,
         num_questions: int,
+        visual_turn: int = 0,
     ) -> dict:
         snapshot = ctx.get("pedagogy_snapshot") or {}
         objectives = [
@@ -372,12 +434,19 @@ class MockLLMProvider(LLMProvider):
                         "expected_answer": True,
                     }
                 )
+        stimuli = []
+        if ctx.get("allow_visual"):
+            tokens = _demo_tokens(profile_id)
+            fit = snapshot.get("visual_fit")
+            token = fit if fit in tokens else tokens[visual_turn % len(tokens)]
+            stimuli.append(_demo_visual(token, objective_ids))
+            lesson_blocks[0]["stimulus_id"] = "visual-demo"
         return {
             "lesson_blocks": lesson_blocks,
             "youtube_keywords": [f"{topic_text} explicación", f"{topic_text} práctica"],
             "flashcards": flashcards,
             "questions": questions,
-            "stimuli": [],
+            "stimuli": stimuli,
         }
 
     def _reinforcement(self, topic: str, points: list[dict], num_flashcards: int, num_multiple_choice: int) -> dict:

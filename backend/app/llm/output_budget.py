@@ -49,6 +49,7 @@ def complete_within_budget(
     system: str,
     prompt: str,
     context: dict | None = None,
+    retry: tuple[str, dict] | None = None,
     escalate: bool = True,
     before_retry: Callable[[], None] | None = None,
     recorder: UsageRecorder | None = None,
@@ -63,4 +64,5 @@ def complete_within_budget(
     logger.warning("LLM output limit operation=%s budget=%d; retrying once with %d", kind, budget, retry_budget)
     if before_retry is not None:
         before_retry()
+    prompt, context = retry or (prompt, context)
     return _attempt(llm, recorder, kind=kind, system=system, prompt=prompt, context=context, max_tokens=retry_budget)

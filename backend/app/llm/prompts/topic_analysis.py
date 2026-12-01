@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
+from app.pedagogy.registry import PROFILE_VISUALS
+
 SYSTEM = (
     "Eres un tutor experto que analiza material de estudio y extrae una lista "
     "estructurada de temas. Respondes ÚNICAMENTE con JSON válido, sin texto "
@@ -35,6 +37,7 @@ _ADAPTIVE_SCHEMA = """{
       "difficulty": 1,
       "relevance": 0.0,
       "topic_profile": "logical_deductive",
+      "visual_fit": "none",
       "objectives": [
         {
           "id": "unique stable id within this topic",
@@ -68,6 +71,10 @@ def build_topic_analysis_prompt(
             )
         else:
             bloom_guidance = "- General: remember, understand, apply, analyze, evaluate, create"
+        visual_guidance = "\n".join(
+            f"- {profile_id}: {', '.join(sorted(PROFILE_VISUALS[profile_id]))}"
+            for profile_id in (profile_bloom_levels or ("general",))
+        )
         adaptive_instructions = (
             "\nPara cada tema, propone un topic_profile de estos IDs: "
             "logical_deductive, critical_argumentative, linguistic_interpretive, "
@@ -82,6 +89,12 @@ def build_topic_analysis_prompt(
             f"{bloom_guidance}\n"
             "En bloom_target copia un valor exacto permitido para el perfil, sin traducirlo. "
             "Usa understand si dudas del nivel.\n"
+            "Para cada tema, indica en visual_fit el visual que mejor lo explica o none. Sí: proceso "
+            "(process), ciclo (cycle), partes (parts), comparación (compare), cronología (timeline) o "
+            "jerarquía (hierarchy); derivación o despeje (equation_steps); efecto de un parámetro en una "
+            "función (function_plot). No (usa none): definiciones, listas sin relación, opiniones o un "
+            "visual que solo repetiría el texto. Valores permitidos por perfil, además de none:\n"
+            f"{visual_guidance}\n"
             f"La solicitud usa profile_hint={profile_hint or 'auto'} y "
             f"subject_hint={subject_hint or 'auto'}. La aplicación resuelve los hints "
             "explícitos después de clasificar cada tema.\n"

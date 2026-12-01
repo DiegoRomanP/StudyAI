@@ -25,7 +25,18 @@ from app.pedagogy.contracts import (
     StoredAssessmentQuestion,
     validate_formative_rubric,
 )
-from app.pedagogy.stimuli import Body, Label, evidence_excerpt, has_source_heading, validate_stimuli
+from app.pedagogy.function_plot import sample_function
+from app.pedagogy.registry import PROFILE_VISUALS
+from app.pedagogy.stimuli import (
+    Body,
+    ExplainerStimulus,
+    FunctionPlotStimulus,
+    Label,
+    VisualStimulus,
+    evidence_excerpt,
+    has_source_heading,
+    validate_stimuli,
+)
 from app.strategies.base import SessionConfig
 
 _Body = TypeAdapter(Body)
@@ -78,7 +89,7 @@ class _GeneratedContent(_Input):
     flashcards: list[_Flashcard] = Field(max_length=8)
     questions: list[dict] = Field(max_length=7)
     youtube_keywords: list[_Keyword] = Field(max_length=4)
-    stimuli: list[dict] = Field(default_factory=list, max_length=12)
+    stimuli: object = None
 
 
 @dataclass(frozen=True)
@@ -227,20 +238,57 @@ def _assessment_questions(
     return result
 
 
-def _optional_stimuli(raw: list[dict], sources: Mapping[str, str], objective_ids: set[str]) -> list:
+def _lesson_visual(stimulus: VisualStimulus, config: SessionConfig, snapshot: PedagogySnapshot) -> VisualStimulus:
+    explainer = isinstance(stimulus, ExplainerStimulus)
+    if (
+        (stimulus.layout if explainer else stimulus.kind) not in PROFILE_VISUALS[snapshot.profile_id]
+        or len(stimulus.steps) > config.visual_max_steps
+        or (explainer and len(stimulus.nodes) > config.visual_max_nodes)
+    ):
+        raise ValueError("The visual is outside the profile's types or the goal's limits.")
+    if not isinstance(stimulus, FunctionPlotStimulus):
+        return stimulus
+    series = sample_function(
+        stimulus.expression, stimulus.parameter, stimulus.values, stimulus.x_min, stimulus.x_max
+    )
+    return FunctionPlotStimulus.model_validate({**dict(stimulus), "series": series})
+
+
+def _optional_stimuli(
+    raw: object, sources: Mapping[str, str], config: SessionConfig, snapshot: PedagogySnapshot, allow_visual: bool
+) -> list:
     """Stimuli are optional extras: an invalid or repeated one is dropped, not fatal."""
+    objective_ids = {item.id for item in snapshot.objectives}
     result = []
-    for item in raw:
+    for item in raw[:12] if isinstance(raw, list) else []:
         try:
             if item.get("kind") == "svg":
                 raise ValueError("AI-written SVG drawings are no longer accepted.")
+            if item.get("kind") == "function_plot":
+                item = {**item, "series": []}
             [stimulus] = validate_stimuli([item], sources, objective_ids)
-        except (ValueError, TypeError) as exc:
-            logger.warning("Dropped a stimulus: %s", _reason(exc))
+            if isinstance(stimulus, VisualStimulus):
+                if not allow_visual or any(isinstance(kept, VisualStimulus) for kept in result):
+                    raise ValueError("This session cannot take another visual.")
+                stimulus = _lesson_visual(stimulus, config, snapshot)
+        except Exception as exc:
+            logger.warning(
+                "Dropped a stimulus: %s", _reason(exc) if isinstance(exc, ValueError) else type(exc).__name__
+            )
             continue
         if all(stimulus.id != kept.id for kept in result):
             result.append(stimulus)
     return result
+
+
+def _with_linked_visual(blocks: list, stimuli: list) -> list:
+    visual = next((item for item in stimuli if isinstance(item, VisualStimulus)), None)
+    if visual is None or any(block.stimulus_id == visual.id for block in blocks):
+        return blocks
+    for index, block in enumerate(blocks):
+        if block.stimulus_id is None and set(block.objective_ids) & set(visual.objective_ids):
+            return [*blocks[:index], block.model_copy(update={"stimulus_id": visual.id}), *blocks[index + 1:]]
+    return blocks
 
 
 def _without_dangling_stimuli(items: list, stimuli: list) -> list:
@@ -270,8 +318,8 @@ def build_adaptive_session_content(
         questions = _assessment_questions(
             raw.questions, snapshot, sources, objective_ids, config.multiple_choice
         )
-        stimuli = _optional_stimuli(raw.stimuli, sources, objective_ids)
-        blocks = _without_dangling_stimuli(blocks, stimuli)
+        stimuli = _optional_stimuli(raw.stimuli, sources, config, snapshot, allow_visual)
+        blocks = _with_linked_visual(_without_dangling_stimuli(blocks, stimuli), stimuli)
         questions = _without_dangling_stimuli(questions, stimuli)
         # The same validator also applies when a draft is loaded again from storage.
         draft = AdaptiveSessionDraft(

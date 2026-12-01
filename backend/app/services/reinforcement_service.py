@@ -262,18 +262,14 @@ def _generate_adaptive_content(
         session.topic_name, top_k=4, document_ids=plan.document_ids
     ) if plan.document_ids else []
     sources = adaptive_session_content.index_source_chunks(chunks)
-    allow_visual = get_settings().VISUALS_PER_PLAN > 0
-    raw = complete_within_budget(
-        llm,
-        recorder=recorder,
-        kind="session_content",
-        system=adaptive_session_content.SYSTEM,
-        prompt=adaptive_session_content.build_adaptive_session_prompt(
+    allow_visual = get_settings().VISUALS_PER_PLAN > 0 and snapshot.visual_fit != "none"
+
+    def request(visual: bool) -> tuple[str, dict]:
+        return adaptive_session_content.build_adaptive_session_prompt(
             session.topic_name, goal_text, sources, config, snapshot,
             failed_points=points, previous_lesson=session.material.content_markdown[:4000],
-            rich_content=llm.rich_content, allow_visual=allow_visual,
-        ),
-        context={
+            rich_content=llm.rich_content, allow_visual=visual,
+        ), {
             "content_version": 2,
             "pedagogy_snapshot": snapshot.model_dump(mode="json"),
             "sources": sources,
@@ -283,8 +279,18 @@ def _generate_adaptive_content(
             "multiple_choice": config.multiple_choice,
             "reinforcement": True,
             "failed_points": points,
-            "allow_visual": allow_visual,
-        },
+            "allow_visual": visual,
+        }
+
+    prompt, context = request(allow_visual)
+    raw = complete_within_budget(
+        llm,
+        recorder=recorder,
+        kind="session_content",
+        system=adaptive_session_content.SYSTEM,
+        prompt=prompt,
+        context=context,
+        retry=request(False) if allow_visual else None,
     )
     return build_adaptive_session_content(
         parse_llm_json(raw), config, snapshot, sources, allow_visual=allow_visual
