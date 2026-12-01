@@ -44,6 +44,7 @@ export interface PedagogySnapshotV2 {
   feedback_modes: FeedbackMode[];
   procedure_rubric_weights: { result: number; procedure: number } | null;
   objectives: (LearningObjective & { bloom_target: BloomLevel })[];
+  visual_fit?: "none" | ExplainerLayout | "equation_steps" | "function_plot" | null;
 }
 
 export interface LegacyPedagogySnapshot {
@@ -118,13 +119,60 @@ export interface FigureStimulus extends StimulusBase {
   text_alternative: string;
 }
 
+export interface VisualStep {
+  focus: string;
+  caption: string;
+}
+
+interface VisualStimulusBase extends StimulusBase {
+  origin: "generated_example";
+  purpose: string;
+  steps: VisualStep[];
+  text_alternative: string;
+}
+
+export type ExplainerLayout = "process" | "cycle" | "parts" | "compare" | "timeline" | "hierarchy";
+
+export type ExplainerIcon =
+  | "activity" | "atom" | "book-open" | "brain" | "calculator" | "calendar" | "check" | "circle-alert" | "clock"
+  | "cloud" | "cog" | "cpu" | "database" | "dna" | "droplet" | "factory" | "file-text" | "flag" | "flame"
+  | "flask-conical" | "globe" | "heart-pulse" | "landmark" | "leaf" | "lightbulb" | "link" | "map-pin"
+  | "microscope" | "refresh-cw" | "scale" | "search" | "shield" | "sun" | "target" | "users" | "zap";
+
+export interface ExplainerStimulus extends VisualStimulusBase {
+  kind: "explainer";
+  layout: ExplainerLayout;
+  nodes: { id: string; label: string; icon?: ExplainerIcon | null }[];
+  edges: { from_id: string; to_id: string; label: string }[];
+}
+
+export interface EquationStepsStimulus extends VisualStimulusBase {
+  kind: "equation_steps";
+  lines: { id: string; latex: string; explanation: string }[];
+}
+
+export interface FunctionPlotStimulus extends VisualStimulusBase {
+  kind: "function_plot";
+  expression: string;
+  parameter: string;
+  values: number[];
+  x_min: number;
+  x_max: number;
+  x_label: string;
+  y_label: string;
+  series: { x: number; y: number }[][];
+}
+
 export type LessonStimulus =
   | DiagramStimulus
   | GraphStimulus
   | CaseStimulus
   | LongTextStimulus
   | SvgStimulus
-  | FigureStimulus;
+  | FigureStimulus
+  | ExplainerStimulus
+  | EquationStepsStimulus
+  | FunctionPlotStimulus;
 
 export interface LearningResponseV2 {
   session_id: number;

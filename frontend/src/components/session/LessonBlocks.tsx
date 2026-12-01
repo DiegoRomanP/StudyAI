@@ -170,10 +170,12 @@ export function StimulusCard({ stimulus }: { stimulus: LessonStimulus }) {
         <SvgFigure stimulus={stimulus} />
       ) : stimulus.kind === "figure" ? (
         <DocumentFigure stimulus={stimulus} />
-      ) : (
+      ) : "body_markdown" in stimulus ? (
         <div className="prose-study max-w-none">
           <SafeMarkdown>{stimulus.body_markdown}</SafeMarkdown>
         </div>
+      ) : (
+        <p>{stimulus.text_alternative}</p>
       )}
     </Card>
   );
