@@ -2058,7 +2058,7 @@ components:
       type: object
       required: [id, title, objective_ids, origin, kind, body_markdown]
     SvgStimulus:
-      description: Dibujo generado por la IA (solo proveedores rich_content). Se guarda ya saneado con una allowlist SVG y se muestra en <img>.
+      description: Visual generado por la IA, estático o animado por pasos. Se guarda ya saneado con una allowlist SVG y se muestra en <img>.
       properties:
         id: {type: string, maxLength: 80, minLength: 1, pattern: '^[A-Za-z0-9][A-Za-z0-9_.:-]*$'}
         title: {type: string, maxLength: 160, minLength: 1}
@@ -2068,9 +2068,22 @@ components:
         kind: {type: string, enum: [svg]}
         svg: {type: string, maxLength: 20000}
         text_alternative: {type: string, minLength: 1, maxLength: 24000}
+        purpose: {type: string, nullable: true, maxLength: 160}
+        steps:
+          type: array
+          maxItems: 5
+          description: Vacío en un visual estático; si no, de 2 a 5 pasos con group_id distintos.
+          items: {$ref: '#/components/schemas/VisualStep'}
       additionalProperties: false
       type: object
       required: [id, title, objective_ids, origin, kind, svg, text_alternative]
+    VisualStep:
+      properties:
+        group_id: {type: string, maxLength: 80, minLength: 1, pattern: '^[A-Za-z0-9][A-Za-z0-9_.:-]*$'}
+        caption: {type: string, minLength: 1, maxLength: 160}
+      additionalProperties: false
+      type: object
+      required: [group_id, caption]
     FigureStimulus:
       description: Figura de un documento del estudiante; asset_id debe aparecer como [figura:N] en el fragmento citado. Se sirve en /documents/figures/{asset_id}.
       properties:
