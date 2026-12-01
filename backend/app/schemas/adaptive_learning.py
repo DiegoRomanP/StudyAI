@@ -44,6 +44,7 @@ class _AssessmentQuestionBase(_StrictDTO):
     objective_ids: list[str]
     estimated_minutes_per_question: MinuteRange | None = None
     stimulus_id: str | None = None
+    stimulus_hidden: list[str] = Field(default_factory=list)
 
 
 class FlashcardQuestionResponseV2(_AssessmentQuestionBase):

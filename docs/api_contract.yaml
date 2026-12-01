@@ -1548,6 +1548,9 @@ components:
               nullable: true
               enum: [null]
         stimulus_id: {type: string, nullable: true}
+        stimulus_hidden:
+          type: array
+          items: {type: string}
         kind:
           type: string
           enum: [flashcard]
@@ -1569,6 +1572,9 @@ components:
               nullable: true
               enum: [null]
         stimulus_id: {type: string, nullable: true}
+        stimulus_hidden:
+          type: array
+          items: {type: string}
         kind:
           type: string
           enum: [multiple_choice]
@@ -1596,6 +1602,9 @@ components:
               nullable: true
               enum: [null]
         stimulus_id: {type: string, nullable: true}
+        stimulus_hidden:
+          type: array
+          items: {type: string}
         kind:
           type: string
           enum: [true_false]
@@ -1616,6 +1625,9 @@ components:
               nullable: true
               enum: [null]
         stimulus_id: {type: string, nullable: true}
+        stimulus_hidden:
+          type: array
+          items: {type: string}
         kind:
           type: string
           enum: [matching]
@@ -1642,6 +1654,9 @@ components:
               nullable: true
               enum: [null]
         stimulus_id: {type: string, nullable: true}
+        stimulus_hidden:
+          type: array
+          items: {type: string}
         kind:
           type: string
           enum: [numeric]
@@ -1663,6 +1678,9 @@ components:
               nullable: true
               enum: [null]
         stimulus_id: {type: string, nullable: true}
+        stimulus_hidden:
+          type: array
+          items: {type: string}
         kind:
           type: string
           enum: [sequence]
@@ -1686,6 +1704,9 @@ components:
               nullable: true
               enum: [null]
         stimulus_id: {type: string, nullable: true}
+        stimulus_hidden:
+          type: array
+          items: {type: string}
         kind:
           type: string
           enum: [rubric]
@@ -1709,6 +1730,9 @@ components:
               nullable: true
               enum: [null]
         stimulus_id: {type: string, nullable: true}
+        stimulus_hidden:
+          type: array
+          items: {type: string}
         kind:
           type: string
           enum: [short_answer]
@@ -1732,6 +1756,9 @@ components:
               nullable: true
               enum: [null]
         stimulus_id: {type: string, nullable: true}
+        stimulus_hidden:
+          type: array
+          items: {type: string}
         kind:
           type: string
           enum: [essay]
@@ -1752,6 +1779,9 @@ components:
               nullable: true
               enum: [null]
         stimulus_id: {type: string, nullable: true}
+        stimulus_hidden:
+          type: array
+          items: {type: string}
         kind:
           type: string
           enum: [step_by_step]
@@ -2176,12 +2206,14 @@ components:
         values: {type: array, items: {type: number}, minItems: 2, maxItems: 6, uniqueItems: true}
         x_min: {type: number}
         x_max: {type: number, description: Mayor que x_min; ancho máximo 1000.}
+        y_min: {type: number, nullable: true}
+        y_max: {type: number, nullable: true}
         x_label: {type: string, maxLength: 160, minLength: 1}
         y_label: {type: string, maxLength: 160, minLength: 1}
         series:
           type: array
           maxItems: 6
-          items: {type: array, items: {$ref: '#/components/schemas/GraphPoint'}, minItems: 1, maxItems: 41}
+          items: {type: array, items: {$ref: '#/components/schemas/PlotPoint'}, minItems: 1, maxItems: 201}
       additionalProperties: false
       type: object
       required: [id, title, objective_ids, origin, kind, purpose, steps, text_alternative, expression, parameter, values, x_min, x_max, x_label, y_label]
@@ -2280,6 +2312,13 @@ components:
             - {type: string, maxLength: 160, minLength: 1}
             - {type: number}
         y: {type: number}
+      additionalProperties: false
+      type: object
+      required: [x, y]
+    PlotPoint:
+      properties:
+        x: {type: number}
+        y: {type: number, nullable: true}
       additionalProperties: false
       type: object
       required: [x, y]

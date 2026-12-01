@@ -2,7 +2,7 @@ import pytest
 from pydantic import TypeAdapter, ValidationError
 
 from app.models.goal import GoalType
-from app.pedagogy.contracts import PedagogySnapshot
+from app.pedagogy.contracts import PedagogySnapshot, StoredAssessmentQuestion
 from app.pedagogy.registry import PROFILE_VISUALS, resolve_profile, snapshot_profile
 from app.pedagogy.stimuli import EXPLAINER_ICONS, Stimulus, validate_stimuli
 from app.strategies.goal_strategies import GoalStrategyFactory
@@ -65,12 +65,46 @@ def test_visual_stimuli_validate_as_generated_examples():
         _plot(x_max=0),
         _plot(x_max=1001),
         _plot(series=[[{"x": 0, "y": 0}]]),
-        _plot(series=[[{"x": 0, "y": 0}] * 42] * 2),
+        _plot(series=[[{"x": 0, "y": 0}] * 202] * 2),
+        _plot(y_min=-1.0),
+        _plot(y_min=1.0, y_max=1.0),
+        _plot(y_min=2.0, y_max=1.0),
     ],
 )
 def test_visual_stimuli_reject_invalid_data(data):
     with pytest.raises(ValidationError):
         STIMULUS.validate_python(data)
+
+
+def test_stored_visual_and_question_contracts_keep_backward_compatibility():
+    plot = STIMULUS.validate_python(
+        _plot(series=[[{"x": 0.0, "y": None}, {"x": 1.0, "y": 2.0}]] * 2)
+    )
+    assert plot.y_min is None and plot.y_max is None
+    bounded = STIMULUS.validate_python(_plot(y_min=-2.0, y_max=2.0))
+    assert bounded.y_min == -2.0 and bounded.y_max == 2.0
+
+    question = StoredAssessmentQuestion.model_validate({
+        "question_id": "q1",
+        "kind": "multiple_choice",
+        "prompt": "¿Valor?",
+        "objective_ids": ["o1"],
+        "options": ["1", "2", "3", "4"],
+        "expected_answer": "2",
+        "stimulus_id": "visual-1",
+    })
+    assert question.stimulus_hidden == []
+    with_hidden = StoredAssessmentQuestion.model_validate({
+        "question_id": "q2",
+        "kind": "multiple_choice",
+        "prompt": "¿Valor?",
+        "objective_ids": ["o1"],
+        "options": ["1", "2", "3", "4"],
+        "expected_answer": "2",
+        "stimulus_id": "visual-1",
+        "stimulus_hidden": ["l2"],
+    })
+    assert with_hidden.stimulus_hidden == ["l2"]
 
 
 def test_snapshots_without_visual_fit_still_validate():

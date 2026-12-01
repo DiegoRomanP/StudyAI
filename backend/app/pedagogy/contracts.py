@@ -18,7 +18,7 @@ from pydantic import (
 from pydantic.json_schema import SkipJsonSchema
 
 from app.pedagogy.answer_normalization import normalize_exact_answer, parse_numeric_answer
-from app.pedagogy.stimuli import ExplainerLayout, Stimulus
+from app.pedagogy.stimuli import ExplainerLayout, Identifier, Stimulus
 
 _STORED_CONTENT_CONTEXT = object()
 
@@ -218,6 +218,7 @@ class StoredAssessmentQuestion(ContractModel):
     prompt: str = Field(min_length=1)
     objective_ids: list[str]
     stimulus_id: str | None = None
+    stimulus_hidden: list[Identifier] = Field(default_factory=list, max_length=20)
     feedback: list[GroundedAssessmentFeedback] = Field(default_factory=list, max_length=3)
     mode: Literal["single", "multiple"] = "single"
     options: list[str] = Field(default_factory=list)

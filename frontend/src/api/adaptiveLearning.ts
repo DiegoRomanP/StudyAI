@@ -158,9 +158,11 @@ export interface FunctionPlotStimulus extends VisualStimulusBase {
   values: number[];
   x_min: number;
   x_max: number;
+  y_min?: number | null;
+  y_max?: number | null;
   x_label: string;
   y_label: string;
-  series: { x: number; y: number }[][];
+  series: { x: number; y: number | null }[][];
 }
 
 export type LessonStimulus =
@@ -210,6 +212,7 @@ interface AssessmentQuestionBase {
   objective_ids: string[];
   estimated_minutes_per_question?: MinuteRange | null;
   stimulus_id?: string | null;
+  stimulus_hidden?: string[];
 }
 
 export type AssessmentQuestionV2 =

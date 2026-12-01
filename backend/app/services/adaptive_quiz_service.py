@@ -41,6 +41,7 @@ def _stored_question_projection(question: StoredAssessmentQuestion) -> dict:
         "prompt": question.prompt,
         "objective_ids": question.objective_ids,
         "stimulus_id": question.stimulus_id,
+        "stimulus_hidden": question.stimulus_hidden,
     }
     match question.kind:
         case "multiple_choice":

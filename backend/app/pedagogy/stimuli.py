@@ -21,6 +21,11 @@ from pydantic import (
     model_validator,
 )
 
+from app.pedagogy.latex import (
+    normalize_latex,
+    restore_latex_escapes,
+    restore_latex_escapes_in_markdown,
+)
 from app.pedagogy.svg_sanitizer import sanitize_svg
 
 _UNSAFE_TEXT = re.compile(
@@ -39,11 +44,22 @@ def _safe_text(value: str) -> str:
     return value
 
 
+def _restore_markdown_latex(value: object) -> object:
+    return restore_latex_escapes_in_markdown(value) if isinstance(value, str) else value
+
+
+def _restore_latex(value: object) -> object:
+    return restore_latex_escapes(value) if isinstance(value, str) else value
+
+
 Label = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=160), AfterValidator(_safe_text)
 ]
 Body = Annotated[
-    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000), AfterValidator(_safe_text)
+    str,
+    BeforeValidator(_restore_markdown_latex),
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=4000),
+    AfterValidator(_safe_text),
 ]
 EquivalentText = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=24000), AfterValidator(_safe_text)
@@ -220,7 +236,11 @@ class ExplainerStimulus(VisualStimulus):
 
 class EquationLine(_StimulusModel):
     id: Identifier
-    latex: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+    latex: Annotated[
+        str,
+        BeforeValidator(_restore_latex),
+        StringConstraints(strip_whitespace=True, min_length=1, max_length=200),
+    ]
     explanation: Label
 
     @field_validator("latex")
@@ -228,7 +248,7 @@ class EquationLine(_StimulusModel):
     def safe_latex(cls, value: str) -> str:
         from app.pedagogy.function_plot import check_latex
 
-        return check_latex(value)
+        return check_latex(normalize_latex(value))
 
 
 class EquationStepsStimulus(VisualStimulus):
@@ -244,6 +264,11 @@ class EquationStepsStimulus(VisualStimulus):
         return self
 
 
+class PlotPoint(_StimulusModel):
+    x: Number
+    y: Number | None
+
+
 class FunctionPlotStimulus(VisualStimulus):
     kind: Literal["function_plot"]
     expression: Annotated[
@@ -253,9 +278,11 @@ class FunctionPlotStimulus(VisualStimulus):
     values: list[Number] = Field(min_length=2, max_length=6)
     x_min: Number
     x_max: Number
+    y_min: Number | None = None
+    y_max: Number | None = None
     x_label: Label
     y_label: Label
-    series: list[Annotated[list[GraphPoint], Field(min_length=1, max_length=41)]] = Field(
+    series: list[Annotated[list[PlotPoint], Field(min_length=1, max_length=201)]] = Field(
         default_factory=list, max_length=6
     )
 
@@ -265,6 +292,10 @@ class FunctionPlotStimulus(VisualStimulus):
             raise ValueError("El parámetro debe ser distinto de x y sus valores, únicos.")
         if not 0 < self.x_max - self.x_min <= 1000:
             raise ValueError("El rango de x debe ser creciente y de ancho máximo 1000.")
+        if (self.y_min is None) != (self.y_max is None) or (
+            self.y_min is not None and self.y_max is not None and self.y_min >= self.y_max
+        ):
+            raise ValueError("El rango de y debe ser creciente cuando se especifica.")
         if self.series and len(self.series) != len(self.values):
             raise ValueError("Debe haber una serie por cada valor del parámetro.")
         self._require_focus({str(index) for index in range(len(self.values))})
