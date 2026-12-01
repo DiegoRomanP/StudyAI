@@ -108,13 +108,6 @@ export interface SvgStimulus extends StimulusBase {
   origin: "generated_example";
   svg: string;
   text_alternative: string;
-  purpose?: string | null;
-  steps?: VisualStep[];
-}
-
-export interface VisualStep {
-  group_id: string;
-  caption: string;
 }
 
 /** A figure extracted from the learner's own document, served by its ID. */
