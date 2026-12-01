@@ -34,7 +34,6 @@ from app.pedagogy.stimuli import (
     ExplainerStimulus,
     FunctionPlotStimulus,
     Label,
-    PlotPoint,
     VisualStimulus,
     evidence_excerpt,
     has_source_heading,
@@ -250,17 +249,6 @@ def _assessment_questions(
     return result, declared_hidden
 
 
-def _y_domain(series: list[list[PlotPoint]]) -> tuple[float, float]:
-    fn = getattr(_function_plot, "robust_y_domain", None)
-    if fn is not None:
-        return fn(series)
-    ys = [point.y for line in series for point in line if point.y is not None]
-    if not ys:
-        return (-1.0, 1.0)
-    low, high = min(ys), max(ys)
-    return (low - 1.0, high + 1.0) if low == high else (low, high)
-
-
 def _lesson_visual(stimulus: VisualStimulus, config: SessionConfig, snapshot: PedagogySnapshot) -> VisualStimulus:
     explainer = isinstance(stimulus, ExplainerStimulus)
     if (
@@ -271,14 +259,10 @@ def _lesson_visual(stimulus: VisualStimulus, config: SessionConfig, snapshot: Pe
         raise ValueError("The visual is outside the profile's types or the goal's limits.")
     if not isinstance(stimulus, FunctionPlotStimulus):
         return stimulus
-    raw_series = sample_function(
+    series = sample_function(
         stimulus.expression, stimulus.parameter, stimulus.values, stimulus.x_min, stimulus.x_max
     )
-    series = [
-        [point if isinstance(point, PlotPoint) else PlotPoint(x=point.x, y=point.y) for point in line]
-        for line in raw_series
-    ]
-    y_min, y_max = _y_domain(series)
+    y_min, y_max = _function_plot.robust_y_domain(series)
     return FunctionPlotStimulus.model_validate({
         **dict(stimulus), "series": series, "y_min": y_min, "y_max": y_max,
     })
