@@ -41,6 +41,20 @@ def test_local_roundtrip_and_delete(tmp_path):
     assert not (tmp_path / "users/1/documents/a.md").exists()
 
 
+def test_local_reads_rows_saved_with_a_relative_upload_dir(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    legacy = tmp_path / "storage" / "uploads" / "old.md"
+    legacy.parent.mkdir(parents=True)
+    legacy.write_bytes(b"antiguo")
+    storage = LocalFileStorage(tmp_path / "storage" / "uploads")
+
+    with storage.local_copy("storage/uploads/old.md") as path:
+        assert path.read_bytes() == b"antiguo"
+    storage.delete("storage/uploads/old.md")
+
+    assert not legacy.exists()
+
+
 def test_local_rejects_traversal_and_accepts_legacy_absolute_keys(tmp_path):
     storage = LocalFileStorage(tmp_path / "root")
     with pytest.raises(ValueError):
