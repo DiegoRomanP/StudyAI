@@ -166,8 +166,9 @@ class LLMRuntimeResponse(BaseModel):
             raise ValueError("UNAVAILABLE no admite un proveedor.")
         if self.bundled and self.source != "ENV":
             raise ValueError("La IA incluida solo puede venir del servidor.")
-        if self.source == "ENV" and not self.bundled and self.provider != LLMProviderName.ANTHROPIC:
-            raise ValueError("ENV requiere Anthropic.")
+        server_providers = (LLMProviderName.ANTHROPIC, LLMProviderName.GEMINI)
+        if self.source == "ENV" and not self.bundled and self.provider not in server_providers:
+            raise ValueError("ENV requiere Anthropic o Gemini.")
         if self.bundled and self.provider != LLMProviderName.DEEPSEEK:
             raise ValueError("La IA incluida usa DeepSeek.")
         if self.source == "USER" and self.provider is None:

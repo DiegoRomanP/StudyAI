@@ -29,6 +29,9 @@ os.environ["ANTHROPIC_API_KEY"] = ""
 # An environment variable beats both .env files, including the repo-root one.
 os.environ["DEEPSEEK_API_KEY"] = ""
 os.environ["CLAUDE_API_KEY"] = ""
+os.environ["GEMINI_API_KEY"] = ""
+os.environ["SAAS_LLM_PROVIDER"] = "gemini"
+os.environ["SAAS_LLM_MODEL"] = "gemini-4-hydrogen"
 # Deployment/SaaS settings: tests always run self-hosted, demo auth, local files, fake payments.
 for _k in (
     "SUPABASE_URL", "SUPABASE_JWKS_URL", "SUPABASE_PUBLISHABLE_KEY", "S3_ENDPOINT_URL", "S3_BUCKET",

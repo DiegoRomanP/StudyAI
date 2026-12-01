@@ -69,6 +69,9 @@ class ProviderDefinition(ABC):
     ) -> LLMProvider:
         """Build a runtime provider from an already decrypted credential."""
 
+    def build_server_provider(self) -> tuple[LLMProvider, dict[str, str]]:
+        raise NotImplementedError
+
     def verification_contract(self, model: str) -> tuple[str, ...]:
         profile = self.request_profile(model)
         return (self.contract_version, profile.identifier, profile.version)

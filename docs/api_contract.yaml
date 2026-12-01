@@ -2306,7 +2306,7 @@ components:
           type: string
           enum: [ANTHROPIC, OPENAI, DEEPSEEK, OPENROUTER, NVIDIA, OLLAMA, GEMINI, CLAUDE_CODE, OPENCODE, PI, CODEX]
           nullable: true
-          description: Nulo solo si source es MOCK; USER requiere un proveedor real y ENV requiere ANTHROPIC, salvo bundled=true (NVIDIA o GEMINI).
+          description: Nulo solo si source es MOCK; USER requiere un proveedor real y ENV requiere ANTHROPIC (self_hosted, o saas con SAAS_LLM_PROVIDER=anthropic) o GEMINI (saas por defecto), salvo bundled=true (DEEPSEEK).
         models:
           type: object
           required: [topic_analysis, session_plan, session_content]
@@ -2315,7 +2315,7 @@ components:
             topic_analysis: { type: string, minLength: 1 }
             session_plan: { type: string, minLength: 1 }
             session_content: { type: string, minLength: 1 }
-          description: Modelo efectivo por tipo de llamada de generación; para Anthropic de .env, topic_analysis y session_plan usan LLM_MODEL_PLAN y session_content usa LLM_MODEL_QUIZ. MOCK usa "simulado" para las tres claves.
+          description: Modelo efectivo por tipo de llamada de generación; para Anthropic del servidor, topic_analysis y session_plan usan LLM_MODEL_PLAN y session_content usa LLM_MODEL_QUIZ; Gemini del servidor usa SAAS_LLM_MODEL en las tres. MOCK usa "simulado" para las tres claves.
         fallback_reason:
           type: string
           nullable: true

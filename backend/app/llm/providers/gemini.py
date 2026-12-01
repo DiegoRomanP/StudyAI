@@ -41,6 +41,16 @@ GEMINI_3_PRO_REQUEST_PROFILE = RequestProfile(
     json_response_kinds=GEMINI_REQUEST_PROFILE.json_response_kinds,
     extra_parameters=MappingProxyType({"thinkingConfig": {"thinkingLevel": "low"}}),
 )
+GEMINI_4_REQUEST_PROFILE = RequestProfile(
+    identifier="gemini-4-generate-content",
+    version="v1",
+    token_limit_parameter="maxOutputTokens",
+    test_max_tokens=1024,
+    requires_usage=False,
+    json_response_kinds=GEMINI_REQUEST_PROFILE.json_response_kinds,
+    extra_parameters=MappingProxyType({"thinkingConfig": {"thinkingLevel": "low"}}),
+    thinking_headroom_tokens=4096,
+)
 
 
 class GeminiDefinition(ProviderDefinition):
@@ -60,6 +70,8 @@ class GeminiDefinition(ProviderDefinition):
 
     def request_profile(self, model: str) -> RequestProfile:
         name = model.rsplit("/", 1)[-1].casefold()
+        if name.startswith("gemini-4"):
+            return GEMINI_4_REQUEST_PROFILE
         if name.startswith("gemini-3"):
             return GEMINI_3_PRO_REQUEST_PROFILE if "-pro" in name else GEMINI_3_REQUEST_PROFILE
         return GEMINI_REQUEST_PROFILE
@@ -75,6 +87,16 @@ class GeminiDefinition(ProviderDefinition):
     def build_provider(
         self, credential: LLMCredential, *, api_key: str, model: str
     ) -> GeminiProvider:
+        return self._build(api_key=api_key, model=model)
+
+    def build_server_provider(self) -> tuple[GeminiProvider, dict[str, str]]:
+        settings = get_settings()
+        model = settings.SAAS_LLM_MODEL
+        self.validate_model(model)
+        models = dict.fromkeys(("topic_analysis", "session_plan", "session_content"), model)
+        return self._build(api_key=settings.saas_llm_key, model=model), models
+
+    def _build(self, *, api_key: str, model: str) -> GeminiProvider:
         settings = get_settings()
         return GeminiProvider(
             api_key=api_key,
