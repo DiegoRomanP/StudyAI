@@ -84,14 +84,14 @@ def _demo_visual(token: str, objective_ids: list[str]) -> dict:
     focus = ("1", "2", "3")
     if token == "equation_steps":
         visual["lines"] = [
-            {"id": "1", "latex": "2x + 4 = 10", "explanation": "Planteamiento"},
-            {"id": "2", "latex": "2x = 6", "explanation": "Se resta 4 en ambos lados"},
-            {"id": "3", "latex": "x = 3", "explanation": "Se divide entre 2"},
+            {"id": "1", "latex": r"\frac{2 \times x}{\sqrt{4}} = 3 \quad (x \neq 0)", "explanation": "Planteamiento"},
+            {"id": "2", "latex": r"\frac{2x}{2} = 3", "explanation": "Se evalúa la raíz del denominador"},
+            {"id": "3", "latex": "x = 3", "explanation": "Resultado final"},
         ]
     elif token == "function_plot":
         focus = ("0", "1", "2")
         visual.update(
-            expression="a*x**2", parameter="a", values=[1, 2, 3], x_min=-5, x_max=5, x_label="x", y_label="y"
+            expression="tan(a*x)", parameter="a", values=[1, 2, 3], x_min=-3, x_max=3, x_label="x", y_label="y"
         )
     else:
         links = {
@@ -103,9 +103,9 @@ def _demo_visual(token: str, objective_ids: list[str]) -> dict:
             kind="explainer",
             layout=token,
             nodes=[
-                {"id": "1", "label": "Idea inicial", "icon": "lightbulb"},
-                {"id": "2", "label": "Relación", "icon": "link"},
-                {"id": "3", "label": "Resultado", "icon": "target"},
+                {"id": "1", "label": "Planteamiento", "icon": "lightbulb"},
+                {"id": "2", "label": "Retroalimentación", "icon": "link"},
+                {"id": "3", "label": "Conclusión", "icon": "target"},
             ],
             edges=[{"from_id": start, "to_id": end, "label": "se relaciona con"} for start, end in links],
         )
@@ -441,6 +441,9 @@ class MockLLMProvider(LLMProvider):
             token = fit if fit in tokens else tokens[visual_turn % len(tokens)]
             stimuli.append(_demo_visual(token, objective_ids))
             lesson_blocks[0]["stimulus_id"] = "visual-demo"
+            if questions:
+                questions[0]["stimulus_id"] = "visual-demo"
+                questions[0]["stimulus_hidden"] = ["2" if token == "function_plot" else "3"]
         return {
             "lesson_blocks": lesson_blocks,
             "youtube_keywords": [f"{topic_text} explicación", f"{topic_text} práctica"],

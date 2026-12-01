@@ -31,9 +31,11 @@ youtube_keywords y, opcionalmente, stimuli. Usa estos campos:
   corchetes (por ejemplo fragment-1), nunca el id de un bloque. quote copia un tramo
   seguido del fragmento, palabra por palabra, sin resumirlo ni usar puntos suspensivos.
   Un bloque puede usar stimulus_id si comparte al menos un objetivo con el estímulo.
+  Si usas fórmulas LaTeX en $...$ o $$...$$ dentro de lesson_blocks, escapa cada barra invertida como \\\\.
 - flashcards: objetos con prompt, answer y objective_ids.
 - questions: objetos con kind, prompt de 1 a 4000 caracteres y objective_ids.
-  Opcionalmente stimulus_id.
+  Opcionalmente stimulus_id y stimulus_hidden (lista de ids de elementos del
+  visual que deben ocultarse durante la pregunta si revelan la respuesta).
   multiple_choice usa mode single o multiple, options (lista de textos, como
   ["Evaporación","Condensación"]) y expected_answer con el texto exacto. Single
   exige 4 opciones y una clave; multiple exige 4–8 opciones y una lista de 2 o
@@ -87,16 +89,18 @@ def _visual_guide(config: SessionConfig, snapshot: PedagogySnapshot) -> str:
     if layouts:
         types.append(
             f"  kind explainer (relaciones entre elementos): layout uno de {', '.join(layouts)}; "
-            f"nodes de 2 a {config.visual_max_nodes} objetos {{id,label,icon}} con label de máximo 60; "
+            f"nodes de 2 a {config.visual_max_nodes} objetos {{id,label,icon}} con label de máximo 60 "
+            "y palabras de hasta 24 caracteres; "
             f"icon opcional, uno de {', '.join(EXPLAINER_ICONS)}; edges de 0 a 10 objetos "
             "{from_id,to_id,label} sin repetidos y con label de máximo 60. focus es el id de un nodo."
         )
     if "equation_steps" in allowed:
         types.append(
             "  kind equation_steps (derivación o despeje): lines de 2 a 6 objetos {id,latex,explanation}; "
-            "latex de máximo 200 y explanation de máximo 160. Usa LaTeX matemático simple, sin \\def, "
-            "\\href, \\url, \\includegraphics ni comandos \\html, y duplica en el JSON cada barra "
-            "invertida. focus es el id de una línea."
+            "latex de máximo 200 sin delimitadores ($...$, $$...$$, \\(...\\) ni \\[...\\]) y "
+            "explanation de máximo 160. Usa LaTeX matemático simple, sin \\def, \\href, \\url, "
+            "\\includegraphics ni comandos \\html, y escribe siempre \\\\ (doble barra invertida) en el JSON. "
+            "focus es el id de una línea."
         )
     if "function_plot" in allowed:
         types.append(
@@ -105,7 +109,7 @@ def _visual_guide(config: SessionConfig, snapshot: PedagogySnapshot) -> str:
             "sin cos tan exp log sqrt abs; "
             "parameter empieza por letra, máximo 16 letras, números o _, distinto de x; values de 2 a 6 "
             "números distintos; x_min menor que x_max con ancho máximo 1000; x_label e y_label de máximo "
-            "160. No envíes series: la aplicación calcula 41 puntos por valor. focus es la posición del "
+            "160. No envíes series: la aplicación calcula 201 puntos por valor. focus es la posición del "
             "valor como texto, empezando en 0."
         )
     bloom = "; ".join(
@@ -123,7 +127,8 @@ def _visual_guide(config: SessionConfig, snapshot: PedagogySnapshot) -> str:
         "objective_ids, origin generated_example sin source_id, text_alternative obligatorio y "
         f"steps de 2 a {config.visual_max_steps} objetos {{focus,caption}} con caption de máximo 160. "
         "Pon su id en stimulus_id del bloque que explica. Toma las etiquetas de la lección y no incluyas "
-        "respuestas de las preguntas.\n"
+        "respuestas de las preguntas. En todo el JSON (tanto en fórmulas LaTeX como en $...$ o $$...$$ "
+        "dentro de lesson_blocks), escapa siempre cada barra invertida como \\\\.\n"
         f"  Estilo de los caption: {config.visual_style}\n"
         f"  Elige según el bloom_target del objetivo enlazado y la META: {bloom}.{suggestion} "
         "Usa solo estos tipos:\n" + "\n".join(types) + "\n"

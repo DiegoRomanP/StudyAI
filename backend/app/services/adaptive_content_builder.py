@@ -13,7 +13,8 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, TypeAdapte
 from app.core.exceptions import LLMError
 from app.core.logging import get_logger
 from app.llm.prompts.adaptive_session_content import PROFILE_LESSON_KINDS
-from app.pedagogy.answer_normalization import parse_numeric_answer
+from app.pedagogy import function_plot as _function_plot
+from app.pedagogy.answer_normalization import normalize_exact_answer, parse_numeric_answer
 from app.pedagogy.contracts import (
     AdaptiveAssessmentPayload,
     AdaptiveSessionDraft,
@@ -29,9 +30,11 @@ from app.pedagogy.function_plot import sample_function
 from app.pedagogy.registry import PROFILE_VISUALS
 from app.pedagogy.stimuli import (
     Body,
+    EquationStepsStimulus,
     ExplainerStimulus,
     FunctionPlotStimulus,
     Label,
+    PlotPoint,
     VisualStimulus,
     evidence_excerpt,
     has_source_heading,
@@ -194,9 +197,15 @@ def _remap_presentation_ids(question: StoredAssessmentQuestion) -> StoredAssessm
 
 def _assessment_question(
     raw: dict, snapshot: PedagogySnapshot, sources: Mapping[str, str], objective_ids: set[str]
-) -> StoredAssessmentQuestion:
+) -> tuple[StoredAssessmentQuestion, list[str]]:
     fields = dict(raw)
     citations = fields.pop("feedback", [])
+    raw_hidden = fields.pop("stimulus_hidden", None)
+    declared_hidden = (
+        [item.strip() for item in raw_hidden if isinstance(item, str) and item.strip()]
+        if isinstance(raw_hidden, list)
+        else []
+    )
     fields["question_id"] = f"adaptive:{uuid4().hex}"
     fields["prompt"] = _Body.validate_python(fields.get("prompt"))
     question = StoredAssessmentQuestion.model_validate(fields)
@@ -214,17 +223,20 @@ def _assessment_question(
         parse_numeric_answer(question.expected_answer)
     question = _remap_presentation_ids(question)
     question.feedback = _grounded_feedback(citations, snapshot, sources)
-    return question
+    return question, declared_hidden
 
 
 def _assessment_questions(
     questions: list[dict], snapshot: PedagogySnapshot, sources: Mapping[str, str], objective_ids: set[str],
     limit: int,
-) -> list[StoredAssessmentQuestion]:
-    result = []
+) -> tuple[list[StoredAssessmentQuestion], dict[str, list[str]]]:
+    result: list[StoredAssessmentQuestion] = []
+    declared_hidden: dict[str, list[str]] = {}
     for raw in questions[:limit]:
         try:
-            result.append(_assessment_question(raw, snapshot, sources, objective_ids))
+            question, declared = _assessment_question(raw, snapshot, sources, objective_ids)
+            result.append(question)
+            declared_hidden[question.question_id] = declared
         except (ValueError, TypeError) as exc:
             # Like v1, the session keeps the valid questions; the checks below still
             # require every objective and one objective question to survive.
@@ -235,7 +247,18 @@ def _assessment_questions(
         raise ValueError("Every objective must appear in an assessment question.")
     if not any(q.kind not in {"essay", "rubric"} and q.grading_mode != "formative" for q in result):
         raise ValueError("The assessment requires an objective question.")
-    return result
+    return result, declared_hidden
+
+
+def _y_domain(series: list[list[PlotPoint]]) -> tuple[float, float]:
+    fn = getattr(_function_plot, "robust_y_domain", None)
+    if fn is not None:
+        return fn(series)
+    ys = [point.y for line in series for point in line if point.y is not None]
+    if not ys:
+        return (-1.0, 1.0)
+    low, high = min(ys), max(ys)
+    return (low - 1.0, high + 1.0) if low == high else (low, high)
 
 
 def _lesson_visual(stimulus: VisualStimulus, config: SessionConfig, snapshot: PedagogySnapshot) -> VisualStimulus:
@@ -248,10 +271,17 @@ def _lesson_visual(stimulus: VisualStimulus, config: SessionConfig, snapshot: Pe
         raise ValueError("The visual is outside the profile's types or the goal's limits.")
     if not isinstance(stimulus, FunctionPlotStimulus):
         return stimulus
-    series = sample_function(
+    raw_series = sample_function(
         stimulus.expression, stimulus.parameter, stimulus.values, stimulus.x_min, stimulus.x_max
     )
-    return FunctionPlotStimulus.model_validate({**dict(stimulus), "series": series})
+    series = [
+        [point if isinstance(point, PlotPoint) else PlotPoint(x=point.x, y=point.y) for point in line]
+        for line in raw_series
+    ]
+    y_min, y_max = _y_domain(series)
+    return FunctionPlotStimulus.model_validate({
+        **dict(stimulus), "series": series, "y_min": y_min, "y_max": y_max,
+    })
 
 
 def _optional_stimuli(
@@ -294,11 +324,108 @@ def _with_linked_visual(blocks: list, stimuli: list) -> list:
 def _without_dangling_stimuli(items: list, stimuli: list) -> list:
     """Unlink a block or question from a dropped stimulus (or one with no shared objective)."""
     objectives = {stimulus.id: set(stimulus.objective_ids) for stimulus in stimuli}
-    return [
-        item if item.stimulus_id is None or objectives.get(item.stimulus_id, set()) & set(item.objective_ids)
-        else item.model_copy(update={"stimulus_id": None})
-        for item in items
-    ]
+    result = []
+    for item in items:
+        if item.stimulus_id is None or objectives.get(item.stimulus_id, set()) & set(item.objective_ids):
+            result.append(item)
+        else:
+            updates = (
+                {"stimulus_id": None, "stimulus_hidden": []}
+                if hasattr(item, "stimulus_hidden")
+                else {"stimulus_id": None}
+            )
+            result.append(item.model_copy(update=updates))
+    return result
+
+
+def _answer_keys(question: StoredAssessmentQuestion) -> list[str]:
+    if question.kind in {"multiple_choice", "short_answer", "step_by_step", "numeric"}:
+        if isinstance(question.expected_answer, str):
+            return [question.expected_answer]
+        if isinstance(question.expected_answer, list):
+            return list(question.expected_answer)
+    if question.kind == "sequence":
+        return [item.text for item in question.sequence_items]
+    return []
+
+
+def _matches_any(text: str, keys: list[str]) -> bool:
+    norm_text = normalize_exact_answer(text)
+    if not norm_text:
+        return False
+    for key in keys:
+        norm_key = normalize_exact_answer(key)
+        if not norm_key:
+            continue
+        start = r"(?<!\w)" if norm_key[0].isalnum() else ""
+        end = r"(?!\w)" if norm_key[-1].isalnum() else ""
+        if re.search(start + re.escape(norm_key) + end, norm_text) is not None:
+            return True
+    return False
+
+
+def _matches_plot_value(value: float, keys: list[str]) -> bool:
+    if _matches_any(str(value), keys):
+        return True
+    for key in keys:
+        try:
+            if float(parse_numeric_answer(key)) == float(value):
+                return True
+        except ValueError:
+            continue
+    return False
+
+
+def _hidden_parts(
+    question: StoredAssessmentQuestion, declared: list[str], stimulus: VisualStimulus
+) -> tuple[list[str], int]:
+    answer_keys = _answer_keys(question)
+    if isinstance(stimulus, ExplainerStimulus):
+        part_ids = [node.id for node in stimulus.nodes]
+        valid_declared = set(declared) & set(part_ids)
+        hidden_set = {
+            node.id
+            for node in stimulus.nodes
+            if node.id in valid_declared or _matches_any(node.label, answer_keys)
+        }
+        return [part_id for part_id in part_ids if part_id in hidden_set], len(part_ids)
+    if isinstance(stimulus, EquationStepsStimulus):
+        part_ids = [line.id for line in stimulus.lines]
+        valid_declared = set(declared) & set(part_ids)
+        for index, line in enumerate(stimulus.lines):
+            if line.id in valid_declared or _matches_any(f"{line.latex} {line.explanation}", answer_keys):
+                return part_ids[index:], len(part_ids)
+        return [], len(part_ids)
+    part_ids = [str(index) for index in range(len(stimulus.values))]
+    valid_declared = set(declared) & set(part_ids)
+    hidden_set = {
+        str(index)
+        for index, value in enumerate(stimulus.values)
+        if str(index) in valid_declared or _matches_plot_value(value, answer_keys)
+    }
+    return [part_id for part_id in part_ids if part_id in hidden_set], len(part_ids)
+
+
+def _with_question_hidden(
+    questions: list[StoredAssessmentQuestion],
+    declared_hidden: Mapping[str, list[str]],
+    stimuli: list,
+) -> list[StoredAssessmentQuestion]:
+    visuals = {stimulus.id: stimulus for stimulus in stimuli if isinstance(stimulus, VisualStimulus)}
+    result = []
+    for question in questions:
+        stimulus = visuals.get(question.stimulus_id) if question.stimulus_id else None
+        if stimulus is None:
+            result.append(
+                question.model_copy(update={"stimulus_hidden": []}) if question.stimulus_hidden else question
+            )
+            continue
+        hidden, total = _hidden_parts(question, declared_hidden.get(question.question_id, []), stimulus)
+        if len(hidden) >= total:
+            result.append(question.model_copy(update={"stimulus_id": None, "stimulus_hidden": []}))
+        else:
+            result.append(question.model_copy(update={"stimulus_hidden": hidden}))
+    return result
 
 
 def build_adaptive_session_content(
@@ -315,12 +442,12 @@ def build_adaptive_session_content(
         for card in raw.flashcards:
             _check_objectives(card.objective_ids, objective_ids)
         blocks = _lesson_blocks(raw.lesson_blocks, snapshot, sources, objective_ids)
-        questions = _assessment_questions(
+        questions, declared_hidden = _assessment_questions(
             raw.questions, snapshot, sources, objective_ids, config.multiple_choice
         )
         stimuli = _optional_stimuli(raw.stimuli, sources, config, snapshot, allow_visual)
         blocks = _with_linked_visual(_without_dangling_stimuli(blocks, stimuli), stimuli)
-        questions = _without_dangling_stimuli(questions, stimuli)
+        questions = _with_question_hidden(_without_dangling_stimuli(questions, stimuli), declared_hidden, stimuli)
         # The same validator also applies when a draft is loaded again from storage.
         draft = AdaptiveSessionDraft(
             pedagogy_snapshot=snapshot,

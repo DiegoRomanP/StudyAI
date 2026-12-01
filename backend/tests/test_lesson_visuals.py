@@ -18,7 +18,7 @@ from app.models.plan import PlanTopic
 from app.models.session import Session as StudySession
 from app.pedagogy.contracts import AdaptiveSessionDraft, LearningObjective
 from app.pedagogy.registry import PROFILE_VISUALS, resolve_profile, snapshot_profile
-from app.pedagogy.stimuli import GraphPoint
+from app.pedagogy.stimuli import PlotPoint
 from app.repositories.adaptive_content_repository import AdaptiveContentRepository
 from app.services.adaptive_content_builder import build_adaptive_session_content
 from app.services.plan_service import _visual_session_ids
@@ -40,7 +40,7 @@ def _config(goal: GoalType) -> SessionConfig:
 
 
 def _fake_sample(expression, parameter, values, x_min, x_max):
-    return [[GraphPoint(x=x_min, y=value), GraphPoint(x=x_max, y=value)] for value in values]
+    return [[PlotPoint(x=x_min, y=value), PlotPoint(x=x_max, y=value)] for value in values]
 
 
 @pytest.fixture(autouse=True)
@@ -205,7 +205,7 @@ def test_the_visual_guide_is_only_sent_when_the_session_may_draw():
 
     assert "equation_steps" not in plain and "text_alternative obligatorio" not in plain
     assert "text_alternative obligatorio" in guide and '"kind":"svg"' not in guide
-    for limit in ("10", "16", "41", "60", "80", "160", "200", "1000"):
+    for limit in ("10", "16", "201", "60", "80", "160", "200", "1000"):
         assert limit in guide
 
 
@@ -426,3 +426,178 @@ def test_a_demo_plan_shows_the_three_visual_types(client, monkeypatch, goal):
 
 def test_visuals_per_plan_defaults_to_four():
     assert get_settings().VISUALS_PER_PLAN == 4
+
+
+def _build_with_question(stimuli, question_overrides: dict, *, snapshot=None, allow_visual=True):
+    snapshot = snapshot or _snapshot()
+    data = MockLLMProvider._adaptive_session_content(
+        {"pedagogy_snapshot": snapshot.model_dump(mode="json")}, "Agua", CONFIG.flashcards, CONFIG.multiple_choice
+    )
+    data["questions"][0] = {**data["questions"][0], **question_overrides}
+    data["stimuli"] = stimuli
+    return build_adaptive_session_content(data, CONFIG, snapshot, {}, allow_visual=allow_visual)
+
+
+def test_function_plot_receives_server_y_domain(monkeypatch):
+    monkeypatch.setattr(
+        "app.pedagogy.function_plot.robust_y_domain", lambda _series: (-2.5, 7.5), raising=False
+    )
+
+    [plot] = _published(_build([_plot()]))
+
+    assert (plot.y_min, plot.y_max) == (-2.5, 7.5)
+
+
+def test_stimulus_hidden_hides_matching_explainer_nodes_and_ignores_invalid_declared_ids():
+    visual = {
+        **_explainer(),
+        "nodes": [
+            {"id": "n0", "label": "Evaporación"},
+            {"id": "n1", "label": "Condensación"},
+            {"id": "n2", "label": "Precipitación"},
+        ],
+    }
+    built = _build_with_question(
+        [visual],
+        {
+            "kind": "multiple_choice",
+            "mode": "single",
+            "options": ["Evaporación", "Fusión", "Sublimación", "Ebullición"],
+            "expected_answer": "Evaporación",
+            "stimulus_id": "visual-1",
+            "stimulus_hidden": ["n2", "inexistente", "bad id!", 123, ""],
+        },
+    )
+
+    question = built.draft.adaptive_assessment.questions[0]
+    assert question.stimulus_id == "visual-1"
+    assert question.stimulus_hidden == ["n0", "n2"]
+
+
+def test_stimulus_hidden_in_equation_steps_hides_from_first_matching_line_onward():
+    visual = {
+        **_equations(),
+        "lines": [
+            {"id": "l0", "latex": "2x + 4 = 10", "explanation": "Planteamiento"},
+            {"id": "l1", "latex": "2x = 6", "explanation": "Se resta cuatro"},
+            {"id": "l2", "latex": "x = 3", "explanation": "Resultado"},
+        ],
+    }
+    built = _build_with_question(
+        [visual],
+        {
+            "kind": "short_answer",
+            "grading_mode": "exact",
+            "expected_answer": ["6"],
+            "stimulus_id": "visual-1",
+        },
+        snapshot=_snapshot("logical_deductive"),
+    )
+
+    question = built.draft.adaptive_assessment.questions[0]
+    assert question.stimulus_id == "visual-1"
+    assert question.stimulus_hidden == ["l1", "l2"]
+
+
+def test_stimulus_hidden_in_function_plot_hides_matching_value():
+    built = _build_with_question(
+        [_plot(values=[1, 2, 3])],
+        {
+            "kind": "step_by_step",
+            "grading_mode": "numeric",
+            "expected_answer": "2",
+            "rubric_criteria": [{
+                "criterion_id": "c1", "description": "Justifica", "descriptors": ["Explica el paso."],
+            }],
+            "stimulus_id": "visual-1",
+        },
+        snapshot=_snapshot("logical_deductive"),
+    )
+
+    question = built.draft.adaptive_assessment.questions[0]
+    assert question.stimulus_id == "visual-1"
+    assert question.stimulus_hidden == ["1"]
+
+
+def test_stimulus_hidden_unlinks_visual_when_nothing_remains_visible():
+    visual = {
+        **_explainer(),
+        "nodes": [
+            {"id": "n0", "label": "Evaporación"},
+            {"id": "n1", "label": "Condensación"},
+        ],
+    }
+    built = _build_with_question(
+        [visual],
+        {
+            "kind": "multiple_choice",
+            "mode": "single",
+            "options": ["Evaporación", "Fusión", "Sublimación", "Ebullición"],
+            "expected_answer": "Evaporación",
+            "stimulus_id": "visual-1",
+            "stimulus_hidden": ["n1"],
+        },
+    )
+
+    question = built.draft.adaptive_assessment.questions[0]
+    assert question.stimulus_id is None
+    assert question.stimulus_hidden == []
+    assert [item.id for item in _published(built)] == ["visual-1"]
+
+
+def test_unlinked_question_clears_stimulus_hidden():
+    built = _build_with_question(
+        [],
+        {"stimulus_id": "visual-1", "stimulus_hidden": ["n0"]},
+        allow_visual=False,
+    )
+
+    question = built.draft.adaptive_assessment.questions[0]
+    assert question.stimulus_id is None
+    assert question.stimulus_hidden == []
+
+
+def test_prompts_describe_latex_escaping_word_limit_201_points_and_stimulus_hidden():
+    plain = _prompt(_snapshot("logical_deductive"), allow_visual=False)
+    guide = _guide(_snapshot("logical_deductive"))
+
+    assert "stimulus_hidden" in plain
+    assert "\\\\" in guide
+    assert "delimitadores" in guide
+    assert "24" in guide
+    assert "201" in guide
+    assert "41" not in guide
+
+
+def test_demo_mock_exercises_latex_function_plot_explainer_and_stimulus_hidden():
+    provider = MockLLMProvider()
+    seen = {}
+    for profile, visual_fit in [
+        ("logical_deductive", "equation_steps"),
+        ("logical_deductive", "function_plot"),
+        ("general", "process"),
+    ]:
+        snapshot = _snapshot(profile, visual_fit)
+        data = json.loads(provider.complete(kind="session_content", system="", prompt="", context={
+            "content_version": 2, "pedagogy_snapshot": snapshot.model_dump(mode="json"),
+            "flashcards": CONFIG.flashcards, "multiple_choice": CONFIG.multiple_choice, "allow_visual": True,
+        }))
+        built = build_adaptive_session_content(data, CONFIG, snapshot, {}, allow_visual=True)
+        seen[visual_fit] = built
+
+    eq_visual = seen["equation_steps"].draft.adaptive_assessment.stimuli[0]
+    assert any("\\frac" in line.latex for line in eq_visual.lines)
+    assert any("\\sqrt" in line.latex for line in eq_visual.lines)
+    assert any("\\times" in line.latex for line in eq_visual.lines)
+    assert any("\\neq" in line.latex for line in eq_visual.lines)
+
+    plot_visual = seen["function_plot"].draft.adaptive_assessment.stimuli[0]
+    assert "tan" in plot_visual.expression or "/" in plot_visual.expression
+
+    explainer_visual = seen["process"].draft.adaptive_assessment.stimuli[0]
+    assert all(len(word) <= 24 for node in explainer_visual.nodes for word in node.label.split())
+    assert any(len(word) >= 10 for node in explainer_visual.nodes for word in node.label.split())
+
+    for built in seen.values():
+        linked = [q for q in built.draft.adaptive_assessment.questions if q.stimulus_id == "visual-demo"]
+        assert linked and all(q.stimulus_hidden for q in linked)
