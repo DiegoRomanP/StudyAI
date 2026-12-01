@@ -13,6 +13,7 @@ import xml.etree.ElementTree as ET
 
 _SVG_NS = "http://www.w3.org/2000/svg"
 MAX_SVG_CHARS = 20_000
+MAX_SVG_DEPTH = 64
 
 _ELEMENTS = frozenset({
     "svg", "g", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon",
@@ -29,8 +30,7 @@ _ATTRIBUTES = frozenset({
     "marker-start", "marker-mid", "marker-end", "role", "aria-label",
 })
 # Paints and marker references may only point inside the same SVG: url(#id).
-_URL = re.compile(r"url\(\s*([^)]*)\)", re.I)
-_LOCAL_URL = re.compile(r"^#[A-Za-z][\w.-]*$")
+_LOCAL_URL = re.compile(r"""url\(\s*(["']?)#[A-Za-z][\w.-]*\1\s*\)""", re.I)
 
 
 def sanitize_svg(markup: str) -> str:
@@ -42,7 +42,7 @@ def sanitize_svg(markup: str) -> str:
         raise ValueError("El SVG no puede declarar DOCTYPE ni entidades.")
     try:
         root = ET.fromstring(markup.strip())
-    except ET.ParseError as exc:
+    except (ET.ParseError, RecursionError) as exc:
         raise ValueError("El SVG no es XML válido.") from exc
     if _local(root.tag) != "svg":
         raise ValueError("El elemento raíz debe ser <svg>.")
@@ -61,7 +61,9 @@ def _local(tag: object) -> str:
     return tag.rsplit("}", 1)[-1] if isinstance(tag, str) else ""
 
 
-def _copy(element: ET.Element) -> ET.Element:
+def _copy(element: ET.Element, depth: int = 1) -> ET.Element:
+    if depth > MAX_SVG_DEPTH:
+        raise ValueError("El SVG está demasiado anidado.")
     clean = ET.Element(_local(element.tag))
     for name, value in element.attrib.items():
         name = _local(name)
@@ -70,7 +72,7 @@ def _copy(element: ET.Element) -> ET.Element:
     clean.text = element.text
     for child in element:
         if _local(child.tag) in _ELEMENTS:
-            copied = _copy(child)
+            copied = _copy(child, depth + 1)
             copied.tail = child.tail
             clean.append(copied)
         elif child.tail:  # drop the element, keep the text after it
@@ -82,6 +84,7 @@ def _copy(element: ET.Element) -> ET.Element:
 
 
 def _safe_value(value: str) -> bool:
-    if "javascript:" in value.lower() or "expression(" in value.lower():
+    lowered = value.lower()
+    if "\\" in value or "javascript:" in lowered or "expression(" in lowered:
         return False
-    return all(_LOCAL_URL.match(target.strip(" '\"")) for target in _URL.findall(value))
+    return "url(" not in _LOCAL_URL.sub("", value).lower()
