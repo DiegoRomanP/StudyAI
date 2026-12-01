@@ -13,7 +13,6 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, TypeAdapte
 from app.core.exceptions import LLMError
 from app.core.logging import get_logger
 from app.llm.prompts.adaptive_session_content import PROFILE_LESSON_KINDS
-from app.pedagogy import function_plot as _function_plot
 from app.pedagogy.answer_normalization import normalize_exact_answer, parse_numeric_answer
 from app.pedagogy.contracts import (
     AdaptiveAssessmentPayload,
@@ -26,7 +25,7 @@ from app.pedagogy.contracts import (
     StoredAssessmentQuestion,
     validate_formative_rubric,
 )
-from app.pedagogy.function_plot import sample_function
+from app.pedagogy.function_plot import robust_y_domain, sample_function
 from app.pedagogy.registry import PROFILE_VISUALS
 from app.pedagogy.stimuli import (
     Body,
@@ -262,7 +261,7 @@ def _lesson_visual(stimulus: VisualStimulus, config: SessionConfig, snapshot: Pe
     series = sample_function(
         stimulus.expression, stimulus.parameter, stimulus.values, stimulus.x_min, stimulus.x_max
     )
-    y_min, y_max = _function_plot.robust_y_domain(series)
+    y_min, y_max = robust_y_domain(series)
     return FunctionPlotStimulus.model_validate({
         **dict(stimulus), "series": series, "y_min": y_min, "y_max": y_max,
     })

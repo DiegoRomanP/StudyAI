@@ -39,6 +39,15 @@ export function DiagramExplainer({
   const arrowId = `arrow-${useId().replace(/:/g, "")}`;
   const containerRef = useRef<HTMLDivElement>(null);
   const [containerWidth, setContainerWidth] = useState<number>(DIAGRAM.width);
+  const [prevAnimate, setPrevAnimate] = useState(animate);
+  const [stepEpochs, setStepEpochs] = useState<Record<number, number>>({});
+
+  if (prevAnimate !== animate) {
+    setPrevAnimate(animate);
+    if (!reduceMotion && prevAnimate === "none" && animate === "step") {
+      setStepEpochs((current) => ({ ...current, [step]: (current[step] ?? 0) + 1 }));
+    }
+  }
 
   useLayoutEffect(() => {
     const el = containerRef.current;
@@ -104,29 +113,33 @@ export function DiagramExplainer({
               ))}
             </g>
           )}
-          {edges.map((edge) => (
-            <m.path
-              key={`${edge.from_id} ${edge.to_id} ${edge.label}`}
-              data-edge={`${edge.from_id} ${edge.to_id}`}
-              d={edge.path}
-              fill="none"
-              strokeWidth="1.5"
-              markerEnd={`url(#${arrowId})`}
-              className="stroke-control"
-              initial={entering(edge.from_id, edge.to_id) ? { opacity: 0 } : false}
-              animate={{ opacity: 1 }}
-              transition={timing(FOLLOW)}
-            />
-          ))}
+          {edges.map((edge) => {
+            const edgeStep = Math.max(revealedAt.get(edge.from_id)!, revealedAt.get(edge.to_id)!);
+            return (
+              <m.path
+                key={`${edge.from_id} ${edge.to_id} ${edge.label}:${stepEpochs[edgeStep] ?? 0}`}
+                data-edge={`${edge.from_id} ${edge.to_id}`}
+                d={edge.path}
+                fill="none"
+                strokeWidth="1.5"
+                markerEnd={`url(#${arrowId})`}
+                className="stroke-control"
+                initial={entering(edge.from_id, edge.to_id) ? { opacity: 0 } : false}
+                animate={{ opacity: 1 }}
+                transition={timing(FOLLOW)}
+              />
+            );
+          })}
           {boxes.map(({ node, x, y, width, height, lines }) => {
             const current = node.id === focus;
+            const nodeStep = revealedAt.get(node.id)!;
             const Icon = node.icon ? (Object.prototype.hasOwnProperty.call(ICONS, node.icon) ? ICONS[node.icon] : Circle) : null;
             const contentHeight = lines.length * diagram.lineHeight + (Icon ? DIAGRAM.icon + DIAGRAM.iconGap : 0);
             const contentTop = y + (height - contentHeight) / 2;
             const textTop = contentTop + contentHeight - lines.length * diagram.lineHeight;
             return (
               <m.g
-                key={node.id}
+                key={`${node.id}:${stepEpochs[nodeStep] ?? 0}`}
                 data-node={node.id}
                 data-current={current || undefined}
                 initial={entering(node.id) ? { opacity: 0, y: 6 } : false}
@@ -136,6 +149,7 @@ export function DiagramExplainer({
                 <rect x={x} y={y} width={width} height={height} rx="10" className="fill-surface-paper stroke-control" />
                 {current && (
                   <m.rect
+                    key={`ring:${stepEpochs[step] ?? 0}`}
                     x={x}
                     y={y}
                     width={width}

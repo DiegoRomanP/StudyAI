@@ -95,6 +95,14 @@ describe("DiagramExplainer", () => {
 
     const still = draw(1, true);
     expect(still.container.querySelector('[style*="opacity: 0"]')).toBeNull();
+    still.unmount();
+
+    const replay = draw(0, false, "none");
+    expect(replay.node("vapor")?.style.opacity).not.toBe("0");
+    const solBefore = replay.node("sol");
+    replay.rerender(<DiagramExplainer stimulus={stimulus} step={0} reduceMotion={false} animate="step" />);
+    expect(replay.node("vapor")?.style.opacity).toBe("0");
+    expect(replay.node("sol")).toBe(solBefore);
   });
 
   it("hides hidden node labels and icons everywhere in the DOM", () => {

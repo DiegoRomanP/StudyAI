@@ -15,7 +15,8 @@
   `trust: false`, `throwOnError: true`, `maxSize` y `maxExpand` acotados y fallback a texto plano monoespaciado
   sin inyectar HTML. En modo `schema` (preguntas), los elementos de `stimulus_hidden` no llegan al DOM (huecos
   «?» o series excluidas). La gráfica pinta puntos calculados por el servidor: el navegador no evalúa expresiones.
-  No uses `dangerouslySetInnerHTML`.
+  No uses `dangerouslySetInnerHTML` con marcado no confiable (solo se admite para el HTML devuelto por
+  `katex.renderToString` con `trust: false`).
 - **Figuras del documento**: se piden por el ID numérico (`DocumentFigure` → `useDocumentFigure`) con
   `apiClient`, que envía el token, y se muestran como object URL (`img-src blob:` de la CSP). Nunca se usa
   texto del LLM como URL.

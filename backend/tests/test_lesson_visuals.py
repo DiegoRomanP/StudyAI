@@ -440,7 +440,7 @@ def _build_with_question(stimuli, question_overrides: dict, *, snapshot=None, al
 
 def test_function_plot_receives_server_y_domain(monkeypatch):
     monkeypatch.setattr(
-        "app.pedagogy.function_plot.robust_y_domain", lambda _series: (-2.5, 7.5), raising=False
+        "app.services.adaptive_content_builder.robust_y_domain", lambda _series: (-2.5, 7.5)
     )
 
     [plot] = _published(_build([_plot()]))
