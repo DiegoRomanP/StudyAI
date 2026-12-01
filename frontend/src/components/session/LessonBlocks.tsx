@@ -13,6 +13,7 @@ import type {
 import { useDocumentFigure } from "../../hooks/queries";
 import { Badge, Card } from "../ui";
 import { SafeMarkdown } from "./SafeMarkdown";
+import { VisualPlayer } from "./VisualPlayer";
 
 const BLOOM_LABELS: Record<BloomLevel, string> = {
   remember: "Recordar",
@@ -170,13 +171,13 @@ export function StimulusCard({ stimulus }: { stimulus: LessonStimulus }) {
         <SvgFigure stimulus={stimulus} />
       ) : stimulus.kind === "figure" ? (
         <DocumentFigure stimulus={stimulus} />
+      ) : "steps" in stimulus ? (
+        <VisualPlayer key={stimulus.id} stimulus={stimulus} />
       ) : "body_markdown" in stimulus ? (
         <div className="prose-study max-w-none">
           <SafeMarkdown>{stimulus.body_markdown}</SafeMarkdown>
         </div>
-      ) : (
-        <p>{stimulus.text_alternative}</p>
-      )}
+      ) : null}
     </Card>
   );
 }
