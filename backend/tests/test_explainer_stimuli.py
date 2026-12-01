@@ -4,7 +4,7 @@ import pytest
 from pydantic import TypeAdapter, ValidationError
 
 from app.pedagogy.function_plot import check_latex, sample_function
-from app.pedagogy.stimuli import Stimulus
+from app.pedagogy.stimuli import PlotPoint, Stimulus
 
 STIMULUS = TypeAdapter(Stimulus)
 
@@ -62,13 +62,17 @@ def test_visual_models_accept_a_valid_case_and_reject_unknown_focus(kind):
         STIMULUS.validate_python(_visual(kind, (focus[0], "missing")))
 
 
-def test_sample_function_returns_one_series_of_41_points_per_value():
+def test_sample_function_returns_one_series_of_201_points_per_value():
     series = sample_function("a * x ** 2 - 1", "a", [1, 2], -2, 2)
 
-    assert [len(points) for points in series] == [41, 41]
-    assert [(p.x, p.y) for p in (series[0][0], series[0][20], series[0][40])] == [(-2, 3), (0, -1), (2, 3)]
-    assert series[1][40].y == 7
-    assert all(type(p.x) is float and type(p.y) is float for points in series for p in points)
+    assert [len(points) for points in series] == [201, 201]
+    assert [(p.x, p.y) for p in (series[0][0], series[0][100], series[0][200])] == [(-2, 3), (0, -1), (2, 3)]
+    assert series[1][200].y == 7
+    assert all(
+        isinstance(p, PlotPoint) and type(p.x) is float and type(p.y) is float
+        for points in series
+        for p in points
+    )
 
 
 @pytest.mark.parametrize(
