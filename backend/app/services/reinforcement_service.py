@@ -17,7 +17,7 @@ from datetime import date
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
-from sqlalchemy import delete, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -43,6 +43,7 @@ from app.repositories.adaptive_content_repository import AdaptiveContentReposito
 from app.services.adaptive_content_builder import AdaptiveBuiltContent, build_adaptive_session_content
 from app.services.adaptive_learning_service import AdaptiveLearningService
 from app.services.ai_charge import AiCharge, charge_reinforcement_credit, refund_charge
+from app.services.credit_service import CreditService
 from app.services.free_ai_quota import FreeAiQuota, uses_free_ai
 from app.services.session_content_builder import build_session_content
 from app.services.session_service import SessionService
@@ -59,7 +60,8 @@ _GENERIC_FAILURE = "No se pudo generar el refuerzo. Inténtalo de nuevo."
 
 
 def recover_interrupted_reinforcements(db: Session) -> None:
-    """At startup, a PROCESSING reinforcement has no live task left. Its use is not refunded."""
+    """At startup no task is alive: refund unpublished credits (a free use is not given back)."""
+    _refund_unpublished_credits(db)
     result = db.execute(
         update(StudySession)
         .where(StudySession.reinforcement_status == Status.PROCESSING)
@@ -72,6 +74,27 @@ def recover_interrupted_reinforcements(db: Session) -> None:
     db.commit()
     if result.rowcount:
         logger.warning("Marked %d interrupted reinforcement(s) as failed", result.rowcount)
+
+
+def _refund_unpublished_credits(db: Session) -> None:
+    unpublished = db.execute(
+        select(StudySession.id, StudySession.reinforcement_charge_ledger_id).where(
+            StudySession.reinforcement_charge_ledger_id.is_not(None),
+            StudySession.reinforcement_status != Status.READY,
+        )
+    ).all()
+    for session_id, charge_id in unpublished:
+        try:
+            CreditService(db).refund(charge_id)
+            db.execute(
+                update(StudySession)
+                .where(StudySession.id == session_id)
+                .values(reinforcement_charge_ledger_id=None)
+            )
+            db.commit()
+        except Exception:  # noqa: BLE001 - the id stays, so the next start retries
+            db.rollback()
+            logger.warning("Could not refund the reinforcement credit of session %s", session_id)
 
 
 def _set_status(

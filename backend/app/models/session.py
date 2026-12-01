@@ -57,6 +57,7 @@ class Session(TimestampMixin, Base):
     )
     reinforcement_error: Mapped[str] = mapped_column(String(1024), default="")
     reinforcement_run_token: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    reinforcement_charge_ledger_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     plan = relationship("Plan", back_populates="sessions")
     material = relationship(

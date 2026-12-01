@@ -26,8 +26,9 @@ export function TermsPage() {
         <h2>3. Créditos</h2>
         <ul>
           <li>Un crédito permite generar un plan de estudio nuevo o un repaso con IA de una sesión.</li>
-          <li>Subir material, crear metas, rendir tests y reanudar un plan que falló no gastan créditos.</li>
+          <li>Subir material, crear metas y rendir tests no gastan créditos.</li>
           <li>Si una generación falla por causas del servicio, el crédito se devuelve automáticamente.</li>
+          <li>Reanudar un plan que falló gasta un crédito, porque el anterior ya se te devolvió.</li>
           <li>Los créditos comprados en paquetes no vencen. Los créditos del pase mensual duran el periodo del pase y no se acumulan.</li>
           <li>Los créditos no son dinero, no se transfieren entre cuentas ni se canjean por efectivo.</li>
         </ul>
