@@ -2,7 +2,7 @@ import type { AxiosAdapter, AxiosResponse } from "axios";
 import { AxiosError } from "axios";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const auth = vi.hoisted(() => ({ getSession: vi.fn() }));
+const auth = vi.hoisted(() => ({ getSession: vi.fn(), signOut: vi.fn(async () => ({ error: null })) }));
 vi.mock("../lib/supabase", () => ({ supabase: { auth } }));
 
 import { apiClient } from "../api/client";
@@ -16,6 +16,7 @@ const respond = (status: number, data: unknown = {}): AxiosAdapter => async (con
 const assign = vi.fn();
 beforeEach(() => {
   assign.mockReset();
+  auth.signOut.mockClear();
   vi.stubGlobal("location", { assign, pathname: "/plan/3", search: "?x=1" });
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -50,6 +51,8 @@ describe("apiClient auth interceptors", () => {
     await expect(apiClient.get("/x")).rejects.toBeDefined();
 
     expect(assign).toHaveBeenCalledWith("/login?next=%2Fplan%2F3%3Fx%3D1");
+    expect(auth.signOut).toHaveBeenLastCalledWith({ scope: "local" });
+    expect(auth.signOut.mock.invocationCallOrder[0]).toBeLessThan(assign.mock.invocationCallOrder[0]);
   });
 
   it("does not redirect on other errors", async () => {

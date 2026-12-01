@@ -38,7 +38,10 @@ def get_or_create_supabase_user(db: Session, claims: AuthClaims) -> User:
     user = repo.find_by_supabase_id(claims.sub)
     if user is not None:
         return user
-    if repo.find_by_email(claims.email) is not None:
+    owner = repo.find_by_email(claims.email)
+    if owner is not None:
+        if owner.supabase_user_id == claims.sub:  # a concurrent first request created it just now
+            return owner
         raise ConflictError("Ese correo ya pertenece a otra cuenta.", "AUTH_EMAIL_CONFLICT")
     user = User(email=claims.email, supabase_user_id=claims.sub, email_verified_at=datetime.now(timezone.utc))
     try:

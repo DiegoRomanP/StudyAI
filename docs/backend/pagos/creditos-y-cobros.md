@@ -10,8 +10,8 @@ Leer antes de tocar `credit_service.py`, `ai_charge.py`, el cobro en `plan_servi
 |---|---|---|
 | Plan nuevo (`POST /plans/generate`) | 1 crédito (`plan:{plan_id}:charge`) | cuota diaria `FreeAiQuota` (igual que antes) |
 | Refuerzo con IA (`POST /sessions/{id}/reinforcement`) | 1 crédito (`reinforcement:{session_id}:{intento}`) | cuota diaria |
-| Reanudar plan (`/plans/{id}/resume`) | **0** (D13) | cuota diaria si usa la IA incluida |
-| Asistente de estudio | **0**: mantiene su límite diario `FREE_AI_ASSISTANT_DAILY_LIMIT` | igual |
+| Reanudar plan (`/plans/{id}/resume`) | 1 crédito si el cobro anterior se reembolsó (`plan:{plan_id}:charge:{intento}`) | cuota diaria si usa la IA incluida |
+| Asistente de estudio | **0**: límite diario `FREE_AI_ASSISTANT_DAILY_LIMIT` | el mismo límite, solo con la IA incluida |
 | Subir documento, crear meta, tests, ruta adaptativa | 0 | 0 |
 
 En `saas`, `uses_free_ai()` devuelve `False`: la cuota diaria no interviene nunca.
@@ -50,12 +50,16 @@ Cada método hace commit propio, como `FreeAiQuota`.
 - **Reembolso del plan**: `_refund_plan_use` generaliza lo de `free_ai_use_date`: limpia por UPDATE condicional
   `free_ai_use_date` y `charge_ledger_id` y devuelve lo que hubiera. Cubre fallo de generación, plan borrado a
   mitad (respaldo con el id capturado al empezar) y recuperación al arrancar (`recover_interrupted_plans`).
-- Reanudar tras un fallo cuesta 0: el cobro original ya se reembolsó al fallar.
+- Reanudar tras un fallo vuelve a cobrar (el cobro anterior ya se reembolsó); sin créditos responde 402 y el
+  plan sigue FAILED. Si el plan aún conserva su `charge_ledger_id`, no cobra.
 - **Refuerzo** (`ai_charge.py`): el reclamo `NONE|FAILED → PROCESSING` es atómico, así que los intentos son
   seriales y `n = cobros previos + 1` da una clave única por intento; un doble POST es una réplica sin cobro.
-  El token que viaja a la tarea es un `date` (self_hosted) o `AiCharge(ledger_id)` (saas); solo la tarea
-  reembolsa (`refund_charge`, idempotente). Al reiniciar, el refuerzo pasa a FAILED sin reembolso (como antes).
-  No hay columna `reinforcement_charge_id`: la clave `refund:{id}` ya garantiza «una vez».
+  El token que viaja a la tarea es un `date` (self_hosted) o `AiCharge(ledger_id)` (saas); la tarea
+  reembolsa (`refund_charge`, idempotente). El id queda además en
+  `sessions.reinforcement_charge_ledger_id`: al arrancar, `recover_interrupted_reinforcements` reembolsa todo
+  cobro de una sesión sin refuerzo READY (interrumpido, cancelado o fallido) y limpia el id; el uso gratuito
+  de self_hosted no se devuelve. Límite conocido: si se cancela, se relanza y el servidor se reinicia antes de
+  que termine la tarea antigua, solo se recupera el cobro más reciente.
 
 ## Regalo de bienvenida y antiabuso
 

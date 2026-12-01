@@ -63,6 +63,7 @@ from app.models.quiz import QuestionType, Quiz, QuizQuestion
 from app.models.session import Session as StudySession, SessionKind
 from app.models.session import SessionMaterial
 from app.repositories.adaptive_content_repository import AdaptiveContentRepository
+from app.repositories.credit_repository import CreditRepository
 from app.repositories.document_repository import DocumentRepository
 from app.repositories.goal_repository import GoalRepository
 from app.repositories.plan_repository import PlanRepository
@@ -184,6 +185,21 @@ class PlanService:
             raise
         plan.charge_ledger_id = charge_id
 
+    def _charge_resume(self, user_id: int, plan_id: int) -> None:
+        """saas: a failed plan was refunded, so resuming it is a new paid attempt."""
+        attempt = CreditRepository(self.db).count_charges("plan", plan_id) + 1
+        charge_id = CreditService(self.db).consume(
+            user_id, reason=CreditReason.PLAN, reference_type="plan", reference_id=plan_id,
+            idempotency_key=f"plan:{plan_id}:charge:{attempt}",
+        )
+        try:
+            self.db.execute(update(Plan).where(Plan.id == plan_id).values(charge_ledger_id=charge_id))
+            self.db.commit()
+        except Exception:
+            self.db.rollback()
+            CreditService(self.db).refund(charge_id)
+            raise
+
     def _require_indexed_documents(self, user_id: int, document_ids: list[int]) -> None:
         """Only the caller's INDEXED documents can back a plan.
 
@@ -296,6 +312,8 @@ class PlanService:
 
         spent_day = None
         try:
+            if get_settings().is_saas and plan.charge_ledger_id is None:
+                self._charge_resume(user_id, plan_id)
             if uses_free_ai(self.db, user_id):
                 spent_day = FreeAiQuota(self.db).consume(user_id)
                 self.db.execute(update(Plan).where(Plan.id == plan_id).values(free_ai_use_date=spent_day))

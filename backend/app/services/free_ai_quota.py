@@ -53,6 +53,7 @@ _ASSISTANT_LIMIT_MESSAGE = (
     "Ya usaste tus {limit} mensajes gratis del asistente de hoy. Conecta tu propia IA en "
     "«Conectar IA» o vuelve mañana."
 )
+_SAAS_ASSISTANT_LIMIT_MESSAGE = "Ya usaste tus {limit} mensajes del asistente de hoy. Vuelve mañana."
 
 
 class FreeAiQuota:
@@ -63,7 +64,8 @@ class FreeAiQuota:
         settings = get_settings()
         self.limit = settings.FREE_AI_ASSISTANT_DAILY_LIMIT if assistant else settings.FREE_AI_DAILY_LIMIT
         self._column = FreeAiUsage.assistant_uses if assistant else FreeAiUsage.uses
-        self._message = _ASSISTANT_LIMIT_MESSAGE if assistant else _LIMIT_MESSAGE
+        assistant_message = _SAAS_ASSISTANT_LIMIT_MESSAGE if settings.is_saas else _ASSISTANT_LIMIT_MESSAGE
+        self._message = assistant_message if assistant else _LIMIT_MESSAGE
         self._code = "FREE_AI_ASSISTANT_LIMIT" if assistant else "FREE_AI_DAILY_LIMIT"
 
     def _row(self, user_id: int) -> FreeAiUsage | None:

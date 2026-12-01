@@ -18,10 +18,12 @@ from sqlalchemy import select
 
 import main
 from app.api.deps import get_token_verifier
-from app.core.auth import SupabaseTokenVerifier
+from app.core.auth import AuthClaims, SupabaseTokenVerifier
 from app.core.config import get_settings
 from app.db.session import SessionLocal
 from app.models.user import User
+from app.repositories.user_repository import UserRepository
+from app.services.user_service import get_or_create_supabase_user
 
 ISSUER = "https://proj.supabase.co/auth/v1"
 KEY = ec.generate_private_key(ec.SECP256R1())
@@ -124,6 +126,21 @@ def test_concurrent_first_requests_create_one_user(client):
         codes = list(pool.map(lambda _: client.get("/goals", headers=auth(token)).status_code, range(2)))
     assert codes == [200, 200]
     assert count_users("race@example.com") == 1
+
+
+def test_a_row_created_between_the_two_lookups_is_reused(monkeypatch):
+    claims = AuthClaims(sub=f"sub-{uuid.uuid4().hex}", email=f"{uuid.uuid4().hex[:8]}@example.com")
+    with SessionLocal() as db:
+        winner = get_or_create_supabase_user(db, claims).id
+    real = UserRepository.find_by_supabase_id
+    misses = [None]
+    monkeypatch.setattr(
+        UserRepository, "find_by_supabase_id",
+        lambda self, sub: misses.pop() if misses else real(self, sub),
+    )
+
+    with SessionLocal() as db:
+        assert get_or_create_supabase_user(db, claims).id == winner
 
 
 def test_demo_mode_unchanged():

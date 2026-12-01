@@ -9,6 +9,7 @@ from __future__ import annotations
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.exceptions import LLMError
 from app.llm.factory import resolve_llm_provider
 from app.llm.output_budget import complete_within_budget
@@ -78,7 +79,7 @@ class AssistantService:
         resolution = resolve_llm_provider(self.db, user_id)
         llm, bundled = resolution.provider, resolution.runtime.bundled
         quota = FreeAiQuota(self.db, assistant=True)
-        spent_day = quota.consume(user_id) if bundled else None
+        spent_day = quota.consume(user_id) if _is_limited(bundled) else None
         try:
             reply = complete_within_budget(
                 llm,
@@ -162,7 +163,11 @@ class AssistantService:
         return resolution.runtime.bundled
 
     def _remaining(self, user_id: int, bundled: bool) -> int | None:
-        return FreeAiQuota(self.db, assistant=True).status(user_id).remaining if bundled else None
+        return FreeAiQuota(self.db, assistant=True).status(user_id).remaining if _is_limited(bundled) else None
+
+
+def _is_limited(bundled: bool) -> bool:
+    return bundled or get_settings().is_saas
 
 
 def _format_question(prompt: str, options: list[str]) -> str:

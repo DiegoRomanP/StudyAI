@@ -124,19 +124,47 @@ def test_failed_plan_refunds_once(client, saas, monkeypatch, created_plans):
     assert credits() == 2 and ledger(CreditReason.REFUND, plan_id) == 1
 
 
-def test_resume_is_free_in_saas(client, saas, monkeypatch, created_plans):
+def _failed_plan(client, monkeypatch, created_plans) -> int:
     body = _body(client)
     monkeypatch.setattr(plan_service, "get_llm_provider", lambda *_: _Scripted(error=RuntimeError("x")))
     set_credits(1)
     plan_id = _generate(client, body, created_plans).json()["id"]
     assert credits() == 1  # charged and refunded
-
     monkeypatch.setattr(plan_service, "get_llm_provider", lambda *_: MockLLMProvider())
+    return plan_id
+
+
+def test_resume_after_a_refund_charges_again(client, saas, monkeypatch, created_plans):
+    plan_id = _failed_plan(client, monkeypatch, created_plans)
+
     assert client.post(f"/plans/{plan_id}/resume").status_code == 202
 
     assert client.get(f"/plans/{plan_id}").json()["status"] == "READY"
+    assert credits() == 0
+    assert ledger(CreditReason.PLAN, plan_id) == 2
+
+
+def test_resume_without_credits_is_402_and_the_plan_stays_failed(client, saas, monkeypatch, created_plans):
+    plan_id = _failed_plan(client, monkeypatch, created_plans)
+    set_credits(0)
+
+    response = client.post(f"/plans/{plan_id}/resume")
+
+    assert response.status_code == 402
+    assert client.get(f"/plans/{plan_id}").json()["status"] == "FAILED"
+    assert ledger(CreditReason.PLAN, plan_id) == 1
+
+
+def test_resume_does_not_charge_a_plan_that_still_holds_its_credit(client, saas, monkeypatch, created_plans):
+    plan_id = _failed_plan(client, monkeypatch, created_plans)
+    with SessionLocal() as db:
+        db.get(Plan, plan_id).charge_ledger_id = 999_999  # the refund never happened
+        db.commit()
+
+    assert client.post(f"/plans/{plan_id}/resume").status_code == 202
+
     assert credits() == 1
-    assert ledger(CreditReason.PLAN, plan_id) == 1  # no second charge
+    assert ledger(CreditReason.PLAN, plan_id) == 1
 
 
 def test_double_create_with_same_idempotency_key_charges_once(client, saas, monkeypatch, created_plans):
@@ -168,16 +196,17 @@ def test_no_credits_returns_402_and_creates_nothing(client, saas, monkeypatch, c
     assert plan_count() == before + 1  # the refused request left no plan row behind
 
 
-def test_llm_failure_does_not_consume_a_credit_for_resume_retries(client, saas, monkeypatch, created_plans):
+def test_every_failed_resume_is_charged_and_refunded(client, saas, monkeypatch, created_plans):
     body = _body(client)
     monkeypatch.setattr(plan_service, "get_llm_provider", lambda *_: _Scripted(error=RuntimeError("x")))
     set_credits(1)
     plan_id = _generate(client, body, created_plans).json()["id"]
 
-    for _ in range(2):  # failing resumes cost nothing and refund nothing extra
-        client.post(f"/plans/{plan_id}/resume")
+    for _ in range(2):
+        assert client.post(f"/plans/{plan_id}/resume").status_code == 202
     assert credits() == 1
-    assert ledger(CreditReason.REFUND, plan_id) == 1
+    assert ledger(CreditReason.PLAN, plan_id) == 3
+    assert ledger(CreditReason.REFUND, plan_id) == 3
 
 
 def test_startup_recovery_refunds_plan(client, saas, monkeypatch, created_plans):
@@ -195,6 +224,24 @@ def test_startup_recovery_refunds_plan(client, saas, monkeypatch, created_plans)
     assert ledger(CreditReason.REFUND, plan_id) == 1
     with SessionLocal() as db:
         assert db.get(Plan, plan_id).status == PlanStatus.FAILED
+
+
+@pytest.mark.parametrize("cancel", [False, True])
+def test_restart_refunds_an_unfinished_reinforcement_once(client, created_plans, monkeypatch, tasks, cancel):  # noqa: F811
+    _, review_id = _review(client, created_plans, "Refuerzo interrumpido")  # built in self_hosted
+    monkeypatch.setattr(get_settings(), "DEPLOYMENT_MODE", "saas")
+    set_credits(2)
+    assert client.post(f"/sessions/{review_id}/reinforcement").status_code == 202
+    if cancel:
+        client.post(f"/sessions/{review_id}/reinforcement/cancel")
+    assert credits() == 1
+
+    for _ in range(2):  # the task never ran: the server restarted
+        with SessionLocal() as db:
+            reinforcement_service.recover_interrupted_reinforcements(db)
+
+    assert credits() == 2
+    assert ledger(CreditReason.REFUND, review_id) == 1
 
 
 def test_reinforcement_charge_and_task_refund(client, created_plans, monkeypatch, tasks):  # noqa: F811

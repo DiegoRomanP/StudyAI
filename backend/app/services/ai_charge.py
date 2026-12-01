@@ -10,10 +10,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from app.core.logging import get_logger
 from app.models.credit_ledger import CreditReason
+from app.models.session import Session as StudySession
 from app.repositories.credit_repository import CreditRepository
 from app.services.credit_service import CreditService
 from app.services.free_ai_quota import FreeAiQuota
@@ -32,12 +34,22 @@ def charge_reinforcement_credit(db: Session, user_id: int, session_id: int) -> A
     """Spend one credit for an AI reinforcement; ``InsufficientCreditsError`` leaves everything untouched."""
     # The claim (NONE/FAILED -> PROCESSING) is atomic, so attempts are serial: the key is unique per attempt.
     attempt = CreditRepository(db).count_charges("session", session_id) + 1
-    return AiCharge(
-        CreditService(db).consume(
-            user_id, reason=CreditReason.REINFORCEMENT, reference_type="session", reference_id=session_id,
-            idempotency_key=f"reinforcement:{session_id}:{attempt}",
-        )
+    charge_id = CreditService(db).consume(
+        user_id, reason=CreditReason.REINFORCEMENT, reference_type="session", reference_id=session_id,
+        idempotency_key=f"reinforcement:{session_id}:{attempt}",
     )
+    try:
+        db.execute(
+            update(StudySession)
+            .where(StudySession.id == session_id)
+            .values(reinforcement_charge_ledger_id=charge_id)
+        )
+        db.commit()
+    except Exception:
+        db.rollback()
+        CreditService(db).refund(charge_id)
+        raise
+    return AiCharge(charge_id)
 
 
 def refund_charge(db: Session, user_id: int, spent: date | AiCharge | None) -> None:

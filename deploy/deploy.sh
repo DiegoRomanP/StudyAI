@@ -7,7 +7,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 rsync -az --delete \
   --exclude '.git' --exclude '.env' --exclude '.env.*' --exclude 'node_modules' \
-  --exclude 'storage' --exclude '.venv' --exclude '__pycache__' --exclude 'dist' \
+  --exclude '/storage' --exclude '/backend/storage' --exclude '.venv' --exclude '__pycache__' --exclude 'dist' \
   --exclude '*.db' --exclude '.claude' --exclude 'frontend' \
   "$ROOT/" "$HOST:/opt/studyai/"
 

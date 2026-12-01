@@ -18,12 +18,14 @@ apiClient.interceptors.request.use(async (config) => {
   return config;
 });
 
-apiClient.interceptors.response.use(undefined, (error: unknown) => {
+apiClient.interceptors.response.use(undefined, async (error: unknown) => {
   if (axios.isAxiosError(error) && error.response?.status === 401) {
     const body = error.response.data as { code?: string; detail?: { code?: string } } | undefined;
     const code = body?.code ?? body?.detail?.code;
     if ((code === "AUTH_REQUIRED" || code === "AUTH_INVALID_TOKEN") && window.location.pathname !== "/login") {
       const next = encodeURIComponent(window.location.pathname + window.location.search);
+      // A session the API rejects would make /login bounce straight back here.
+      await supabase?.auth.signOut({ scope: "local" }).catch(() => undefined);
       window.location.assign(`/login?next=${next}`);
     }
   }
