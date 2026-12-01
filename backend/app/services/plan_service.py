@@ -71,7 +71,7 @@ from app.rag.retriever import Retriever
 from app.services.credit_service import CreditService
 from app.services.free_ai_quota import FreeAiQuota, uses_free_ai
 from app.pedagogy.contracts import LearningObjective, PedagogySnapshot, ProfileId
-from app.pedagogy.registry import resolve_profile, snapshot_profile
+from app.pedagogy.registry import PROFILE_VISUALS, resolve_profile, snapshot_profile
 from app.strategies.goal_strategies import GoalStrategyFactory
 from app.utils.text import extract_keywords
 
@@ -474,6 +474,21 @@ def _topic_profile_bloom_levels(plan: Plan) -> dict[str, list[str]]:
     return profiles
 
 
+def _visual_session_ids(
+    sessions: list[StudySession],
+    snapshots: dict[int, PedagogySnapshot],
+    relevance: dict[int, float],
+    limit: int,
+) -> set[int]:
+    """Fitted topics first, by relevance; sessions without data fill the rest in plan order."""
+    def rank(session: StudySession) -> tuple[bool, float, int]:
+        unknown = snapshots[session.id].visual_fit is None
+        return unknown, 0.0 if unknown else -relevance.get(session.topic_id, 0.0), session.order_index
+
+    candidates = [session for session in sessions if snapshots[session.id].visual_fit != "none"]
+    return {session.id for session in sorted(candidates, key=rank)[:limit]}
+
+
 class _PlanGone(Exception):
     """The plan was deleted (or left PROCESSING) while it was being generated."""
 
@@ -615,10 +630,12 @@ class _Generator:
         else:
             done = sum(1 for session in sessions if session.material is not None)
         self._set_progress(plan.id, GenerationStage.CONTENT, done, total)
-        visual_ids = {
-            session.id
-            for session in sorted(sessions, key=lambda s: s.order_index)[: self.settings.VISUALS_PER_PLAN]
-        }
+        visual_ids = _visual_session_ids(
+            sessions if plan.content_version == 2 else [],
+            session_snapshots,
+            {topic.id: topic.relevance for topic in topics},
+            self.settings.VISUALS_PER_PLAN,
+        )
         for session in sessions:
             if plan.content_version == 2:
                 if session.id in published_v2_session_ids:
@@ -896,7 +913,10 @@ class _Generator:
             objective_ids = [objective.id for objective in objectives]
             if len(objective_ids) != len(set(objective_ids)):
                 raise ValueError("Learning objective identifiers must be unique per topic.")
-            return snapshot_profile(profile, objectives)
+            fit = item.get("visual_fit")
+            if fit != "none" and not (isinstance(fit, str) and fit in PROFILE_VISUALS[profile.id]):
+                fit = None
+            return snapshot_profile(profile, objectives, fit)
         except (PydanticValidationError, TypeError, ValueError) as exc:
             raise LLMError(
                 "El proveedor de IA devolvió metadatos pedagógicos inválidos.",
@@ -1050,14 +1070,12 @@ class _Generator:
     ) -> None:
         """Build and atomically publish one validated v2 lesson and assessment."""
         sources = adaptive_session_content.index_source_chunks(chunks)
-        raw = self._llm_call(
-            kind="session_content",
-            system=adaptive_session_content.SYSTEM,
-            prompt=adaptive_session_content.build_adaptive_session_prompt(
+
+        def request(visual: bool) -> tuple[str, dict]:
+            return adaptive_session_content.build_adaptive_session_prompt(
                 topic_name, goal_text, sources, config, snapshot,
-                rich_content=self.llm.rich_content, allow_visual=allow_visual,
-            ),
-            context={
+                rich_content=self.llm.rich_content, allow_visual=visual,
+            ), {
                 "content_version": 2,
                 "pedagogy_snapshot": snapshot.model_dump(mode="json"),
                 "sources": sources,
@@ -1065,8 +1083,16 @@ class _Generator:
                 "goal_title": goal_text,
                 "flashcards": config.flashcards,
                 "multiple_choice": config.multiple_choice,
-                "allow_visual": allow_visual,
-            },
+                "allow_visual": visual,
+            }
+
+        prompt, context = request(allow_visual)
+        raw = self._llm_call(
+            kind="session_content",
+            system=adaptive_session_content.SYSTEM,
+            prompt=prompt,
+            context=context,
+            retry=request(False) if allow_visual else None,
         )
         content = build_adaptive_session_content(
             parse_llm_json(raw), config, snapshot, sources, allow_visual=allow_visual
