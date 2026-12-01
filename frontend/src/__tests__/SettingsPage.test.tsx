@@ -664,6 +664,22 @@ describe("SettingsPage", () => {
     expect(screen.queryByText("Modo demo (respuestas de ejemplo, sin costo)")).not.toBeInTheDocument();
   });
 
+  it("shows the Gemini server configuration", async () => {
+    const runtime = {
+      source: "ENV",
+      provider: "GEMINI",
+      models: {
+        topic_analysis: "gemini-4-hydrogen",
+        session_plan: "gemini-4-hydrogen",
+        session_content: "gemini-4-hydrogen",
+      },
+      fallback_reason: null,
+    } as const;
+    const geminiCatalog = { ...anthropicCatalog, provider: "GEMINI" as const, label: "Google Gemini" };
+
+    expect(resolveLlmRuntime(runtime, [geminiCatalog])).toMatchObject({ kind: "env", label: "Google Gemini" });
+  });
+
   it("renders the safe runtime fallback reason", async () => {
     api.listProviderCatalog.mockResolvedValue([catalog, anthropicCatalog]);
     api.getLlmRuntime.mockResolvedValue({

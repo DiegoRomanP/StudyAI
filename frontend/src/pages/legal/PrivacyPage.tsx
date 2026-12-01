@@ -6,7 +6,7 @@ const PROCESSORS = [
   { name: "Amazon Web Services (AWS)", purpose: "Servidor que procesa tus documentos y planes", place: "Brasil (São Paulo)" },
   { name: "Resend", purpose: "Envío de correos (confirmación de cuenta y recuperación de contraseña)", place: "EE. UU." },
   { name: "Mercado Pago", purpose: "Procesamiento de pagos (Yape y tarjeta)", place: "Perú y otros países de la región" },
-  { name: "Anthropic (Claude)", purpose: "Inteligencia artificial que lee tu material y genera planes y tests", place: "EE. UU." },
+  { name: "Google (Gemini API)", purpose: "Inteligencia artificial que lee tu material y genera planes y tests", place: "Global (EE. UU. y otros)" },
 ];
 
 export function PrivacyPage() {
@@ -66,7 +66,7 @@ export function PrivacyPage() {
       <section>
         <h2>5. Transferencia internacional</h2>
         <p>
-          Para generar tus planes, el texto de tu material se envía a <strong>Anthropic, que lo procesa en Estados Unidos</strong>.
+          Para generar tus planes, el texto de tu material se envía a <strong>Google, que puede procesarlo fuera del Perú, incluido Estados Unidos</strong>.
           Varios de los proveedores anteriores también tratan datos fuera del Perú. Al usar el servicio consientes estas
           transferencias, que se hacen con proveedores que ofrecen garantías adecuadas de protección.
         </p>

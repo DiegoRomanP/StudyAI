@@ -38,7 +38,8 @@ describe("legal pages", () => {
 
   it("privacy names the AI provider and where it processes data", () => {
     renderAt("/privacidad");
-    expect(screen.getByText(/Anthropic, que lo procesa en Estados Unidos/)).toBeInTheDocument();
+    expect(screen.getByText(/Google, que puede procesarlo fuera del Perú/)).toBeInTheDocument();
+    expect(screen.queryByText(/Anthropic/)).not.toBeInTheDocument();
   });
 
   it("the complaints form sends the fields and shows the returned code", async () => {
