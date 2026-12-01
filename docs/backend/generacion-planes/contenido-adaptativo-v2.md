@@ -81,11 +81,22 @@ se publica. Si ningún bloque lo enlaza, se enlaza al primer bloque libre que co
 perfil y meta no se reaplican al leer; el esquema y el LaTeX sí se revalidan. Si la respuesta se trunca
 (`LLM_OUTPUT_LIMIT`), el reintento va sin visual.
 
-**Seguridad** (`pedagogy/function_plot.py`):
+- **LaTeX y escapes** (`pedagogy/latex.py`): `restore_latex_escapes` recupera comandos KaTeX corruptos por escapes
+  JSON válidos (`\f`, `\t`, `\n`, `\b`, `\r`) en `EquationLine.latex` y dentro de spans `$…$`/`$$…$$` de `Body` sin
+  alterar saltos de línea legítimos; `normalize_latex` quita delimitadores envolventes y convierte texto mixto con
+  fórmulas en `\text{…}` antes de pasar por `check_latex`.
+- **Esquema en preguntas** (`stimulus_hidden`): para preguntas enlazadas a un visual, el builder combina las
+  partes declaradas por la IA con las que coinciden con la respuesta esperada (`normalize_exact_answer`; en
+  `equation_steps` oculta desde la primera línea que contiene la clave). Si no queda nada visible, desvincula el
+  estímulo (`stimulus_id=None`, `stimulus_hidden=[]`).
+
+**Seguridad y muestreo** (`pedagogy/function_plot.py`):
 
 - `sample_function` es la única fuente de `series` (se ignora la del modelo): `ast` en lista blanca (números,
   `x`, el parámetro, `+ - * / **`, menos unario, `sin cos tan exp log sqrt abs`), exponente acotado a ±100,
-  hasta 80 nodos y 20 niveles, resultados finitos o se descarta; 41 muestras por valor.
+  hasta 80 nodos y 20 niveles; 201 muestras (`PlotPoint`) por valor. Los puntos no finitos o con salto de asíntota
+  quedan en `y=None` (corte en el trazo) y solo se rechaza la función si menos del 50 % de los puntos son finitos.
+  `robust_y_domain` calcula `[y_min, y_max]` en servidor con percentiles 5–95 ampliados.
 - `check_latex` rechaza `\href`, `\url`, `\includegraphics`, `\html…`, definiciones de macros, `\verb`,
   `\char`, `\catcode`, nombres con `@` y `^^`.
 

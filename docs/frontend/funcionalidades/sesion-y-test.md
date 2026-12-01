@@ -43,18 +43,27 @@ el backend nunca recibe la clave de respuesta. «Mis preguntas» vive en `/pregu
 
 `VisualPlayer` (desde `LessonBlocks`) reproduce los estímulos `explainer`, `equation_steps` y `function_plot`
 ([contrato](../../backend/generacion-planes/contenido-adaptativo-v2.md#visuales-por-pasos)): `purpose`, el
-dibujo, «Paso n de m» con su `caption` en `aria-live="polite"`, y `text_alternative` visible.
+dibujo, «Paso n de m» con su `caption` en `aria-live="polite"`, pista de teclado y `text_alternative` visible.
+En preguntas (`AdaptiveAssessment`), `StimulusCard` usa `mode="schema"` y `hidden={question.stimulus_hidden}`:
+estado final estático, sin `caption`, controles ni alternativa textual, y con «?» o series excluidas para las
+partes ocultas sin llevar su texto al DOM.
 
-- Controles «Paso anterior», «Reproducir» y «Paso siguiente» (≥ 44 px) y flechas izquierda/derecha con el foco
-  dentro del visual; en los extremos el botón queda `aria-disabled`.
-- Nada se reproduce solo y la primera vista no anima. «Reproducir» vuelve a montar el paso actual y repite su
-  entrada. Con `prefers-reduced-motion` no hay «Reproducir» ni transiciones.
-- `DiagramExplainer`: posiciones por `layout` en la función pura `diagramLayout.ts`. Un nodo aparece cuando un
-  paso lo señala (los que ninguno señala están desde el principio) y las relaciones se listan además como texto.
-- `EquationSteps`: líneas hasta la más avanzada ya señalada; cada fórmula tiene su propio scroll horizontal,
-  enfocable.
-- `FunctionPlot` (Recharts): las series señaladas hasta ese paso, la actual gruesa y continua y las anteriores
-  finas y discontinuas, con leyenda. El eje vertical es el mismo en todos los pasos.
+- Controles «Paso anterior», «Paso siguiente», puntos clicables de progreso (≥ 44 px) y, cuando el movimiento está
+  permitido, «Animar paso» (repite solo la entrada del paso actual sin remontar) y «Animar todo» / «Pausa» (~2 s
+  por paso).
+- Teclado y táctil: figura enfocable (`tabIndex={0}`, `aria-keyshortcuts`); flechas izquierda/derecha (respetando
+  modificadores y fórmulas con scroll horizontal), `Inicio`/`Fin`, teclas `1`–`6` y deslizar horizontal con
+  `motion` (`onPanEnd`, `touch-action: pan-y`). Con `prefers-reduced-motion` no hay botones de animación ni
+  transiciones.
+- `DiagramExplainer`: mide el contenedor con `ResizeObserver` (`viewBox` 1:1 en px), ajusta la fuente de 16 a 13 px
+  para no partir palabras, pasa a una columna si dos columnas no caben y solo en último recurso habilita scroll
+  horizontal; oculta con «?» cualquier nodo incluido en `hidden`.
+- `EquationSteps`: `list-none` frente a `.prose-study ol` y numeración `(n)` a la derecha cuando hay ≥ 2 líneas
+  visibles sin `\tag`; cada fórmula tiene scroll horizontal enfocable y si KaTeX falla (`throwOnError: true`)
+  muestra el texto en monoespaciado legible.
+- `FunctionPlot` (Recharts): `connectNulls={false}` para cortar en asíntotas (`y: null`), dominio `[y_min, y_max]`
+  del servidor (con fallback finito), ticks compactos en español (`exponencial` fuera de `1e-3..1e12`), ancho del
+  eje Y medido con `lib/textWidth.ts` y exclusión de series ocultas en gráfica y leyenda.
 
 ## Movimiento (solo entradas)
 

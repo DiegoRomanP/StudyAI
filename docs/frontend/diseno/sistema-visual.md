@@ -35,8 +35,10 @@ pantalla, p. ej. barra de progreso), `ease-drawer` (hojas inferiores). Nunca `ea
 **Primitivo único**: `useEnterAnimation(ref, preset, trigger?, { skipFirst?, direction? })`
 (`components/motion/`), sobre Web Animations API con `fill: "none"`. Es no-op si no existe
 `Element.animate` (jsdom). Cancela la animación anterior al relanzar (interrumpible). `motion` (`m.*`) se usa
-solo en la landing y en `DiagramExplainer` (revelar y resaltar, 200 ms); la gráfica de un visual usa la
-animación de Recharts (300 ms). Ambas se apagan con movimiento reducido.
+en la landing, en `DiagramExplainer` (revelar y resaltar, 200 ms) y en `VisualPlayer` (`LazyMotion` `domMax`
+para el gesto horizontal `onPanEnd`); `EquationSteps` anima solo las líneas nuevas de cada paso vía WAAPI y la
+gráfica usa la animación de Recharts (300 ms). Toda animación de pasos se apaga con movimiento reducido o
+`animate="none"`.
 
 | Preset | Keyframes | Duración | Uso |
 |---|---|---|---|

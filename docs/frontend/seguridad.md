@@ -11,9 +11,11 @@
   [../backend/documentos/ingesta-y-figuras.md](../backend/documentos/ingesta-y-figuras.md)).
 - **Visuales por pasos** (`VisualPlayer` y `components/session/explainers/`): llega JSON, nunca marcado ni
   código. Los textos son nodos de texto de React (el SVG del diagrama es nuestro) y los iconos salen de un mapa
-  cerrado de `lucide` (uno desconocido pinta un círculo). El LaTeX pasa por `katex.render` con `trust: false`,
-  `maxSize` y `maxExpand` acotados. La gráfica pinta puntos calculados por el servidor: el navegador no evalúa
-  expresiones. No uses `dangerouslySetInnerHTML`.
+  cerrado de `lucide` (uno desconocido pinta un círculo). El LaTeX pasa por `katex.renderToString` con
+  `trust: false`, `throwOnError: true`, `maxSize` y `maxExpand` acotados y fallback a texto plano monoespaciado
+  sin inyectar HTML. En modo `schema` (preguntas), los elementos de `stimulus_hidden` no llegan al DOM (huecos
+  «?» o series excluidas). La gráfica pinta puntos calculados por el servidor: el navegador no evalúa expresiones.
+  No uses `dangerouslySetInnerHTML`.
 - **Figuras del documento**: se piden por el ID numérico (`DocumentFigure` → `useDocumentFigure`) con
   `apiClient`, que envía el token, y se muestran como object URL (`img-src blob:` de la CSP). Nunca se usa
   texto del LLM como URL.

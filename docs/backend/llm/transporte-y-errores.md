@@ -49,4 +49,5 @@ responses also carry `progress_stage`/`progress_done`/`progress_total`.
 ## JSON del LLM
 
 All LLM JSON responses go through `parse_llm_json` (`app/llm/output_parsers.py`), which strips markdown
-fences and repairs common malformations before `json.loads`.
+fences and, on `JSONDecodeError`, repairs trailing commas and invalid JSON backslash escapes (duplicating
+single backslashes outside valid JSON escapes like `\"`, `\\`, `\/`, `\b`, `\f`, `\n`, `\r`, `\t`, `\uXXXX`).
