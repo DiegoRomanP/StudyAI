@@ -57,7 +57,7 @@ export function resolveLlmRuntime(
   if (
     runtime.source === "ENV" &&
     // The bundled free tier changes vendor (NVIDIA → Gemini → DeepSeek); any catalog provider is valid.
-    (bundled || runtime.provider === "ANTHROPIC")
+    (bundled || runtime.provider === "ANTHROPIC" || runtime.provider === "GEMINI")
   ) {
     const provider = providerCatalog.find((entry) => entry.provider === runtime.provider);
     if (provider) {

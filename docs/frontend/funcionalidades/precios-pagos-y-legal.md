@@ -33,8 +33,9 @@ En `self_hosted` las tres rutas pasan por `SaasOnly` (`App.tsx`) y pintan `NotFo
 arriba el aviso **«Borrador pendiente de revisión legal»** hasta que un abogado apruebe los textos. Los
 datos del titular (nombre, RUC, correo) están como `[… pendiente]`.
 
-- Privacidad (Ley 29733): encargados Supabase, Cloudflare, AWS, Resend, Mercado Pago y Anthropic
-  (procesamiento en EE. UU.), transferencia internacional, conservación y derechos ARCO.
+- Privacidad (Ley 29733): encargados Supabase, Cloudflare, AWS, Resend, Mercado Pago y Google (Gemini
+  API; puede procesar fuera del Perú), transferencia internacional, conservación y derechos ARCO. Si
+  `SAAS_LLM_PROVIDER` cambia, esta página debe nombrar al nuevo proveedor.
 - **Libro de Reclamaciones**: formulario con los campos de `POST /complaints` (`ComplaintCreate`). El monto
   es opcional, se escribe en soles (`19,90` o `19.90`) y se envía en céntimos; los textos se recortan. Al
   enviar se muestra el código devuelto (`R-AAAA-NNNNNN`) y la fecha.

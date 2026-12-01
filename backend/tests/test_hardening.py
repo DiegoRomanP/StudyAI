@@ -90,6 +90,7 @@ _PRODUCTION_OK = dict(
     S3_ACCESS_KEY_ID="k", S3_SECRET_ACCESS_KEY="s",
     SECRET_KEY="a-long-random-secret", CORS_ORIGINS=["https://studyinflow.app"],
     DATABASE_URL="postgresql+psycopg://u:p@db.example:5432/postgres",
+    SAAS_LLM_PROVIDER="gemini", GEMINI_API_KEY="gem",
 )
 
 
@@ -113,6 +114,8 @@ def test_complete_production_config_boots():
         ({"DATABASE_URL": " SQLite:///x.db"}, "DATABASE_URL"),
         ({"CORS_ORIGINS": ["*"]}, "CORS_ORIGINS"),
         ({"CORS_ORIGINS": ["http://localhost:5173"]}, "CORS_ORIGINS"),
+        ({"GEMINI_API_KEY": ""}, "GEMINI_API_KEY"),
+        ({"SAAS_LLM_PROVIDER": "anthropic", "ANTHROPIC_API_KEY": ""}, "ANTHROPIC_API_KEY"),
     ],
 )
 def test_incomplete_production_config_refuses_to_boot(override, message):

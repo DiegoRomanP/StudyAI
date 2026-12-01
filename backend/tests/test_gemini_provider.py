@@ -159,6 +159,25 @@ def test_gemini_3_pro_profile_sends_low_thinking():
     assert payload["generationConfig"]["thinkingConfig"] == {"thinkingLevel": "low"}
 
 
+@respx.mock
+def test_gemini_4_sends_low_thinking_and_adds_room_for_it():
+    model = "gemini-4-hydrogen"
+    route = respx.post(f"{BASE_URL}/models/{model}:generateContent").mock(
+        return_value=httpx.Response(200, json=_candidate("{}"))
+    )
+    provider = _provider(model=model)
+    try:
+        provider.complete(kind="session_plan", system="sys", prompt="prompt", max_tokens=1024)
+        provider.test_connection()
+    finally:
+        provider.close()
+
+    generation, probe = (json.loads(call.request.content)["generationConfig"] for call in route.calls)
+    assert generation["thinkingConfig"] == {"thinkingLevel": "low"}
+    assert generation["maxOutputTokens"] == 1024 + 4096
+    assert probe["maxOutputTokens"] == 1024 + 4096
+
+
 @pytest.mark.parametrize("model", ["gemma-4-26b-a4b-it", "gemini-2.5-flash"])
 @respx.mock
 def test_base_profile_sends_no_thinking_config(model):

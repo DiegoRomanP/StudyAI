@@ -11,6 +11,7 @@ from app.core.config import get_settings
 from app.db.session import SessionLocal
 from app.llm.anthropic_provider import AnthropicProvider
 from app.llm.factory import get_llm_provider
+from app.llm.gemini_provider import GeminiProvider
 from app.llm.mock_provider import MockLLMProvider
 from app.llm.openai_compatible_provider import OpenAICompatibleProvider
 from app.llm.unavailable_provider import UnavailableLLMProvider
@@ -29,6 +30,8 @@ def client():
 def saas(monkeypatch):
     settings = get_settings()
     monkeypatch.setattr(settings, "DEPLOYMENT_MODE", "saas")
+    monkeypatch.setattr(settings, "SAAS_LLM_PROVIDER", "gemini")
+    monkeypatch.setattr(settings, "GEMINI_API_KEY", "")
     monkeypatch.setattr(settings, "ANTHROPIC_API_KEY", "")
     monkeypatch.setattr(settings, "DEEPSEEK_API_KEY", "")
     return settings
@@ -65,20 +68,38 @@ def test_saas_ignores_user_credential(client, monkeypatch):
     with monkeypatch.context() as m:
         settings = get_settings()
         m.setattr(settings, "DEPLOYMENT_MODE", "saas")
-        m.setattr(settings, "ANTHROPIC_API_KEY", "")
+        m.setattr(settings, "GEMINI_API_KEY", "")
         runtime = client.get("/llm-settings/runtime").json()
     client.post("/llm-settings/deactivate-all")
 
     assert runtime["source"] == "UNAVAILABLE"
 
 
-def test_saas_uses_the_server_anthropic_key(client, saas, monkeypatch):
+def test_saas_uses_the_server_gemini_key_by_default(client, saas, monkeypatch):
+    monkeypatch.setattr(saas, "GEMINI_API_KEY", "server-key")
+
+    runtime = client.get("/llm-settings/runtime").json()
+
+    assert (runtime["source"], runtime["provider"], runtime["bundled"]) == ("ENV", "GEMINI", False)
+    assert set(runtime["models"].values()) == {"gemini-4-hydrogen"}
+    assert isinstance(_provider(), GeminiProvider)
+
+
+def test_saas_can_still_use_the_server_anthropic_key(client, saas, monkeypatch):
+    monkeypatch.setattr(saas, "SAAS_LLM_PROVIDER", "anthropic")
     monkeypatch.setattr(saas, "ANTHROPIC_API_KEY", "server-key")
 
     runtime = client.get("/llm-settings/runtime").json()
 
     assert (runtime["source"], runtime["provider"], runtime["bundled"]) == ("ENV", "ANTHROPIC", False)
+    assert runtime["models"]["session_content"] == saas.LLM_MODEL_QUIZ
     assert isinstance(_provider(), AnthropicProvider)
+
+
+def test_saas_ignores_the_key_of_the_provider_not_selected(client, saas, monkeypatch):
+    monkeypatch.setattr(saas, "ANTHROPIC_API_KEY", "server-key")
+
+    assert isinstance(_provider(), UnavailableLLMProvider)
 
 
 def test_saas_without_key_never_uses_mock_or_free_tier(client, saas, monkeypatch):

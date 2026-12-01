@@ -89,28 +89,20 @@ def build_provider_from_credential(
 
 
 def _resolve_saas_provider() -> ProviderResolution:
-    """SaaS: only the server's Anthropic key. A paying user never gets the mock or a stranger's key."""
+    """SaaS: only the server's key. A paying user never gets the mock or a stranger's key."""
     settings = get_settings()
-    if settings.has_llm_key:
+    name = LLMProviderName[settings.SAAS_LLM_PROVIDER.upper()]
+    if settings.saas_llm_key:
         try:
-            from app.llm.anthropic_provider import AnthropicProvider
-
+            provider, models = get_provider_definition(name).build_server_provider()
             return ProviderResolution(
-                provider=AnthropicProvider(),
-                runtime=LLMRuntimeState(
-                    source="ENV",
-                    provider=LLMProviderName.ANTHROPIC,
-                    models={
-                        "topic_analysis": settings.LLM_MODEL_PLAN,
-                        "session_plan": settings.LLM_MODEL_PLAN,
-                        "session_content": settings.LLM_MODEL_QUIZ,
-                    },
-                ),
+                provider=provider,
+                runtime=LLMRuntimeState(source="ENV", provider=name, models=models),
             )
         except Exception:  # noqa: BLE001 - a bad key must not crash a request
-            logger.error("SaaS mode: could not initialise the Anthropic provider.")
+            logger.error("SaaS mode: could not initialise the %s provider.", name.value)
     else:
-        logger.error("SaaS mode: ANTHROPIC_API_KEY is not set; generation is unavailable.")
+        logger.error("SaaS mode: %s_API_KEY is not set; generation is unavailable.", name.value)
     return ProviderResolution(
         provider=UnavailableLLMProvider(),
         runtime=LLMRuntimeState(

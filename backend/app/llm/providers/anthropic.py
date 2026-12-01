@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from app.core.config import get_settings
 from app.core.exceptions import ValidationError
 from app.llm.anthropic_provider import AnthropicProvider
 from app.llm.providers.base import ModelOption, ProviderDefinition, ProviderMeta
@@ -38,6 +39,15 @@ class AnthropicDefinition(ProviderDefinition):
     ) -> AnthropicProvider:
         self.validate_base_url(credential.base_url)
         return AnthropicProvider(api_key=api_key, model=model)
+
+    def build_server_provider(self) -> tuple[AnthropicProvider, dict[str, str]]:
+        settings = get_settings()
+        models = {
+            "topic_analysis": settings.LLM_MODEL_PLAN,
+            "session_plan": settings.LLM_MODEL_PLAN,
+            "session_content": settings.LLM_MODEL_QUIZ,
+        }
+        return AnthropicProvider(), models
 
 
 definition = AnthropicDefinition()

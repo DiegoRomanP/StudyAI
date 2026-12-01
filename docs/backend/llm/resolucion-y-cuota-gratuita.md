@@ -22,7 +22,8 @@ Users configure their own API key per provider from **⚙️ Configuración** in
    call, so its real error is reported to that learner and everyone else keeps the free AI.
 4. `MockLLMProvider`.
 
-In `saas` mode the chain is different — ver [../arquitectura/configuracion-y-despliegue.md](../arquitectura/configuracion-y-despliegue.md).
+In `saas` mode the chain is different (only the `SAAS_LLM_PROVIDER` server key; changing provider also
+means updating the processors listed in the privacy policy) — ver [../arquitectura/configuracion-y-despliegue.md](../arquitectura/configuracion-y-despliegue.md).
 
 `resolve_llm_provider()` es la única resolución compartida por la generación y `GET /llm-settings/runtime`.
 El endpoint devuelve solo `source` (`USER`, `ENV`, `MOCK` o `UNAVAILABLE`), `bundled` (IA gratuita

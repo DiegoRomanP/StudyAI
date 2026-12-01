@@ -70,6 +70,9 @@ class Settings(BaseSettings):
     # Cheaper alternatives you may set here: claude-sonnet-5, claude-haiku-4-5.
     LLM_MODEL_PLAN: str = "claude-opus-4-8"
     LLM_MODEL_QUIZ: str = "claude-haiku-4-5"
+    SAAS_LLM_PROVIDER: Literal["gemini", "anthropic"] = "gemini"
+    SAAS_LLM_MODEL: str = "gemini-4-hydrogen"
+    GEMINI_API_KEY: str = ""
     # USD per million tokens, JSON: {"<model>": [input, output, cached_input]}. Unlisted models have no cost.
     LLM_PRICES_USD_PER_MTOK: dict[str, list[float]] = {}
     LLM_MAX_RETRIES: int = Field(default=3, ge=1)
@@ -146,7 +149,7 @@ class Settings(BaseSettings):
     PUBLIC_APP_URL: str = "http://localhost:5173"
     PUBLIC_API_URL: str = "http://localhost:8001"
     # self_hosted: today's behaviour (demo user, own key, Ollama, mock allowed).
-    # saas: server-side Anthropic key only; never the mock, never a learner's own key.
+    # saas: server-side SAAS_LLM_PROVIDER key only; never the mock, never a learner's own key.
     DEPLOYMENT_MODE: Literal["self_hosted", "saas"] = "self_hosted"
     SECRET_KEY: str = "change-me-in-production"
     # NoDecode: pydantic-settings otherwise tries to json.loads() env values for
@@ -201,12 +204,12 @@ class Settings(BaseSettings):
     def _normalize_app_env(cls, value: str) -> str:
         return value.strip().lower()
 
-    @field_validator("LLM_MODEL_PLAN", "LLM_MODEL_QUIZ")
+    @field_validator("LLM_MODEL_PLAN", "LLM_MODEL_QUIZ", "SAAS_LLM_MODEL")
     @classmethod
     def _require_nonempty_llm_model(cls, value: str) -> str:
         model = value.strip()
         if not model:
-            raise ValueError("Los modelos de Anthropic no pueden estar vacíos.")
+            raise ValueError("Los modelos de IA del servidor no pueden estar vacíos.")
         return model
 
     @model_validator(mode="after")
@@ -237,6 +240,9 @@ class Settings(BaseSettings):
             problems.append("DATABASE_URL no puede ser SQLite en producción (usa Postgres)")
         if self.SECRET_KEY == "change-me-in-production" or not self.SECRET_KEY.strip():
             problems.append("SECRET_KEY tiene el valor por defecto")
+        if not self.saas_llm_key:
+            variable = f"{self.SAAS_LLM_PROVIDER.upper()}_API_KEY"
+            problems.append(f"SAAS_LLM_PROVIDER={self.SAAS_LLM_PROVIDER} exige {variable}")
         if any(o == "*" or "localhost" in o or "127.0.0.1" in o for o in self.CORS_ORIGINS):
             problems.append("CORS_ORIGINS no admite '*' ni localhost en producción")
         if problems:
@@ -254,6 +260,11 @@ class Settings(BaseSettings):
     @property
     def has_llm_key(self) -> bool:
         return bool(self.ANTHROPIC_API_KEY.strip())
+
+    @property
+    def saas_llm_key(self) -> str:
+        keys = {"gemini": self.GEMINI_API_KEY, "anthropic": self.ANTHROPIC_API_KEY}
+        return keys[self.SAAS_LLM_PROVIDER].strip()
 
     @property
     def has_free_ai(self) -> bool:

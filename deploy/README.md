@@ -23,7 +23,9 @@ Pasos que se hacen **una sola vez** en la VM. Después, cada despliegue es `depl
    AUTH_MODE=supabase
    STORAGE_BACKEND=s3
    PAYMENT_GATEWAY=mercadopago        # en sandbox hasta el lanzamiento
-   ANTHROPIC_API_KEY=<clave>
+   SAAS_LLM_PROVIDER=gemini           # o anthropic, con ANTHROPIC_API_KEY
+   GEMINI_API_KEY=<clave de nivel de pago>
+   LLM_PRICES_USD_PER_MTOK={"gemini-4-hydrogen": [1.5, 7.5, 0.075]}
    # SUPABASE_*, S3/R2_* y MP_* según backend/.env.example (los añade la fase P0)
    ```
 5. **Desplegar** desde tu máquina: `deploy/deploy.sh ubuntu@<ip-o-host>`.

@@ -24,10 +24,12 @@ class RequestProfile:
     json_response_kinds: frozenset[str] = field(default_factory=frozenset)
     # Fixed vendor fields sent on every request (e.g. DeepSeek's thinking switch).
     extra_parameters: Mapping[str, object] = field(default_factory=lambda: MappingProxyType({}))
+    thinking_headroom_tokens: int = 0
 
     def payload_parameters(self, kind: str, max_tokens: int) -> dict[str, object]:
         """Build every profile-controlled part of an outbound request."""
-        parameters: dict[str, object] = {**self.extra_parameters, self.token_limit_parameter: max_tokens}
+        token_limit = max_tokens + self.thinking_headroom_tokens
+        parameters: dict[str, object] = {**self.extra_parameters, self.token_limit_parameter: token_limit}
         if kind in self.json_response_kinds:
             parameters["response_format"] = {"type": "json_object"}
         return parameters
