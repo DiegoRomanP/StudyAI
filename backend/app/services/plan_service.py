@@ -480,7 +480,6 @@ def _visual_session_ids(
     relevance: dict[int, float],
     limit: int,
 ) -> set[int]:
-    """Fitted topics first, by relevance; sessions without data fill the rest in plan order."""
     def rank(session: StudySession) -> tuple[bool, float, int]:
         unknown = snapshots[session.id].visual_fit is None
         return unknown, 0.0 if unknown else -relevance.get(session.topic_id, 0.0), session.order_index
