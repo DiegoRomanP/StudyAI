@@ -18,6 +18,10 @@ real work in `_Generator.run`:
 5. Per session: **one merged LLM call** (`session_content`, `app/llm/prompts/session_content.py`) produces
    study material + YouTube *keywords* + flashcards + multiple choice together.
 
+En v2, la llamada 1 propone además `visual_fit` por tema y solo hasta `VISUALS_PER_PLAN` sesiones piden un
+visual dentro de su llamada `session_content`: ver
+[contenido-adaptativo-v2.md](contenido-adaptativo-v2.md#visuales-por-pasos).
+
 Completing a session (`POST /sessions/{id}/complete`) publishes `session.completed` with per-flashcard
 quality ratings (0–5); `ProgressService` applies `calculate_next_review` (SM-2, `app/algorithms/sm2.py`) to
 update `FlashcardReview` rows. Ruta adaptativa: [../estudio/ruta-adaptativa-y-refuerzo.md](../estudio/ruta-adaptativa-y-refuerzo.md).

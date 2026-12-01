@@ -28,3 +28,66 @@ run token before publishing. Publishing keeps the quiz ID and opens a new assess
 Cancellation and completion invalidate an active token, so a superseded task cannot replace the quiz.
 
 Estímulos ricos (`svg`, `figure`): [../documentos/ingesta-y-figuras.md](../documentos/ingesta-y-figuras.md).
+
+## Visuales por pasos
+
+La IA describe el visual con JSON validado (`pedagogy/stimuli.py`) y los componentes del frontend lo dibujan
+([sesión](../../frontend/funcionalidades/sesion-y-test.md#visuales-por-pasos)). Todos son `generated_example`
+con `title`, `purpose`, `text_alternative` obligatorio y `steps` (2–6 `{focus, caption}`).
+
+| `kind` | Contenido | `focus` |
+|---|---|---|
+| `explainer` | `layout` `process`/`cycle`/`parts`/`compare`/`timeline`/`hierarchy`; 2–8 `nodes` (icono opcional de `EXPLAINER_ICONS`) y hasta 10 `edges` | id de nodo |
+| `equation_steps` | 2–6 `lines` `{id, latex, explanation}` | id de línea |
+| `function_plot` | `expression`, `parameter`, 2–6 `values`, `x_min`/`x_max` (ancho ≤ 1 000), etiquetas de ejes | posición del valor, desde `"0"` |
+
+Textos ≤ 160 caracteres (etiquetas de nodos y relaciones ≤ 60), LaTeX ≤ 200 por línea, expresión ≤ 80.
+
+**Qué sesiones lo piden** (sin llamadas extra: un plan sigue en `2 + N`):
+
+1. `topic_analysis` propone `visual_fit` por tema (`none`, un `layout` o `equation_steps`/`function_plot`); se
+   guarda como campo opcional del snapshot (JSON, sin migración). Un valor que el perfil resuelto no permite
+   queda sin dato.
+2. `_visual_session_ids` (`plan_service.py`) toma `VISUALS_PER_PLAN` sesiones con `visual_fit` distinto de
+   `none`: primero las que tienen sugerencia, por relevancia del tema; después las que no tienen dato, por
+   `order_index`.
+3. Cada refuerzo v2 lo pide si `VISUALS_PER_PLAN > 0` y `visual_fit` no es `none`; no cuenta para el límite.
+
+**Adaptación.** El perfil decide los tipos (`PROFILE_VISUALS`, `pedagogy/registry.py`):
+
+| Perfil | Permitidos |
+|---|---|
+| `logical_deductive` | `equation_steps`, `function_plot`, `process`, `hierarchy` |
+| `critical_argumentative` | `timeline`, `compare`, `process`, `hierarchy` |
+| `linguistic_interpretive` | `compare`, `hierarchy`, `parts` |
+| `systemic_empirical` | `cycle`, `process`, `parts`, `function_plot` |
+| `applied_practical` | `process`, `compare`, `parts` |
+| `general` | `equation_steps`, `function_plot` y los seis `layout` |
+
+La meta decide la presentación (`SessionConfig`, fijado por cada estrategia):
+
+| Meta | Nodos / pasos | `caption` |
+|---|---|---|
+| `EXAM` | 6 / 5 | predicción antes de cada paso y criterio de evaluación del perfil |
+| `LEARNING` | 8 / 6 | el porqué de cada relación |
+| `MEMORIZATION` | 5 / 4 | etiquetas cortas con icono; el último paso repasa todo |
+
+El prompt (`_visual_guide`) incluye además cuándo no dibujar, la preferencia de tipo según `bloom_target`, la
+META y la sugerencia del tema.
+
+**Validación al generar** (`adaptive_content_builder.py`): como máximo un visual por sesión, solo si la sesión
+tiene permiso, de un tipo del perfil y dentro de los límites de la meta. Uno inválido se descarta y la lección
+se publica. Si ningún bloque lo enlaza, se enlaza al primer bloque libre que comparta objetivo. Los límites de
+perfil y meta no se reaplican al leer; el esquema y el LaTeX sí se revalidan. Si la respuesta se trunca
+(`LLM_OUTPUT_LIMIT`), el reintento va sin visual.
+
+**Seguridad** (`pedagogy/function_plot.py`):
+
+- `sample_function` es la única fuente de `series` (se ignora la del modelo): `ast` en lista blanca (números,
+  `x`, el parámetro, `+ - * / **`, menos unario, `sin cos tan exp log sqrt abs`), exponente acotado a ±100,
+  hasta 80 nodos y 20 niveles, resultados finitos o se descarta; 41 muestras por valor.
+- `check_latex` rechaza `\href`, `\url`, `\includegraphics`, `\html…`, definiciones de macros, `\verb`,
+  `\char`, `\catcode`, nombres con `@` y `^^`.
+
+**Coste**: sale del presupuesto de `session_content`. Sin medir con un modelo real. **Modo demo**: el mock
+sugiere un `visual_fit` por tema y dibuja un tipo permitido por el perfil, alternándolos entre sesiones.

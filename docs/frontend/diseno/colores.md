@@ -69,6 +69,10 @@ Calculadas sobre los tokens actuales. Texto normal ≥ 4.5:1, texto grande/contr
 | `state-X` | `state-X-subtle` (cada estado) | 6.8 – 8.6 | ✅ |
 | `state-X` | paper | 7.8 – 10.5 | ✅ |
 | `border-control` | paper | 4.51 | ✅ controles |
+| `text-primary` | `surface-subtle` / `action-subtle` | 15.65 / 12.89 | ✅ |
+| `text-muted` | `surface-subtle` | 7.33 | ✅ |
+| `action` (texto y trazo) | `surface-subtle` | 6.47 | ✅ |
+| `border-control` (botones, nodos y relaciones de un diagrama) | `surface-subtle` | 4.33 | ✅ controles y gráficos |
 | `border-line` / `line-strong` | paper | 1.7 / 2.6 | ⚠️ solo decorativo: nunca el único borde de un control |
 
 Una pareja que no está en esta tabla se calcula antes de usarla y se añade aquí.

@@ -62,7 +62,8 @@ pipeline de varios pasos con LLM decide *qué* estudiar, *en qué orden* y *cuá
 | 🔁 **Repetición espaciada** | **SM-2** reprograma cada tarjeta según tu calificación (0–5). |
 | 🧭 **Ruta adaptativa** | Un examen ajusta el plan: el dominio por tema se actualiza y se crean repasos de lo que fallaste, sin llamadas al LLM. El refuerzo con IA es opcional y bajo demanda. |
 | 💬 **Asistente de estudio** | Panel disponible en cada sesión para preguntar dudas sobre tu material. En modo examen solo da pistas, nunca la respuesta. Tus preguntas quedan en **Mis preguntas**. |
-| 🖼️ **Figuras del documento** | Las imágenes de tus PDF se extraen y pueden usarse como estímulo en las preguntas; los SVG generados se sanean antes de mostrarse. |
+| 🖼️ **Figuras del documento** | Las imágenes de tus PDF se extraen y pueden usarse como estímulo en las preguntas. |
+| 🎞️ **Visuales por pasos** | Diagramas, derivaciones y gráficas de funciones que se recorren paso a paso; la IA los describe como datos y la app los dibuja. |
 | ♻️ **Generación reanudable** | Si la generación falla o el servidor se reinicia, el plan queda **Incompleto** y conserva lo hecho; «Continuar generación» pide solo lo que falta. |
 | 🆓 **IA gratuita incluida** | Quien no conecta su propia IA usa la del servidor, con un cupo diario por estudiante. |
 | 🔑 **Trae tu propia IA** | Anthropic, OpenAI, DeepSeek, Gemini, OpenRouter, NVIDIA NIM, **Ollama local** o tu suscripción mediante agentes de terminal (Claude Code, Codex, OpenCode, Pi). Claves cifradas y verificación antes de activar. |
@@ -373,7 +374,8 @@ Frontend (`frontend/.env`): `VITE_API_URL` (por defecto `http://localhost:8001`)
 - **Protección SSRF** en URLs base personalizadas: se resuelve el host y se rechazan rangos privados, loopback,
   enlace local y la IP de metadatos de nube.
 - Un documento ajeno se reporta igual que uno inexistente, sin revelar datos de otros usuarios.
-- Los SVG generados se sanean y nunca se renderiza una URL entregada por el LLM.
+- La IA no entrega marcado para dibujar, los SVG guardados se sanean y nunca se renderiza una URL entregada
+  por el LLM.
 
 ## 📈 Estado, mejoras y recomendaciones
 

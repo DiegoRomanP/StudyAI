@@ -1,7 +1,7 @@
 # Sesión de estudio, test, refuerzo y asistente
 
 > **Leer antes de** tocar `SessionPage`, `QuizPhase`, `AdaptiveAssessment`, `ChoiceOptions`,
-> `SessionTimeline`, `AnswerReview` o `AssistantPanel`.
+> `SessionTimeline`, `AnswerReview`, `AssistantPanel`, `VisualPlayer` o `explainers/`.
 > Backend: [ruta adaptativa](../../backend/estudio/ruta-adaptativa-y-refuerzo.md),
 > [v2](../../backend/generacion-planes/contenido-adaptativo-v2.md), [asistente](../../backend/estudio/asistente.md).
 
@@ -39,9 +39,27 @@ medianoche, aceptado).
 `AssistantQuestionContext` (`ReportAssistantQuestion` en `QuizPhase`/`AdaptiveAssessment`). En modo examen
 el backend nunca recibe la clave de respuesta. «Mis preguntas» vive en `/preguntas`.
 
+## Visuales por pasos
+
+`VisualPlayer` (desde `LessonBlocks`) reproduce los estímulos `explainer`, `equation_steps` y `function_plot`
+([contrato](../../backend/generacion-planes/contenido-adaptativo-v2.md#visuales-por-pasos)): `purpose`, el
+dibujo, «Paso n de m» con su `caption` en `aria-live="polite"`, y `text_alternative` visible.
+
+- Controles «Paso anterior», «Reproducir» y «Paso siguiente» (≥ 44 px) y flechas izquierda/derecha con el foco
+  dentro del visual; en los extremos el botón queda `aria-disabled`.
+- Nada se reproduce solo y la primera vista no anima. «Reproducir» vuelve a montar el paso actual y repite su
+  entrada. Con `prefers-reduced-motion` no hay «Reproducir» ni transiciones.
+- `DiagramExplainer`: posiciones por `layout` en la función pura `diagramLayout.ts`. Un nodo aparece cuando un
+  paso lo señala (los que ninguno señala están desde el principio) y las relaciones se listan además como texto.
+- `EquationSteps`: líneas hasta la más avanzada ya señalada; cada fórmula tiene su propio scroll horizontal,
+  enfocable.
+- `FunctionPlot` (Recharts): las series señaladas hasta ese paso, la actual gruesa y continua y las anteriores
+  finas y discontinuas, con leyenda. El eje vertical es el mismo en todos los pasos.
+
 ## Movimiento (solo entradas)
 
-Todo con `useEnterAnimation` (WAAPI); nunca hay salidas, ni dos fases o preguntas en el DOM a la vez.
+Con `useEnterAnimation` (WAAPI), salvo los visuales por pasos (`motion` y Recharts); nunca hay salidas, ni dos
+fases o preguntas en el DOM a la vez.
 
 - **Fase** (`PhaseEnter` en `SessionPage`, ambos flujos): estudio, descanso, test y resultado entran con `phase` al cambiar de fase.
 - **Estudio** (`StudyPhase`): la intro se desmonta al pulsar «Empezar»; cabecera compacta y material entran con `phase`. Sin animar `min-height` ni escalar el temporizador. El foco pasa a «Terminé».

@@ -13,8 +13,9 @@ boots with no `.env` at all. Note `CORS_ORIGINS` and `REVIEW_INTERVALS_DAYS` use
 `field_validator` to accept plain comma-separated strings — pydantic-settings would otherwise try
 `json.loads()` on them first and crash on boot.
 
-`VISUALS_PER_PLAN` (4 por defecto, 0–12; `0` apaga) limita las sesiones con visual dibujado por la IA, que
-gasta tokens de salida (ver [../documentos/ingesta-y-figuras.md](../documentos/ingesta-y-figuras.md)).
+`VISUALS_PER_PLAN` (4 por defecto, 0–12) limita las sesiones de un plan v2 que pueden pedir un visual por
+pasos, que gasta tokens de salida. Los refuerzos v2 no cuentan para el límite; `0` los apaga también (ver
+[../generacion-planes/contenido-adaptativo-v2.md](../generacion-planes/contenido-adaptativo-v2.md#visuales-por-pasos)).
 
 `MAX_PDF_PAGES` (200 por defecto) limita las páginas de un PDF subido (ver [../documentos/ingesta-y-figuras.md](../documentos/ingesta-y-figuras.md)).
 

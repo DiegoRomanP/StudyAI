@@ -29,7 +29,7 @@ Organizada por **lado** (backend / frontend) y dentro por **funcionalidad**. Cad
 | Pintar salida del LLM (Markdown, SVG, enlaces, figuras) | [frontend/seguridad.md](frontend/seguridad.md) |
 | `SettingsPage`, `components/llm/`, `useAppConfig`, paso «Elige tu IA» | [frontend/funcionalidades/conectar-ia.md](frontend/funcionalidades/conectar-ia.md) |
 | `usePlan`, `GenerationProgress`, `PlanDetailPage`, `useStudyStart` | [frontend/funcionalidades/generacion-y-plan.md](frontend/funcionalidades/generacion-y-plan.md) |
-| `SessionPage`, `QuizPhase`, `SessionTimeline`, `AssistantPanel` | [frontend/funcionalidades/sesion-y-test.md](frontend/funcionalidades/sesion-y-test.md) |
+| `SessionPage`, `QuizPhase`, `SessionTimeline`, `AssistantPanel`, `VisualPlayer`, `components/session/explainers/` | [frontend/funcionalidades/sesion-y-test.md](frontend/funcionalidades/sesion-y-test.md) |
 | `components/help/`, `EmptyState`, `StudySetup` | [frontend/funcionalidades/ayuda-y-onboarding.md](frontend/funcionalidades/ayuda-y-onboarding.md) |
 | `PricingPage`, `PaymentResultPage`, `AccountPage`, `useBilling`, `pages/legal/`, `PublicLayout` | [frontend/funcionalidades/precios-pagos-y-legal.md](frontend/funcionalidades/precios-pagos-y-legal.md) |
 

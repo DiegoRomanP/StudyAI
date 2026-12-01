@@ -40,37 +40,15 @@ Chunk → Embed → Store (`app/processors/pipeline.py`). Cada paso pesado tiene
 
 ## Estímulos v2 (`svg`, `figure`)
 
-- `svg` (generated_example): `app/pedagogy/svg_sanitizer.py` rebuilds it from an element/attribute
-  allowlist, idempotent because stored payloads revalidate. Animation is limited to `animate`,
-  `animateTransform` and `animateMotion`, with an allowlisted `attributeName` and numeric `begin`/`dur`/
-  `repeatCount` (no events, `indefinite`, `href`, `mpath` or `set`; a value with a backslash is dropped).
+- `svg` ya no se genera: el prompt no lo pide y `adaptive_content_builder.py` descarta uno nuevo. Sigue en el
+  esquema para abrir las lecciones guardadas. Al validar, `app/pedagogy/svg_sanitizer.py` lo reconstruye desde
+  una lista blanca de elementos y atributos (sin animación), idempotente porque lo guardado se revalida;
+  descarta los valores con barra invertida o con un `url()` que no sea `url(#id)`, y rechaza más de 64 niveles
+  de anidación.
 - `figure` (derived): `asset_id` must appear as `[figura:N]` in the cited fragment, so only the plan's own
-  figures. Offered only to providers with `rich_content` (the agent CLIs).
-- Both go in the one `session_content` call.
+  figures. El prompt la ofrece solo a proveedores con `rich_content` (los agentes CLI) y cuando algún fragmento
+  trae un marcador; va en la misma llamada `session_content`.
 - Frontend: SVG only as an `<img>` data URI; figure URL built from the numeric ID (ver
   [../../frontend/seguridad.md](../../frontend/seguridad.md)).
-
-## Visuales de la lección (todos los proveedores)
-
-- **Quién dibuja**: las primeras `VISUALS_PER_PLAN` (4; `0` apaga) sesiones `NEW` por `order_index` y cada
-  refuerzo v2. Solo entonces el prompt incluye `_VISUAL_GUIDE`. Depende de la posición, no del progreso:
-  reanudar un plan ofrece el visual a las mismas sesiones. Máximo uno por sesión.
-- **Criterios de la IA**: dibujar solo si verlo ayuda (partes y relaciones o geometría → estático; proceso,
-  ciclo, algoritmo → animado); un concepto, `purpose`, y `steps` (2–5, `{group_id, caption}`) si es animado.
-- **Criterios del servidor** (`check_lesson_visual`, solo al generar; si falla, se descarta el visual y la
-  lección se publica):
-
-| Límite | Estático | Animado (con `steps`) |
-|---|---|---|
-| Caracteres | 8 000 | 12 000 |
-| Formas dibujadas / textos | 40 / 12 | 60 / 12 |
-| Pasos | — | 2 a 5, cada `group_id` es un `<g id>` único y sin anidar |
-| Animación | no admitida | `dur` ≤ 8 s, `repeatCount` ≤ 3 |
-
-- Estilo: `viewBox` `0 0 400 H` (H 200–300); el servidor añade el fondo blanco y sustituye el color de texto
-  fuera de la paleta oscura y el `font-size` menor de 12.
-- Si ningún bloque enlaza el visual, se enlaza al primero que comparta objetivo (si no, no se vería).
-- Los límites no se aplican al leer: las lecciones guardadas (hasta 20 000 caracteres, sin `steps`) siguen
-  abriendo.
-- **Coste**: los tokens del dibujo salen del presupuesto de `session_content` (4096, con un reintento al
-  doble). Sin medir con un modelo real.
+- Visuales por pasos de la lección (`explainer`, `equation_steps`, `function_plot`):
+  [../generacion-planes/contenido-adaptativo-v2.md](../generacion-planes/contenido-adaptativo-v2.md#visuales-por-pasos).
