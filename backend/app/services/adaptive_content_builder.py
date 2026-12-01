@@ -25,7 +25,15 @@ from app.pedagogy.contracts import (
     StoredAssessmentQuestion,
     validate_formative_rubric,
 )
-from app.pedagogy.stimuli import Body, Label, evidence_excerpt, has_source_heading, validate_stimuli
+from app.pedagogy.stimuli import (
+    Body,
+    Label,
+    SvgStimulus,
+    evidence_excerpt,
+    has_source_heading,
+    validate_stimuli,
+)
+from app.pedagogy.svg_sanitizer import check_lesson_visual
 from app.strategies.base import SessionConfig
 
 _Body = TypeAdapter(Body)
@@ -227,18 +235,41 @@ def _assessment_questions(
     return result
 
 
-def _optional_stimuli(raw: list[dict], sources: Mapping[str, str], objective_ids: set[str]) -> list:
+def _lesson_visual(stimulus: SvgStimulus, allowed: bool) -> SvgStimulus:
+    if not allowed:
+        raise ValueError("This session cannot take another visual.")
+    step_ids = [step.group_id for step in stimulus.steps]
+    return stimulus.model_copy(update={"svg": check_lesson_visual(stimulus.svg, step_ids)})
+
+
+def _optional_stimuli(
+    raw: list[dict], sources: Mapping[str, str], objective_ids: set[str], allow_visual: bool
+) -> list:
     """Stimuli are optional extras: an invalid or repeated one is dropped, not fatal."""
     result = []
     for item in raw:
         try:
             [stimulus] = validate_stimuli([item], sources, objective_ids)
+            if isinstance(stimulus, SvgStimulus):
+                stimulus = _lesson_visual(
+                    stimulus, allow_visual and not any(isinstance(kept, SvgStimulus) for kept in result)
+                )
         except (ValueError, TypeError) as exc:
             logger.warning("Dropped a stimulus: %s", _reason(exc))
             continue
         if all(stimulus.id != kept.id for kept in result):
             result.append(stimulus)
     return result
+
+
+def _with_linked_visual(blocks: list, stimuli: list) -> list:
+    visual = next((item for item in stimuli if isinstance(item, SvgStimulus)), None)
+    if visual is None or any(block.stimulus_id == visual.id for block in blocks):
+        return blocks
+    for index, block in enumerate(blocks):
+        if block.stimulus_id is None and set(block.objective_ids) & set(visual.objective_ids):
+            return [*blocks[:index], block.model_copy(update={"stimulus_id": visual.id}), *blocks[index + 1:]]
+    return blocks
 
 
 def _without_dangling_stimuli(items: list, stimuli: list) -> list:
@@ -252,7 +283,8 @@ def _without_dangling_stimuli(items: list, stimuli: list) -> list:
 
 
 def build_adaptive_session_content(
-    data: dict, config: SessionConfig, snapshot: PedagogySnapshot, sources: Mapping[str, str]
+    data: dict, config: SessionConfig, snapshot: PedagogySnapshot, sources: Mapping[str, str],
+    *, allow_visual: bool = False,
 ) -> AdaptiveBuiltContent:
     try:
         raw = _GeneratedContent.model_validate(data)
@@ -267,8 +299,8 @@ def build_adaptive_session_content(
         questions = _assessment_questions(
             raw.questions, snapshot, sources, objective_ids, config.multiple_choice
         )
-        stimuli = _optional_stimuli(raw.stimuli, sources, objective_ids)
-        blocks = _without_dangling_stimuli(blocks, stimuli)
+        stimuli = _optional_stimuli(raw.stimuli, sources, objective_ids, allow_visual)
+        blocks = _with_linked_visual(_without_dangling_stimuli(blocks, stimuli), stimuli)
         questions = _without_dangling_stimuli(questions, stimuli)
         # The same validator also applies when a draft is loaded again from storage.
         draft = AdaptiveSessionDraft(

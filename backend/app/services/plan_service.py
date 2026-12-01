@@ -615,6 +615,10 @@ class _Generator:
         else:
             done = sum(1 for session in sessions if session.material is not None)
         self._set_progress(plan.id, GenerationStage.CONTENT, done, total)
+        visual_ids = {
+            session.id
+            for session in sorted(sessions, key=lambda s: s.order_index)[: self.settings.VISUALS_PER_PLAN]
+        }
         for session in sessions:
             if plan.content_version == 2:
                 if session.id in published_v2_session_ids:
@@ -633,6 +637,7 @@ class _Generator:
                     topic_chunks,
                     config,
                     snapshot=session_snapshots[session.id],
+                    allow_visual=session.id in visual_ids,
                 )
             else:
                 if session.material is not None:
@@ -996,11 +1001,12 @@ class _Generator:
         config,
         *,
         snapshot: PedagogySnapshot | None = None,
+        allow_visual: bool = False,
     ) -> None:
         """One merged call for study material + quiz (was two calls)."""
         if snapshot is not None:
             self._attach_adaptive_session_content(
-                session, topic_name, goal_text, chunks, config, snapshot
+                session, topic_name, goal_text, chunks, config, snapshot, allow_visual
             )
             return
 
@@ -1040,6 +1046,7 @@ class _Generator:
         chunks: list[str],
         config,
         snapshot: PedagogySnapshot,
+        allow_visual: bool,
     ) -> None:
         """Build and atomically publish one validated v2 lesson and assessment."""
         sources = adaptive_session_content.index_source_chunks(chunks)
@@ -1047,7 +1054,8 @@ class _Generator:
             kind="session_content",
             system=adaptive_session_content.SYSTEM,
             prompt=adaptive_session_content.build_adaptive_session_prompt(
-                topic_name, goal_text, sources, config, snapshot, rich_content=self.llm.rich_content
+                topic_name, goal_text, sources, config, snapshot,
+                rich_content=self.llm.rich_content, allow_visual=allow_visual,
             ),
             context={
                 "content_version": 2,
@@ -1057,10 +1065,11 @@ class _Generator:
                 "goal_title": goal_text,
                 "flashcards": config.flashcards,
                 "multiple_choice": config.multiple_choice,
+                "allow_visual": allow_visual,
             },
         )
         content = build_adaptive_session_content(
-            parse_llm_json(raw), config, snapshot, sources
+            parse_llm_json(raw), config, snapshot, sources, allow_visual=allow_visual
         )
 
         self.db.add(

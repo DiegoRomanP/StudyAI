@@ -32,6 +32,7 @@ os.environ["CLAUDE_API_KEY"] = ""
 os.environ["GEMINI_API_KEY"] = ""
 os.environ["SAAS_LLM_PROVIDER"] = "gemini"
 os.environ["SAAS_LLM_MODEL"] = "gemini-4-hydrogen"
+os.environ["VISUALS_PER_PLAN"] = "4"
 # Deployment/SaaS settings: tests always run self-hosted, demo auth, local files, fake payments.
 for _k in (
     "SUPABASE_URL", "SUPABASE_JWKS_URL", "SUPABASE_PUBLISHABLE_KEY", "S3_ENDPOINT_URL", "S3_BUCKET",

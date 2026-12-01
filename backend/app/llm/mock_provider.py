@@ -377,7 +377,9 @@ class MockLLMProvider(LLMProvider):
             "youtube_keywords": [f"{topic_text} explicación", f"{topic_text} práctica"],
             "flashcards": flashcards,
             "questions": questions,
-            "stimuli": [],
+            "stimuli": (
+                [_demo_visual(topic_text, objective_ids)] if ctx.get("allow_visual") and objective_ids else []
+            ),
         }
 
     def _reinforcement(self, topic: str, points: list[dict], num_flashcards: int, num_multiple_choice: int) -> dict:
@@ -412,6 +414,33 @@ class MockLLMProvider(LLMProvider):
             "flashcards": flashcards,
             "multiple_choice": multiple_choice,
         }
+
+
+_DEMO_STEPS = (("Observar", "Se observa el problema."), ("Relacionar", "Se conectan las ideas."),
+               ("Aplicar", "Se aplica lo aprendido."))
+
+
+def _demo_visual(topic: str, objective_ids: list[str]) -> dict:
+    groups = []
+    for index, (label, _) in enumerate(_DEMO_STEPS):
+        x = 15 + index * 135
+        arrow = (
+            f"<line x1='{x - 30}' y1='120' x2='{x - 8}' y2='120' stroke='#30415e' stroke-width='3'/>"
+            if index else ""
+        )
+        groups.append(
+            f"<g id='paso-{index + 1}'>{arrow}"
+            f"<rect x='{x}' y='90' width='100' height='60' rx='8' fill='#dbeafe' stroke='#1e3a8a'>"
+            "<animate attributeName='stroke-width' values='1;5;2' dur='1.5s' repeatCount='2'/></rect>"
+            f"<text x='{x + 50}' y='125' text-anchor='middle' font-size='14' fill='#101a30'>{label}</text></g>"
+        )
+    return {
+        "id": "visual-demo", "kind": "svg", "title": "Visual simulado", "objective_ids": objective_ids,
+        "origin": "generated_example", "purpose": "Ver el orden de las tres etapas.",
+        "steps": [{"group_id": f"paso-{i + 1}", "caption": caption} for i, (_, caption) in enumerate(_DEMO_STEPS)],
+        "svg": f"<svg viewBox='0 0 400 240'>{''.join(groups)}</svg>",
+        "text_alternative": f"Tres etapas en orden para {topic}: observar, relacionar y aplicar.",
+    }
 
 
 def _assistant_reply(ctx: dict) -> str:

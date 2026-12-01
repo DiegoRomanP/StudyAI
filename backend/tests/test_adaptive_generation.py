@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 import main
+from app.core.config import get_settings
 from app.core.exceptions import LLMError
 from app.db.session import SessionLocal
 from app.llm.mock_provider import MockLLMProvider
@@ -455,3 +456,19 @@ def test_v2_mock_does_not_interpolate_markup_or_urls_from_goal_title():
         and "https://example.test" not in block.content_markdown
         for block in built.draft.lesson_blocks
     )
+
+
+def test_v2_plan_offers_a_visual_only_to_its_first_sessions_without_extra_calls(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+):
+    provider = _CountingMock()
+    monkeypatch.setattr("app.services.plan_service.get_llm_provider", lambda *_args: provider)
+    monkeypatch.setattr("app.services.plan_service.Retriever.retrieve_texts", lambda *_args, **_kwargs: [])
+    monkeypatch.setattr(get_settings(), "VISUALS_PER_PLAN", 1)
+
+    _, plan = _generate(client, _goal(client, "LEARNING"))
+
+    flags = [context["allow_visual"] for kind, context in provider.contexts if kind == "session_content"]
+    assert plan["status"] == PlanStatus.READY.value
+    assert len(flags) > 1 and flags == [True] + [False] * (len(flags) - 1)
+    assert len(provider.calls) == 2 + len(flags)
