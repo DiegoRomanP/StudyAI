@@ -11,8 +11,10 @@ import type {
   SvgStimulus,
 } from "../../api/adaptiveLearning";
 import { useDocumentFigure } from "../../hooks/queries";
+import { svgDataUri } from "../../lib/svgImage";
 import { Badge, Card } from "../ui";
 import { SafeMarkdown } from "./SafeMarkdown";
+import { VisualPlayer } from "./VisualPlayer";
 
 const BLOOM_LABELS: Record<BloomLevel, string> = {
   remember: "Recordar",
@@ -108,20 +110,16 @@ function DiagramDescription({ stimulus }: { stimulus: DiagramStimulus }) {
   );
 }
 
-/** UTF-8 safe base64 for a data: URI. */
-function toBase64(text: string): string {
-  let binary = "";
-  for (const byte of new TextEncoder().encode(text)) binary += String.fromCharCode(byte);
-  return btoa(binary);
-}
-
 // Inside <img> an SVG never runs scripts or loads anything: a second line of defence
 // behind the server-side allowlist. Never inject it as markup.
 export function SvgFigure({ stimulus }: { stimulus: SvgStimulus }) {
+  if (stimulus.steps?.length) {
+    return <VisualPlayer key={stimulus.id} stimulus={stimulus} steps={stimulus.steps} />;
+  }
   return (
     <figure className="space-y-2">
       <img
-        src={`data:image/svg+xml;base64,${toBase64(stimulus.svg)}`}
+        src={svgDataUri(stimulus.svg)}
         alt={stimulus.text_alternative}
         className="mx-auto max-h-[28rem] w-full rounded-control bg-white object-contain p-2"
       />
