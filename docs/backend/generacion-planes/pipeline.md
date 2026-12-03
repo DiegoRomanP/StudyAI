@@ -23,7 +23,8 @@ visual dentro de su llamada `session_content`: ver
 [contenido-adaptativo-v2.md](contenido-adaptativo-v2.md#visuales-por-pasos).
 
 Completing a session (`POST /sessions/{id}/complete`) publishes `session.completed` with per-flashcard
-quality ratings (0–5); `ProgressService` applies `calculate_next_review` (SM-2, `app/algorithms/sm2.py`) to
+quality ratings (0–5; anything else is 422). `ProgressService` only rates question ids that belong to that
+session's quiz (others are ignored) and applies `calculate_next_review` (SM-2, `app/algorithms/sm2.py`) to
 update `FlashcardReview` rows. Ruta adaptativa: [../estudio/ruta-adaptativa-y-refuerzo.md](../estudio/ruta-adaptativa-y-refuerzo.md).
 
 ## Volumen de peticiones minimizado a propósito — no lo deshagas

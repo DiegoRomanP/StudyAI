@@ -48,14 +48,20 @@ Cada método hace commit propio, como `FreeAiQuota`.
   después se cobra; sin créditos la fila se borra y la petición recibe 402, así que no queda plan ni gasto. Un
   reintento con la misma `Idempotency-Key` devuelve el plan existente antes de cobrar.
 - **Reembolso del plan**: `_refund_plan_use` generaliza lo de `free_ai_use_date`: limpia por UPDATE condicional
-  `free_ai_use_date` y `charge_ledger_id` y devuelve lo que hubiera. Cubre fallo de generación, plan borrado a
-  mitad (respaldo con el id capturado al empezar) y recuperación al arrancar (`recover_interrupted_plans`).
+  `free_ai_use_date` y `charge_ledger_id` y devuelve lo que hubiera. Cubre fallo de generación (el proveedor
+  falla) y recuperación al arrancar (`recover_interrupted_plans`). **Un plan borrado a mitad no se reembolsa**:
+  sin fila no hay nada que devolver y el gasto se queda (si no, borrar y regenerar daría IA gratis).
+  `DELETE /plans/{id}` tiene rate limit `plan_delete` (20/h por usuario).
 - Reanudar tras un fallo vuelve a cobrar (el cobro anterior ya se reembolsó); sin créditos responde 402 y el
   plan sigue FAILED. Si el plan aún conserva su `charge_ledger_id`, no cobra.
 - **Refuerzo** (`ai_charge.py`): el reclamo `NONE|FAILED → PROCESSING` es atómico, así que los intentos son
   seriales y `n = cobros previos + 1` da una clave única por intento; un doble POST es una réplica sin cobro.
   El token que viaja a la tarea es un `date` (self_hosted) o `AiCharge(ledger_id)` (saas); la tarea
-  reembolsa (`refund_charge`, idempotente). El id queda además en
+  reembolsa (`refund_charge`, idempotente) solo si falla el proveedor o si la sesión/plan ya no existe o el
+  refuerzo dejó de estar PROCESSING **antes** de llamar a la IA. Si el usuario cancela cuando la IA ya
+  respondió (la publicación ya no se puede reclamar), el uso **se queda gastado** (`_keep_charge` limpia
+  `reinforcement_charge_ledger_id` para que un reinicio tampoco lo devuelva). `.../reinforcement/cancel`
+  tiene rate limit `reinforce_cancel` (20/h por usuario). El id queda además en
   `sessions.reinforcement_charge_ledger_id`: al arrancar, `recover_interrupted_reinforcements` reembolsa todo
   cobro de una sesión sin refuerzo READY (interrumpido, cancelado o fallido) y limpia el id; el uso gratuito
   de self_hosted no se devuelve. Límite conocido: si se cancela, se relanza y el servidor se reinicia antes de
@@ -65,9 +71,11 @@ Cada método hace commit propio, como `FreeAiQuota`.
 
 `on_user_created` (en `user_service.py`, solo la primera vez que se crea el usuario) concede 3 créditos en
 `saas` (D2: un token válido ya implica correo verificado). Antiabuso básico: dominios desechables
-(`core/disposable_domains.py`, lista estática corta) y clave por **bandeja normalizada**
-(`signup_bonus:{correo sin +etiqueta ni puntos de Gmail}`), así los alias no multiplican el regalo.
-No hay límite por IP/día (el hook no ve la petición): pendiente para el rate limiting.
+(`core/disposable_domains.py`, lista estática; también cuenta cualquier subdominio, `x.mailinator.com`), clave
+por **bandeja normalizada** (`signup_bonus:{correo sin +etiqueta ni puntos de Gmail}`), así los alias no
+multiplican el regalo, y como mucho **3 altas nuevas por IP y día** (IPv6 agrupada por `/64`; cubo
+`new_account` en `get_or_create_supabase_user`, 429 `RATE_LIMITED`, solo con `RATE_LIMIT_ENABLED`). Requisitos
+fuera del código (Supabase «Confirm email» y CAPTCHA en el registro): [deploy/README.md](../../../deploy/README.md).
 
 ## Límites por nivel (solo `saas`)
 
@@ -97,8 +105,8 @@ Solo en `saas`: en `self_hosted` todo `/billing/*` es 404 (`require_saas`). Cont
 
 | | `FakeGateway` (`fake`, por defecto) | `MercadoPagoGateway` (`mercadopago`) |
 |---|---|---|
-| Checkout | `{PUBLIC_APP_URL}/pago/resultado?order={id}` | `POST /checkout/preferences` (Checkout Pro): `external_reference=order.id`, `back_urls` → `/pago/resultado?order={id}`, `auto_return=approved`, `notification_url={PUBLIC_API_URL}/billing/webhooks/mercadopago`, `X-Idempotency-Key: order-{id}`; devuelve `init_point` |
-| Webhook | JSON sin firma `{event_id, order_id, amount_cents}`; solo fuera de `production` | `x-signature: ts=..,v1=..` = HMAC-SHA256(`MP_WEBHOOK_SECRET`, `id:{data.id};request-id:{x-request-id};ts:{ts};`), `hmac.compare_digest`. Sin secreto, sin firma o firma mala → 400 `WEBHOOK_INVALID` (falla cerrado). Tipo ≠ `payment` → 200 ignorado |
+| Checkout | `{PUBLIC_APP_URL}/pago/resultado?order={id}` | `POST /checkout/preferences` (Checkout Pro): `external_reference=studyai-order-{id}`, `back_urls` → `/pago/resultado?order={id}`, `auto_return=approved`, `notification_url={PUBLIC_API_URL}/billing/webhooks/mercadopago`, `X-Idempotency-Key: order-{id}`; devuelve `init_point` |
+| Webhook | JSON sin firma `{event_id, order_id, amount_cents}`; solo con `APP_ENV` en `development`/`test`/`qa` | `x-signature: ts=..,v1=..` = HMAC-SHA256(`MP_WEBHOOK_SECRET`, `id:{data.id};request-id:{x-request-id};ts:{ts};`), `hmac.compare_digest`. Sin secreto, sin firma o firma mala → 400 `WEBHOOK_INVALID` (falla cerrado). Tipo ≠ `payment` → 200 ignorado |
 | Consultar pago | el id lleva `order_id:amount` | `GET /v1/payments/{id}` (id solo dígitos): estado, `transaction_amount` (soles → céntimos con `Decimal`), `currency_id`, `external_reference` |
 
 `httpx` se importa perezosamente; un cliente compartido por proceso con timeout 10 s (connect 5 s). Error
@@ -122,12 +130,20 @@ de red o HTTP ≥ 400 → `PaymentGatewayError` (502 `PAYMENT_GATEWAY_ERROR`) si
    (`BillingRepository.claim_paid`, sin commit) y, si ganó, el abono con clave `order:{id}:credit`
    (`grant` para paquetes, `grant_pass` para el pase) confirma ambas cosas en **una** transacción. Dos
    eventos distintos del mismo pago acreditan una vez.
-5. `POST /billing/fake/complete/{order_id}` (D10): solo con `PAYMENT_GATEWAY=fake` y `APP_ENV != production`;
-   recorre el mismo `apply_payment`.
+   Solo valen referencias `studyai-order-{id}`; una numérica sin prefijo (formato antiguo) solo para órdenes
+   creadas antes de `LEGACY_REFERENCE_CUTOFF` (`billing_service.py`, 2026-12-03 UTC); cualquier otra se ignora
+   con un log.
+5. **Reembolso o contracargo** (MP `refunded` / `charged_back` → `refunded`) del pago que acreditó una orden
+   `paid` (`payment.id == order.gateway_payment_id`): `claim_refunded` (`paid → refunded`, UPDATE condicional)
+   y `CreditService.revoke` en la misma transacción, asiento negativo idempotente `order:{id}:reversal`
+   (motivo `admin_adjustment`). Retira como mucho lo que queda en el bolsillo de origen (comprados o pase):
+   **el saldo nunca queda negativo**. Un pase pierde además `pass_days` de vigencia, sin acabar antes de ahora.
+   Otros estados no aprobados sobre una orden pagada solo dejan un warning.
+6. `POST /billing/fake/complete/{order_id}` (D10): solo con `PAYMENT_GATEWAY=fake` y `APP_ENV` en
+   `development`/`test`/`qa` (`allows_dev_fallbacks`); recorre el mismo `apply_payment`.
 
-Órdenes de otro usuario responden 404, igual que las inexistentes. Pagos rechazados o reembolsados dejan la
-orden `pending` (`shortcut:` en el código): los reembolsos son manuales en la beta (§7.8) y no hay
-conciliación diaria de pendientes todavía.
+Órdenes de otro usuario responden 404, igual que las inexistentes. Un pago rechazado deja la orden `pending`
+(se puede reintentar el mismo checkout). No hay conciliación diaria de pendientes todavía.
 
 ## Subida de PDF
 
@@ -136,6 +152,6 @@ contraseña.») y PDF con más de `MAX_PDF_PAGES` (200 por defecto). 400 en ambo
 
 ## Trampas
 
-- SQLite reutiliza ids de planes borrados; las claves `plan:{id}:charge` no se repiten en Postgres (secuencias),
+- SQLite reutiliza ids de planes borrados (no de documentos: `documents` usa `AUTOINCREMENT`); las claves `plan:{id}:charge` no se repiten en Postgres (secuencias),
   pero los tests vacían el ledger antes de cada caso.
 - Un reembolso de pase vuelve a `pass_credits` aunque el pase haya vencido (`shortcut:` en el código).

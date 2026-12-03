@@ -17,7 +17,11 @@ boots with no `.env` at all. Note `CORS_ORIGINS` and `REVIEW_INTERVALS_DAYS` use
 pasos, que gasta tokens de salida. Los refuerzos v2 no cuentan para el límite; `0` los apaga también (ver
 [../generacion-planes/contenido-adaptativo-v2.md](../generacion-planes/contenido-adaptativo-v2.md#visuales-por-pasos)).
 
-`MAX_PDF_PAGES` (200 por defecto) limita las páginas de un PDF subido (ver [../documentos/ingesta-y-figuras.md](../documentos/ingesta-y-figuras.md)).
+`MAX_PDF_PAGES` (200 por defecto) limita las páginas de un PDF subido y `PDF_PARSE_TIMEOUT_SECONDS` (120)
+el tiempo de parseo en el subproceso aislado (ver [../documentos/ingesta-y-figuras.md](../documentos/ingesta-y-figuras.md)).
+
+`BACKGROUND_TASK_SLOTS` (8) y `BACKGROUND_TASK_SLOTS_PER_USER` (2) limitan las tareas de fondo simultáneas
+(indexado, generación de plan, refuerzo), aplicados en las rutas; ver [capas-y-patrones.md](capas-y-patrones.md#tareas-de-fondo-coretask_slotspy).
 
 `Settings` reads the **repo-root `.env`** and then `backend/.env` (the latter wins; both git-ignored).
 A real environment variable beats both `.env` files (pydantic-settings), so a stale key exported in the
@@ -45,7 +49,7 @@ Todas con default seguro (self-hosted/demo); `tests/conftest.py` las fuerza vac�
 
 | Variable | Default | Uso |
 |---|---|---|
-| `APP_ENV` | `development` | texto libre (`development`, `qa`…); solo `production` (sin distinguir mayúsculas) activa las comprobaciones de arranque |
+| `APP_ENV` | `production` | texto libre; en `saas` solo `development`, `test` y `qa` (exactos, en minúscula) desactivan las comprobaciones de arranque y permiten la pasarela `fake`. Cualquier otro valor, o ninguno, cuenta como producción (falla cerrado). Un `.env` saas local necesita `APP_ENV=development` |
 | `PUBLIC_APP_URL` / `PUBLIC_API_URL` | `http://localhost:5173` / `http://localhost:8001` | URLs públicas (enlaces, redirecciones, webhooks); en saas + producción deben ser `https` y no locales |
 | `AUTH_MODE` | `demo` | `demo` (usuario único) \| `supabase` (valida JWT) |
 | `SUPABASE_URL`, `SUPABASE_JWKS_URL`, `SUPABASE_PUBLISHABLE_KEY` | vacío | Supabase Auth; solo clave publicable |
@@ -72,14 +76,21 @@ Hoja de ruta hacia SaaS de pago: [despliegue/saas-produccion.md](../despliegue/s
 
 ## Validación al arrancar (saas + producción)
 
+«Producción» = `Settings.is_saas_production`: `DEPLOYMENT_MODE=saas` y `APP_ENV` fuera de
+`DEV_APP_ENVS` (`development`, `test`, `qa`). `allows_dev_fallbacks` es lo contrario y también decide si
+existe `POST /billing/fake/complete`. En `self_hosted` el validador no corre nunca.
+
 El error lista lo que falta sin repetir el entorno (`hide_input_in_errors`): ningún secreto acaba en los logs.
 
-Con `DEPLOYMENT_MODE=saas` y `APP_ENV=production`, `Settings._saas_production_is_fully_configured`
+En producción, `Settings._saas_production_is_fully_configured`
 (`app/core/config.py`) impide arrancar y lista **todos** los problemas a la vez si: `PAYMENT_GATEWAY=fake`;
 `mercadopago` sin `MP_ACCESS_TOKEN` o `MP_WEBHOOK_SECRET`; faltan `SUPABASE_URL` o `SUPABASE_JWKS_URL`
 (`AUTH_MODE=supabase` ya lo exige cualquier `saas`); `STORAGE_BACKEND` no es `s3` o le falta alguna `S3_*`
-(el disco del contenedor no persiste); `DATABASE_URL` es SQLite; `SECRET_KEY` es la de por defecto; `CORS_ORIGINS` contiene `*`,
-`localhost` o `127.0.0.1`. Fuera de producción no cambia nada (invariante del modo demo).
+(el disco del contenedor no persiste); `DATABASE_URL` es SQLite; `SECRET_KEY` es la de por defecto o tiene menos de 32 caracteres; falta la clave de
+`SAAS_LLM_PROVIDER`; `CORS_ORIGINS` contiene `*`, `localhost` o `127.0.0.1`; `PUBLIC_APP_URL`/`PUBLIC_API_URL`
+no son `https` públicas. Fuera de producción no cambia nada (invariante del modo demo). En cualquier modo,
+si `SECRET_KEY` es la de por defecto, el arranque (`main.py`) deja un warning: las claves guardadas se
+cifrarían con una clave pública.
 
 En saas + producción además: `/docs`, `/redoc` y `/openapi.json` dan 404, y la respuesta lleva HSTS. En
 todos los modos: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`
@@ -98,6 +109,14 @@ Al pasarse: 429 `RATE_LIMITED` con `Retry-After` (segundos). Límites (por hora)
 | `checkout` | `POST /billing/checkout` | usuario | 10 |
 | `assistant` | `POST /sessions/{id}/assistant` | usuario | 60 |
 | `complaints` | `POST /complaints` | IP | 5 |
+| `reinforce_cancel` | `POST /sessions/{id}/reinforcement/cancel` | usuario | 20 |
+| `plan_delete` | `DELETE /plans/{id}` | usuario | 20 |
+| `new_account` | primera petición autenticada de un `sub` nuevo (alta *just-in-time*) | IP | **3 por día** |
+
+Las claves por IP pasan por `ip_key`: IPv4 tal cual (también la IPv4 mapeada en IPv6) e IPv6 agrupada por
+su `/64`, el bloque mínimo que suele tener un cliente; así rotar direcciones dentro del mismo `/64` no
+esquiva el límite. `limit_ip` aplica el mismo límite fuera de una dependencia de ruta (lo usa
+`user_service.get_or_create_supabase_user`).
 
 Nuevo límite: `dependencies=[Depends(rate_limit("bucket", limit=..., window_seconds=...))]` (o
 `rate_limit_by_ip` en rutas públicas). Limitación conocida: memoria del proceso, válido con **un solo
@@ -116,9 +135,16 @@ uvicorn solo confía en `127.0.0.1` y la cabecera se ignora.
   `SupabaseTokenVerifier` (`app/core/auth.py`) valida con **JWKS asimétrico** (`SUPABASE_JWKS_URL`,
   solo `ES256`/`RS256`, nunca HS256 ni *JWT secret*), `aud=SUPABASE_JWT_AUDIENCE`,
   `iss={SUPABASE_URL}/auth/v1`, y exige `exp/iss/aud/sub`. Rechaza tokens anónimos (`is_anonymous`):
-  con «Confirm email» activado, un token no anónimo implica correo verificado.
+  con «Confirm email» activado, un token no anónimo implica correo verificado (requisito de despliegue:
+  [deploy/README.md](../../../deploy/README.md)).
+- JWKS: `PyJWKClient` con timeout de 5 s y caché de 600 s. Un `kid` desconocido fuerza como mucho una
+  descarga cada 30 s (global) y queda en caché negativa 60 s, así un token con `kid` inventado no martillea
+  Supabase. Tras un fallo de descarga del JWKS (incluido el timeout de 5 s) no se reintenta durante 30 s
+  (`FETCH_BACKOFF_SECONDS`): se usan las últimas claves buenas o, si no las hay, 401 `AUTH_INVALID_TOKEN`
+  genérico.
 - Usuario *just-in-time*: `user_service.get_or_create_supabase_user` busca por `users.supabase_user_id`
-  y lo crea en la primera petición (carrera resuelta con `IntegrityError` → rollback y relectura). Un
+  y lo crea en la primera petición (carrera resuelta con `IntegrityError` → rollback y relectura); crear
+  cuenta consume el cubo `new_account` (3 altas/día por IP, solo saas con `RATE_LIMIT_ENABLED`, 429). Un
   correo que ya pertenece a otro `sub` da 409. El hook `on_user_created` queda vacío (F1 lo usará).
 - Errores (con `code` estable): `AUTH_REQUIRED` 401, `AUTH_INVALID_TOKEN` 401, `AUTH_EMAIL_CONFLICT` 409.
 - `jwt` (PyJWT) se importa de forma perezosa; `requirements-saas.txt` lo incluye, la app autoalojada

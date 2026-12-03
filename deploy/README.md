@@ -16,7 +16,7 @@ Pasos que se hacen **una sola vez** en la VM. Después, cada despliegue es `depl
    DOMAIN=studyinflow.app
    DEPLOYMENT_MODE=saas
    APP_ENV=production
-   SECRET_KEY=<cadena aleatoria larga: openssl rand -hex 32>
+   SECRET_KEY=<aleatoria, mínimo 32 caracteres: openssl rand -hex 32>
    CORS_ORIGINS=https://studyinflow.app
    PUBLIC_APP_URL=https://studyinflow.app
    PUBLIC_API_URL=https://api.studyinflow.app
@@ -30,9 +30,25 @@ Pasos que se hacen **una sola vez** en la VM. Después, cada despliegue es `depl
    LLM_PRICES_USD_PER_MTOK={"gemini-4-hydrogen": [1.5, 7.5, 0.075]}
    # SUPABASE_*, S3/R2_* y MP_* según backend/.env.example (los añade la fase P0)
    ```
-5. **Desplegar** desde tu máquina: `deploy/deploy.sh ubuntu@<ip-o-host>`.
-6. **Comprobar**: `curl https://api.studyinflow.app/health` devuelve `{"status":"ok"}`.
+5. **Supabase** (panel de Authentication, fuera del código): proveedor Email con **Confirm email** activado
+   (el backend da por verificado todo token no anónimo) y **CAPTCHA** en el registro (Turnstile o hCaptcha). Sin ellos el regalo de bienvenida queda
+   abierto a altas masivas: el límite de 3 altas/día por IP del backend es solo una segunda barrera.
+6. **Desplegar** desde tu máquina: `deploy/deploy.sh ubuntu@<ip-o-host>`.
+7. **Comprobar**: `curl https://api.studyinflow.app/health` devuelve `{"status":"ok"}`.
 
 Notas: `deploy.sh` no sube `frontend/` (va por Cloudflare Pages). El contenedor ejecuta
 `alembic upgrade head` al arrancar solo si `DEPLOYMENT_MODE=saas`. Ver
 `docs/backend/despliegue/operacion.md`.
+
+## Checklist antes de cada despliegue
+
+- [ ] `APP_ENV=production` en el `.env` (el compose ya lo fija; cualquier valor que no sea
+      `development`/`test`/`qa` cuenta como producción).
+- [ ] `SECRET_KEY` propia de **≥ 32 caracteres** (no la de ejemplo). Cambiarla invalida las claves cifradas.
+- [ ] Revisar el `.env` de producción contra `backend/.env.example`: el validador de arranque ahora corre en
+      saas salvo con `APP_ENV` `development`/`test`/`qa` (antes solo con `APP_ENV=production` exacto) y el contenedor no arranca si falta algo
+      (Mercado Pago, Supabase, S3, Postgres, clave de la IA, CORS, URLs `https`). El error lista todo lo que falta.
+- [ ] Supabase: «Confirm email» y CAPTCHA en el registro activados (paso 5).
+- [ ] CI en verde, incluido `audit` (`pip-audit` sobre `backend/requirements.lock` bloquea). Si cambiaste
+      `requirements*.txt`, regenera el lock (comando en su cabecera y en `docs/backend/despliegue/operacion.md`).
+- [ ] Tras desplegar: `curl https://api.studyinflow.app/health` y `docker compose logs api` sin errores.
