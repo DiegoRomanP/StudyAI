@@ -7,6 +7,7 @@ from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
+from app.core.config import get_settings
 from app.core.rate_limit import rate_limit
 from app.db.session import get_db
 from app.models.user import User
@@ -23,13 +24,13 @@ router = APIRouter(prefix="/documents", tags=["documents"])
     status_code=status.HTTP_201_CREATED,
     dependencies=[Depends(rate_limit("upload", limit=30, window_seconds=3600))],
 )
-async def upload_document(
+def upload_document(
     background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ) -> DocumentResponse:
-    content = await file.read()
+    content = file.file.read(get_settings().max_upload_bytes + 1)
     service = DocumentService(db)
     document = service.create_upload(user.id, file.filename or "document", content)
     # Kick off RAG indexing in the background; the client polls the status.

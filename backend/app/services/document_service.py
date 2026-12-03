@@ -10,7 +10,7 @@ from pathlib import Path
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.core.exceptions import NotFoundError, ValidationError
+from app.core.exceptions import NotFoundError, ProcessingError, ValidationError
 from app.core.logging import get_logger
 from app.models.document import Document, DocumentStatus
 from app.processors.factory import SUPPORTED_EXTENSIONS
@@ -25,6 +25,7 @@ from app.db.session import SessionLocal
 
 logger = get_logger(__name__)
 
+INDEX_FAILED_MESSAGE = "No se pudo procesar el documento."
 _MAX_FILENAME = 255  # T2: Postgres enforces VARCHAR lengths, SQLite does not
 
 
@@ -152,7 +153,7 @@ def index_document_task(document_id: int) -> None:
             logger.exception("Failed to index document %s", document_id)
             db.rollback()  # a failed flush in the Describe step would block saving the status
             document.status = DocumentStatus.FAILED
-            document.error_message = str(exc)[:1000]
+            document.error_message = str(exc)[:1000] if isinstance(exc, ProcessingError) else INDEX_FAILED_MESSAGE
         finally:
             if llm is not None:
                 llm.close()
