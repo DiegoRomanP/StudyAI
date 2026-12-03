@@ -471,7 +471,6 @@ export interface ComplaintReceiptDTO {
   created_at: string;
 }
 
-// Admin (requires is_admin in DB)
 export type PaymentGatewayName = "mercadopago" | "culqi" | "fake";
 
 export interface AdminOverviewUsersDTO {
