@@ -81,7 +81,7 @@ def test_saas_uses_the_server_gemini_key_by_default(client, saas, monkeypatch):
     runtime = client.get("/llm-settings/runtime").json()
 
     assert (runtime["source"], runtime["provider"], runtime["bundled"]) == ("ENV", "GEMINI", False)
-    assert set(runtime["models"].values()) == {"gemini-4-hydrogen", "gemini-3.8-flash"}
+    assert set(runtime["models"].values()) == {"gemini-4-hydrogen"}
     assert isinstance(_provider(), GeminiProvider)
 
 

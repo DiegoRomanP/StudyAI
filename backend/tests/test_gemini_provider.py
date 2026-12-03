@@ -405,7 +405,6 @@ def test_gemini_server_provider_routes_assessment_grading_to_fast_model(monkeypa
         provider, models = definition.build_server_provider()
         try:
             assert models["topic_analysis"] == "gemini-4-hydrogen"
-            assert models["assessment_grading"] == "gemini-3.8-flash"
             provider.complete(kind="assessment_grading", system="sys", prompt="grade", max_tokens=2048)
             provider.complete(kind="topic_analysis", system="sys", prompt="plan", max_tokens=2048)
             usages = provider.drain_usage()
@@ -433,7 +432,8 @@ def test_gemini_server_provider_falls_back_to_saas_model_when_fast_model_empty(m
     try:
         provider, models = _definition().build_server_provider()
         try:
-            assert models["assessment_grading"] == "gemini-4-hydrogen"
+            assert provider._model == "gemini-4-hydrogen"
+            assert provider._model_overrides == {}
         finally:
             provider.close()
     finally:

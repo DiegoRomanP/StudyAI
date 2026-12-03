@@ -111,7 +111,6 @@ class GeminiDefinition(ProviderDefinition):
             "topic_analysis": model,
             "session_plan": model,
             "session_content": model,
-            "assessment_grading": fast_model,
         }
         model_overrides = {"assessment_grading": fast_model} if fast_model != model else None
         profile_overrides = (
