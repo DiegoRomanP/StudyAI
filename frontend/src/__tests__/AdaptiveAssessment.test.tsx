@@ -130,14 +130,14 @@ const assessment: AssessmentResponseV2 = {
 const result: AssessmentResultV2 = {
   quiz_id: 42,
   revision: "revision-1",
-  score: 50,
+  score: 78,
   correct: 2,
   total: 4,
   detail: [
     {
       question_id: "card",
       kind: "flashcard",
-      quality: 4,
+      submitted_answer: "Se apoya en evidencia.",
       feedback: "",
       grounded_feedback: [],
     },
@@ -167,8 +167,25 @@ const result: AssessmentResultV2 = {
       submitted_text: "Mi argumento se apoya en el patrón observado.\n<strong>Texto literal</strong>",
       exemplar: "Respuesta modelo privada, visible después de entregar.",
       criteria: [{ criterion_id: "reasoning", description: "Razonamiento", descriptors: ["Incompleto", "Adecuado"] }],
-      criterion_ratings: {},
       grounded_feedback: [],
+      ai_evaluation: {
+        score: 85,
+        passed: true,
+        feedback: "Buen análisis con [enlace bloqueado](https://evil.example) y **claridad**.",
+        weak_points: ["Precisar el límite del modelo [ver](https://evil.example)."],
+        criterion_grades: [
+          {
+            criterion_id: "reasoning",
+            label: "Razonamiento",
+            score: 85,
+            max_score: 100,
+            met: true,
+            comment: "Argumento **coherente**.",
+          },
+        ],
+        graded_by_ai: true,
+        simulated: true,
+      },
     },
     {
       question_id: "step",
@@ -257,9 +274,12 @@ describe("AdaptiveAssessment", () => {
     expect(currentQuestion(1)).toHaveTextContent("Tiempo estimado: 1–2 min");
     expect(screen.queryByRole("timer")).not.toBeInTheDocument();
     expect(screen.queryByText("Se apoya en evidencia y reglas explícitas.")).not.toBeInTheDocument();
-    fireEvent.click(within(currentQuestion(1)).getByRole("button", { name: "Mostrar respuesta" }));
-    expect(within(currentQuestion(1)).getByText("Se apoya en evidencia y reglas explícitas.")).toBeInTheDocument();
-    fireEvent.click(within(currentQuestion(1)).getByRole("radio", { name: /Calidad 4/ }));
+    expect(within(currentQuestion(1)).queryByRole("button", { name: "Mostrar respuesta" })).not.toBeInTheDocument();
+    expect(within(currentQuestion(1)).queryByRole("radio", { name: /Calidad/ })).not.toBeInTheDocument();
+    fireEvent.change(within(currentQuestion(1)).getByLabelText("Tu respuesta"), {
+      target: { value: "Se apoya en evidencia." },
+    });
+    expect(within(currentQuestion(1)).getByText("22 / 2000 caracteres")).toBeInTheDocument();
     goNext(1);
 
     const single = currentQuestion(2);
@@ -289,8 +309,9 @@ describe("AdaptiveAssessment", () => {
     goNext(7);
 
     const rubric = currentQuestion(8);
+    expect(within(rubric).queryByRole("radio")).not.toBeInTheDocument();
+    expect(within(rubric).getByText("Claridad")).toBeInTheDocument();
     fireEvent.change(within(rubric).getByLabelText("Tu respuesta"), { target: { value: "La relación es directa." } });
-    fireEvent.click(within(rubric).getByRole("radio", { name: "Nivel 2: Clara" }));
     goNext(8);
 
     fireEvent.change(within(currentQuestion(9)).getByLabelText("Tu respuesta"), { target: { value: "Respuesta breve" } });
@@ -309,14 +330,14 @@ describe("AdaptiveAssessment", () => {
     expect(onSubmit).toHaveBeenCalledWith({
       revision: "revision-1",
       answers: [
-        { kind: "flashcard", question_id: "card", quality: 4 },
+        { kind: "flashcard", question_id: "card", text: "Se apoya en evidencia." },
         { kind: "multiple_choice", question_id: "single", selected_option: "Segunda" },
         { kind: "multiple_choice", question_id: "multiple", selected_options: ["A", "C"] },
         { kind: "true_false", question_id: "boolean", answer: true },
         { kind: "matching", question_id: "matching", pairs: [{ left_id: "l1", right_id: "r2" }, { left_id: "l2", right_id: "r1" }] },
         { kind: "numeric", question_id: "numeric", value: "3/4" },
         { kind: "sequence", question_id: "sequence", ordered_ids: ["s2", "s1"] },
-        { kind: "rubric", question_id: "rubric", text: "La relación es directa.", criterion_ratings: { clarity: 2 } },
+        { kind: "rubric", question_id: "rubric", text: "La relación es directa." },
         { kind: "short_answer", question_id: "short", text: "Respuesta breve" },
         { kind: "essay", question_id: "essay", text: "Mi argumento" },
         { kind: "step_by_step", question_id: "step", steps: " Descompongo el problema. \n", final_answer: "2/3 " },
@@ -326,47 +347,65 @@ describe("AdaptiveAssessment", () => {
       "Mi argumento se apoya en el patrón observado. <strong>Texto literal</strong>",
     );
     expect(screen.getAllByText("Explica cada transformación.")).toHaveLength(1);
-    expect(screen.getByText("Autoevaluación de memoria: 4 de 5")).toBeInTheDocument();
+    expect(screen.queryByText(/Autoevaluación de memoria/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Añadir reflexión formativa" })).not.toBeInTheDocument();
     expect(screen.queryByText("Sin respuesta registrada.")).not.toBeInTheDocument();
     expect(screen.queryByText(/Revisión guardada:/)).not.toBeInTheDocument();
   });
 
-  it("offers visit-only reflection beside the saved result and disables procedure maxima when no steps were submitted", async () => {
-    const stepAssessment: AssessmentResponseV2 = { ...assessment, questions: [assessment.questions[10]] };
-    const procedureResult: AssessmentResultV2 = {
-      ...result,
-      detail: [{
-        question_id: "step",
-        kind: "step_by_step",
-        correct: true,
-        submitted_answer: "2/3",
-        expected_answer: "2/3",
-        feedback: "La respuesta final es correcta.",
-        grounded_feedback: [{ mode: "formula", text: "Explica cada transformación.", source_id: "fragment-2" }],
-      }],
-      formative_feedback: [result.formative_feedback[1]],
-    };
-    const { onSubmit } = renderAssessment({ currentAssessment: stepAssessment, submissionResult: procedureResult });
-    const question = currentQuestion(1, 1);
-
-    fireEvent.change(within(question).getByLabelText("Respuesta final"), { target: { value: "2/3" } });
-    expect(within(question).queryByRole("button", { name: "Añadir reflexión formativa" })).not.toBeInTheDocument();
-    fireEvent.click(within(question).getByRole("button", { name: "Enviar evaluación" }));
-    expect(await screen.findByRole("heading", { name: "Resultados de evaluación" })).toBeInTheDocument();
-    expect(screen.getAllByText("Explica cada transformación.")).toHaveLength(1);
-    fireEvent.click(screen.getByRole("button", { name: "Añadir reflexión formativa" }));
-    const procedureGroup = screen.getByRole("group", { name: "Procedimiento" });
-    expect(within(procedureGroup).getByRole("radio", { name: /Nivel 2/ })).toBeDisabled();
-    expect(screen.getByText(/resultado 40 %.*procedimiento 60 %/i)).toBeInTheDocument();
-
-    fireEvent.click(within(screen.getByRole("group", { name: "Resultado" })).getByRole("radio", { name: /^Nivel 1/ }));
-    fireEvent.click(within(procedureGroup).getByRole("radio", { name: /^Nivel 1/ }));
-    expect(screen.getByText(/autoevaluación ponderada/i)).toBeInTheDocument();
-
-    expect(onSubmit).toHaveBeenCalledWith({
-      revision: "revision-1",
-      answers: [{ kind: "step_by_step", question_id: "step", steps: "", final_answer: "2/3" }],
+  it("shows AI grading status while pending and preserves open-text answers on error for retry", async () => {
+    const essayOnly: AssessmentResponseV2 = { ...assessment, questions: [assessment.questions[9]] };
+    let rejectFirst!: (reason?: unknown) => void;
+    const firstAttempt = new Promise<AssessmentResultV2>((_resolve, reject) => {
+      rejectFirst = reject;
     });
+    const onSubmit = vi.fn()
+      .mockReturnValueOnce(firstAttempt)
+      .mockResolvedValueOnce(result);
+
+    renderAssessment({ currentAssessment: essayOnly, onSubmit });
+    const question = currentQuestion(1, 1);
+    const textarea = within(question).getByLabelText("Tu respuesta");
+    fireEvent.change(textarea, { target: { value: "Mi respuesta extensa con evidencia." } });
+    expect(within(question).getByText("35 / 2000 caracteres")).toBeInTheDocument();
+
+    fireEvent.click(within(question).getByRole("button", { name: "Enviar evaluación" }));
+    const gradingButton = within(question).getByRole("button", { name: "Corrigiendo tus respuestas con IA…" });
+    expect(gradingButton).toBeDisabled();
+    expect(screen.getByRole("status")).toBeInTheDocument();
+
+    rejectFirst(new Error("Fallo temporal del proveedor"));
+    expect(await screen.findByText("No se pudo enviar la evaluación")).toBeInTheDocument();
+    expect(within(currentQuestion(1, 1)).getByLabelText("Tu respuesta")).toHaveValue(
+      "Mi respuesta extensa con evidencia.",
+    );
+
+    fireEvent.click(within(currentQuestion(1, 1)).getByRole("button", { name: "Enviar evaluación" }));
+    expect(await screen.findByRole("heading", { name: "Resultados de evaluación" })).toBeInTheDocument();
+    expect(onSubmit).toHaveBeenCalledTimes(2);
+  });
+
+  it("renders AI open-answer evaluation with SafeMarkdown, criterion grades, weak points, simulated badge, and semantic tokens", async () => {
+    const oneQuestion: AssessmentResponseV2 = { ...assessment, questions: [assessment.questions[9]] };
+    const { container } = renderAssessment({ currentAssessment: oneQuestion });
+    const question = currentQuestion(1, 1);
+    fireEvent.change(within(question).getByLabelText("Tu respuesta"), { target: { value: "Mi argumento" } });
+    fireEvent.click(within(question).getByRole("button", { name: "Enviar evaluación" }));
+
+    const resultsHeading = await screen.findByRole("heading", { name: "Resultados de evaluación" });
+    expect(resultsHeading).toHaveClass("scroll-mt-20");
+    expect(screen.getByText("Nota global")).toBeInTheDocument();
+    expect(screen.getByText(/78 %/)).toBeInTheDocument();
+    expect(screen.getByText("Aprobada · 85 / 100")).toBeInTheDocument();
+    expect(screen.getByText("Evaluación simulada (modo demo)")).toBeInTheDocument();
+    expect(screen.getByText("Desglose por criterio")).toBeInTheDocument();
+    expect(screen.getAllByText("Razonamiento").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText("Cumplido")).toBeInTheDocument();
+    expect(screen.getByText("85 / 100")).toBeInTheDocument();
+    expect(screen.getByText("Puntos a reforzar")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Añadir reflexión formativa" })).not.toBeInTheDocument();
+    expect(container.querySelector("a[href]")).toBeNull();
+    expect(container.innerHTML).not.toContain("state-success");
   });
 
   it("requires an explicit reload after QUIZ_OUTDATED and clears drafts only when revision changes", async () => {
@@ -417,7 +456,7 @@ describe("AdaptiveAssessment", () => {
     fireEvent.click(within(question).getByRole("radio", { name: "Segunda" }));
     fireEvent.click(within(question).getByRole("button", { name: "Enviar evaluación" }));
 
-    expect(await screen.findByText("Nota objetiva")).toBeInTheDocument();
+    expect(await screen.findByText("Nota global")).toBeInTheDocument();
     expect(screen.getByText("Argumentar con evidencia")).toBeInTheDocument();
     expect(screen.getByText("Respuesta modelo privada, visible después de entregar.")).toBeInTheDocument();
     expect(screen.getByText("La inferencia aplica una regla a los datos.")).toBeInTheDocument();

@@ -67,6 +67,9 @@ class GeminiProvider(LLMProvider):
         request_profile: RequestProfile,
         generation_policy: LLMCallPolicy | None = None,
         test_policy: LLMCallPolicy | None = None,
+        grading_policy: LLMCallPolicy | None = None,
+        model_overrides: Mapping[str, str] | None = None,
+        profile_overrides: Mapping[str, RequestProfile] | None = None,
     ) -> None:
         settings = get_settings()
         self._provider = "GEMINI"
@@ -74,7 +77,14 @@ class GeminiProvider(LLMProvider):
         self._request_profile = request_profile
         self._generation_policy = generation_policy or settings.external_generation_policy
         self._test_policy = test_policy or settings.external_test_policy
+        self._grading_policy = grading_policy or settings.interactive_grading_policy
         self._endpoint_path = _generate_content_path(model)
+        self._model_overrides = dict(model_overrides or {})
+        self._override_endpoints = {
+            kind: _generate_content_path(override_model)
+            for kind, override_model in self._model_overrides.items()
+        }
+        self._profile_overrides = dict(profile_overrides or {})
         self._client = httpx.AsyncClient(
             base_url=_GEMINI_API_BASE_URL,
             headers={"x-goog-api-key": api_key},
@@ -94,10 +104,13 @@ class GeminiProvider(LLMProvider):
         max_tokens: int = 4096,
     ) -> str:
         payload = self._build_payload(kind, system, prompt, max_tokens)
-        return self._runner.run(self._complete_async(kind, payload))
+        model = self._model_overrides.get(kind, self._model)
+        endpoint_path = self._override_endpoints.get(kind, self._endpoint_path)
+        return self._runner.run(self._complete_async(kind, payload, model=model, endpoint_path=endpoint_path))
 
     def _build_payload(self, kind: str, system: str, prompt: str, max_tokens: int) -> dict:
-        profile_parameters = self._request_profile.payload_parameters(kind, max_tokens)
+        profile = self._profile_overrides.get(kind, self._request_profile)
+        profile_parameters = profile.payload_parameters(kind, max_tokens)
         generation_config: dict[str, object] = {
             "maxOutputTokens": profile_parameters.pop("maxOutputTokens")
         }
@@ -113,8 +126,22 @@ class GeminiProvider(LLMProvider):
             payload["systemInstruction"] = {"parts": [{"text": system}]}
         return payload
 
-    async def _complete_async(self, kind: str, payload: dict) -> str:
-        policy = self._test_policy if kind == "test" else self._generation_policy
+    async def _complete_async(
+        self,
+        kind: str,
+        payload: dict,
+        *,
+        model: str | None = None,
+        endpoint_path: str | None = None,
+    ) -> str:
+        active_model = model or self._model
+        active_endpoint = endpoint_path or self._endpoint_path
+        if kind == "test":
+            policy = self._test_policy
+        elif kind == "assessment_grading":
+            policy = self._grading_policy
+        else:
+            policy = self._generation_policy
         loop = asyncio.get_running_loop()
         deadline = loop.time() + policy.total_budget_seconds
         attempt = 0
@@ -129,7 +156,7 @@ class GeminiProvider(LLMProvider):
                     terminal_error: LLMError | None = None
                     try:
                         response = await self._client.post(
-                            self._endpoint_path,
+                            active_endpoint,
                             json=payload,
                             timeout=self._request_timeout(policy, remaining),
                         )
@@ -141,7 +168,7 @@ class GeminiProvider(LLMProvider):
                             # redirect is not a completed model response to replay.
                             raise invalid_response_error(self._provider)
                         data = await asyncio.to_thread(response.json)
-                        self._record_response_usage(data)
+                        self._record_response_usage(data, model=active_model)
                         text = await asyncio.to_thread(self._extract_text, data)
                         if self._remaining_seconds(deadline) <= 0:
                             raise timeout_error(self._provider)
@@ -173,7 +200,7 @@ class GeminiProvider(LLMProvider):
                                     "LLM call provider=%s model=%s operation=%s status=%d "
                                     "code=%s attempt=%d/%d; retrying in %.1fs",
                                     self._provider,
-                                    safe_model_identifier(self._model),
+                                    safe_model_identifier(active_model),
                                     kind,
                                     status_code,
                                     mapped_error.code,
@@ -200,7 +227,7 @@ class GeminiProvider(LLMProvider):
                                     "LLM call provider=%s model=%s operation=%s status=%d "
                                     "code=%s attempt=%d/%d; retrying in %ss",
                                     self._provider,
-                                    safe_model_identifier(self._model),
+                                    safe_model_identifier(active_model),
                                     kind,
                                     status_code,
                                     mapped_error.code,
@@ -231,7 +258,7 @@ class GeminiProvider(LLMProvider):
                                     "LLM call provider=%s model=%s operation=%s code=%s "
                                     "attempt=%d/%d; retrying in %ss",
                                     self._provider,
-                                    safe_model_identifier(self._model),
+                                    safe_model_identifier(active_model),
                                     kind,
                                     mapped_error.code,
                                     attempt + 1,
@@ -288,7 +315,7 @@ class GeminiProvider(LLMProvider):
             for detail in details
         )
 
-    def _record_response_usage(self, data: object) -> None:
+    def _record_response_usage(self, data: object, *, model: str | None = None) -> None:
         meta = data.get("usageMetadata") if isinstance(data, Mapping) else None
         if not isinstance(meta, Mapping):
             return
@@ -297,7 +324,7 @@ class GeminiProvider(LLMProvider):
         self._record_usage(
             LLMUsage(
                 self._provider,
-                self._model,
+                model or self._model,
                 as_count(meta.get("promptTokenCount")),
                 output,
                 as_count(meta.get("cachedContentTokenCount")),

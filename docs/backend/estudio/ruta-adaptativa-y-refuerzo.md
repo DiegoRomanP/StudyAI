@@ -10,12 +10,18 @@ An exam adjusts the plan. `session.completed` carries `quiz_result_id` and `firs
 the pure `app/algorithms/adaptive_route.py` (mastery = moving average, Leitner box over
 `REVIEW_INTERVALS_DAYS`); mastery/box live on `PlanTopic` so they die with the plan cascade.
 
-- **No LLM in the route.** Submitting an exam makes 0 calls and creates at most one pending `REVIEW`
-  session per topic with **only the missed items** (wrong multiple choice / objective item, or a flashcard
-  rated under 4 — `REVIEW_PASS_QUALITY`, stricter than SM-2's lapse at 3), options shuffled by a seed.
-  Nothing missed → no review (mastery and box still update; SM-2 still spaces each card). A v2 review left
-  with only flashcards scores them as recalled (≥ 4) / rated. Plan generation stays `2 + N` calls; an AI
-  reinforcement is exactly 1 call, only when the learner asks.
+- **No LLM in the route.** `AdaptiveRouteService` makes 0 LLM calls when building a `REVIEW` session (any
+  open-answer batch grading happens earlier during `AdaptiveQuizService.submit`, via `AssessmentAIGrader`,
+  before `session.completed`). In v2, `exam_score()` averages `adaptive_item_scores()` across both
+  `objective` items (`1.0`/`0.0`) and `ai_graded` items (`score` in `0..1`). For `step_by_step` items with
+  an objective final answer, `procedure_rubric_weights` (default `result: 0.4, procedure: 0.6`) combines the
+  final answer with the AI-graded procedure score. `failed_adaptive_keys()` selects wrong objective items,
+  `ai_graded` items with `score < 0.6` (`REINFORCE_BELOW`), and legacy flashcards rated under 4
+  (`REVIEW_PASS_QUALITY`, stricter than SM-2's lapse at 3). `AdaptiveRouteService._adaptive_review_points`
+  creates at most one pending `REVIEW` session per topic with **only the missed items**, carrying any
+  AI-generated `weak_points` into `StudySession.review_points`, options shuffled by a seed. Nothing missed →
+  no review (mastery and box still update; SM-2 still spaces each card). Plan generation stays `2 + N` calls;
+  an AI reinforcement is exactly 1 call, only when the learner asks.
 - `EventBus` de-duplicates handlers and runs each in a SAVEPOINT: a failing handler never loses the
   `QuizResult` or leaves a half-built review. `register_handlers()` may run many times in tests.
 - Review questions are copies keyed by `source_question_id`: SM-2 uses `source_question_id or id`, so a card

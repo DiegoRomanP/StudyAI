@@ -87,8 +87,8 @@ class _Flashcard(_Input):
 
 class _GeneratedContent(_Input):
     lesson_blocks: list[_LessonBlock] = Field(min_length=2, max_length=10)
-    flashcards: list[_Flashcard] = Field(max_length=8)
-    questions: list[dict] = Field(max_length=7)
+    flashcards: list[_Flashcard] = Field(default_factory=list, max_length=8)
+    questions: list[dict] = Field(max_length=15)
     youtube_keywords: list[_Keyword] = Field(max_length=4)
     stimuli: object = None
 
@@ -417,7 +417,7 @@ def build_adaptive_session_content(
 ) -> AdaptiveBuiltContent:
     try:
         raw = _GeneratedContent.model_validate(data)
-        if len(raw.flashcards) != config.flashcards:
+        if len(raw.flashcards) not in (0, config.flashcards):
             raise ValueError("Flashcard count must match the goal strategy.")
         objective_ids = {item.id for item in snapshot.objectives}
         if not objective_ids or len(objective_ids) != len(snapshot.objectives):
@@ -425,8 +425,11 @@ def build_adaptive_session_content(
         for card in raw.flashcards:
             _check_objectives(card.objective_ids, objective_ids)
         blocks = _lesson_blocks(raw.lesson_blocks, snapshot, sources, objective_ids)
+        question_limit = (
+            config.multiple_choice + config.flashcards if not raw.flashcards else config.multiple_choice
+        )
         questions, declared_hidden = _assessment_questions(
-            raw.questions, snapshot, sources, objective_ids, config.multiple_choice
+            raw.questions, snapshot, sources, objective_ids, question_limit
         )
         stimuli = _optional_stimuli(raw.stimuli, sources, config, snapshot, allow_visual)
         blocks = _with_linked_visual(_without_dangling_stimuli(blocks, stimuli), stimuli)

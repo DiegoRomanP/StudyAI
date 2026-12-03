@@ -46,6 +46,7 @@ el proveedor resuelto es **bundled**; la clave propia, Ollama, los agentes CLI y
 | Reanudar un plan | mismo contador | `resume_plan` (429 deja el plan FAILED con su mensaje) | igual que generar | 429 `FREE_AI_DAILY_LIMIT` |
 | Refuerzo con IA | mismo contador | `POST /sessions/{id}/reinforcement` | **solo la tarea en segundo plano** (fallo, cancelación o plan borrado); cancelar por sí solo no | 429 `FREE_AI_DAILY_LIMIT` |
 | Asistente | `FREE_AI_ASSISTANT_DAILY_LIMIT` (20), columna `assistant_uses` | cada mensaje | si la llamada falla | 429 `FREE_AI_ASSISTANT_LIMIT` |
+| Corrección IA de respuestas abiertas (`assessment_grading`, `OUTPUT_BUDGETS=2048`) | `FREE_AI_GRADING_DAILY_LIMIT` (30), columna `grading_uses` | `AdaptiveQuizService._grade_open_answers` (`consume_grading`) | `refund_grading` si la llamada falla | 429 `FREE_AI_GRADING_LIMIT` |
 
 - Las repeticiones idempotentes no gastan otro uso.
 - La devolución usa el día UTC guardado (`Plan.free_ai_use_date`) y lo limpia: se devuelve **exactamente

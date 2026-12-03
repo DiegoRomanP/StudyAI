@@ -75,6 +75,7 @@ class Settings(BaseSettings):
     LLM_MODEL_QUIZ: str = "claude-haiku-4-5"
     SAAS_LLM_PROVIDER: Literal["gemini", "anthropic"] = "gemini"
     SAAS_LLM_MODEL: str = "gemini-4-hydrogen"
+    SAAS_LLM_FAST_MODEL: str = "gemini-3.8-flash"
     GEMINI_API_KEY: str = ""
     # USD per million tokens, JSON: {"<model>": [input, output, cached_input]}. Unlisted models have no cost.
     LLM_PRICES_USD_PER_MTOK: dict[str, list[float]] = {}
@@ -111,6 +112,7 @@ class Settings(BaseSettings):
     FREE_AI_DAILY_LIMIT: int = Field(default=3, ge=1)
     # Study assistant messages per user and UTC day on the free AI (separate from plan uses).
     FREE_AI_ASSISTANT_DAILY_LIMIT: int = Field(default=20, ge=1)
+    FREE_AI_GRADING_DAILY_LIMIT: int = Field(default=30, ge=0)
     # The free tier gets a short leash so a stalled provider fails fast.
     DEFAULT_AI_READ_TIMEOUT_SECONDS: float = Field(default=60.0, gt=0, allow_inf_nan=False)
     DEFAULT_AI_TOTAL_BUDGET_SECONDS: float = Field(default=120.0, gt=0, allow_inf_nan=False)
@@ -293,6 +295,10 @@ class Settings(BaseSettings):
         return keys[self.SAAS_LLM_PROVIDER].strip()
 
     @property
+    def saas_llm_fast_model(self) -> str:
+        return self.SAAS_LLM_FAST_MODEL.strip() or self.SAAS_LLM_MODEL
+
+    @property
     def has_free_ai(self) -> bool:
         return bool(self.DEEPSEEK_API_KEY.strip())
 
@@ -338,6 +344,16 @@ class Settings(BaseSettings):
             total_budget_seconds=self.OLLAMA_TOTAL_BUDGET_SECONDS,
             max_attempts=self.OLLAMA_MAX_RETRIES,
             max_rate_limit_retries=0,
+        )
+
+    @property
+    def interactive_grading_policy(self) -> LLMCallPolicy:
+        return LLMCallPolicy(
+            connect_timeout_seconds=5.0,
+            read_timeout_seconds=25.0,
+            total_budget_seconds=40.0,
+            max_attempts=2,
+            max_rate_limit_retries=1,
         )
 
 

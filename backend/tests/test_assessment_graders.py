@@ -86,6 +86,9 @@ def test_matching_distinguishes_an_incorrect_bijection_from_an_unknown_id():
 def test_rubric_ratings_are_formative_and_use_the_expected_criteria():
     question = {"rubric_criteria": [{"criterion_id": "evidence", "description": "Usa evidencia."}]}
     assert grade("rubric", question, {"text": "Respuesta", "criterion_ratings": {"evidence": 2}}) is None
+    assert grade("rubric", question, {"text": "Respuesta"}) is None
+    with pytest.raises(ValidationError):
+        grade("rubric", question, {"text": "   "})
     with pytest.raises(ValidationError):
         grade("rubric", question, {"text": "Respuesta", "criterion_ratings": {"unknown": 2}})
 

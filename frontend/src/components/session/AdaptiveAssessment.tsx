@@ -14,7 +14,6 @@ import type {
 } from "../../api/adaptiveLearning";
 import { useEnterAnimation } from "../motion/useEnterAnimation";
 import { Alert, Badge, Button, Card, Spinner } from "../ui";
-import { EnterOnMount } from "./SessionSkeleton";
 import { SafeMarkdown } from "./SafeMarkdown";
 import { StimulusCard } from "./LessonBlocks";
 import { AdaptiveAssessmentResult } from "./AdaptiveAssessmentResult";
@@ -30,22 +29,49 @@ type QuestionDraft = {
   orderedIds?: string[];
   sequenceConfirmed?: boolean;
   text?: string;
-  criterionRatings?: Record<string, number>;
   steps?: string;
   finalAnswer?: string;
-  revealed?: boolean;
-  quality?: number;
 };
 
-const FLASHCARD_QUALITY = [
-  "No la recordé",
-  "La reconocí al verla",
-  "Casi la recordé",
-  "La recordé con esfuerzo",
-  "La recordé con dudas",
-  "La recordé perfectamente",
-];
-const RUBRIC_LEVELS = ["Aún no", "En parte", "Sí, lo logré"];
+const OPEN_TEXT_MAX_LENGTH = 2000;
+
+function OpenTextField({
+  id,
+  label,
+  value,
+  rows,
+  disabled,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  value: string;
+  rows: number;
+  disabled?: boolean;
+  onChange: (value: string) => void;
+}) {
+  const counterId = `${id}-counter`;
+  return (
+    <div>
+      <label htmlFor={id} className="mb-1 block text-sm font-medium text-text-primary">
+        {label}
+      </label>
+      <textarea
+        id={id}
+        maxLength={OPEN_TEXT_MAX_LENGTH}
+        rows={rows}
+        value={value}
+        disabled={disabled}
+        aria-describedby={counterId}
+        onChange={(event) => onChange(event.target.value)}
+        className="w-full rounded-control border border-control bg-surface-paper p-3 text-text-primary"
+      />
+      <p id={counterId} className="mt-1 text-right text-xs text-text-muted">
+        {value.length} / {OPEN_TEXT_MAX_LENGTH} caracteres
+      </p>
+    </div>
+  );
+}
 function questionTypeLabel(question: AssessmentQuestionV2) {
   const labels: Record<AssessmentQuestionV2["kind"], string> = {
     flashcard: "Tarjeta de memoria",
@@ -72,8 +98,8 @@ function minuteRange(question: AssessmentQuestionV2, snapshot?: PedagogySnapshot
 function answerFor(question: AssessmentQuestionV2, draft: QuestionDraft): AssessmentAnswerV2 | null {
   switch (question.kind) {
     case "flashcard":
-      return draft.revealed && draft.quality !== undefined
-        ? { kind: question.kind, question_id: question.question_id, quality: draft.quality }
+      return draft.text?.trim()
+        ? { kind: question.kind, question_id: question.question_id, text: draft.text }
         : null;
     case "multiple_choice":
       if (question.mode === "single") {
@@ -110,12 +136,10 @@ function answerFor(question: AssessmentQuestionV2, draft: QuestionDraft): Assess
         ? { kind: question.kind, question_id: question.question_id, ordered_ids: orderedIds }
         : null;
     }
-    case "rubric": {
-      const ratings = draft.criterionRatings ?? {};
-      return draft.text?.trim() && question.rubric_criteria.every((item) => ratings[item.criterion_id] !== undefined)
-        ? { kind: question.kind, question_id: question.question_id, text: draft.text, criterion_ratings: ratings }
+    case "rubric":
+      return draft.text?.trim()
+        ? { kind: question.kind, question_id: question.question_id, text: draft.text }
         : null;
-    }
     case "short_answer":
       return draft.text?.trim()
         ? { kind: question.kind, question_id: question.question_id, text: draft.text }
@@ -273,54 +297,23 @@ export function AdaptiveAssessment({
   }
 
   const answerHintId = `adaptive-answer-hint-${question.question_id}`;
-  const incompleteHint = currentAnswer ? undefined : question.kind === "flashcard"
-    ? "Revela la tarjeta y elige cuánto la recordabas."
-    : question.kind === "sequence"
-      ? "Confirma el orden para registrar tu respuesta."
-      : "Completa esta respuesta para continuar.";
+  const incompleteHint = currentAnswer ? undefined : question.kind === "sequence"
+    ? "Confirma el orden para registrar tu respuesta."
+    : "Completa esta respuesta para continuar.";
   const estimate = minuteRange(question, snapshot);
   const stimulus = question.stimulus_id ? stimulusById.get(question.stimulus_id) : undefined;
   function renderInput() {
     switch (question.kind) {
       case "flashcard":
         return (
-          <div className="space-y-4">
-            <div role="status" aria-live="polite" className="rounded-control border border-line bg-surface-subtle p-4">
-              {questionDraft.revealed ? (
-                <EnterOnMount preset="reveal" className="block">
-                  <div className="prose-study max-w-none"><SafeMarkdown>{question.flashcard_answer}</SafeMarkdown></div>
-                </EnterOnMount>
-              ) : <p>Revela la respuesta cuando estés listo.</p>}
-            </div>
-            <Button
-              type="button"
-              variant="secondary"
-              aria-expanded={questionDraft.revealed === true}
-              onClick={() => patchDraft(question.question_id, { revealed: true })}
-              disabled={questionDraft.revealed === true}
-            >
-              {questionDraft.revealed ? "Respuesta revelada" : "Mostrar respuesta"}
-            </Button>
-            {questionDraft.revealed && (
-              <fieldset className="space-y-2">
-                <legend className="font-medium text-text-primary">Autoevaluación</legend>
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                  {FLASHCARD_QUALITY.map((label, quality) => (
-                    <label key={quality} className="flex min-h-11 items-center gap-2 rounded-control border border-line px-3 py-2 text-sm">
-                      <input
-                        type="radio"
-                        name={`quality-${question.question_id}`}
-                        aria-label={`Calidad ${quality}: ${label}`}
-                        checked={questionDraft.quality === quality}
-                        onChange={() => patchDraft(question.question_id, { quality })}
-                      />
-                      <span><strong>{quality}</strong> · {label}</span>
-                    </label>
-                  ))}
-                </div>
-              </fieldset>
-            )}
-          </div>
+          <OpenTextField
+            id={`text-${question.question_id}`}
+            label="Tu respuesta"
+            value={questionDraft.text ?? ""}
+            rows={4}
+            disabled={submitting}
+            onChange={(value) => patchDraft(question.question_id, { text: value })}
+          />
         );
       case "multiple_choice":
         return (
@@ -461,76 +454,56 @@ export function AdaptiveAssessment({
       case "rubric":
         return (
           <div className="space-y-4">
-            <div>
-              <label htmlFor={`rubric-text-${question.question_id}`} className="mb-1 block text-sm font-medium text-text-primary">Tu respuesta</label>
-              <textarea
-                id={`rubric-text-${question.question_id}`}
-                maxLength={2000}
-                rows={4}
-                value={questionDraft.text ?? ""}
-                onChange={(event) => patchDraft(question.question_id, { text: event.target.value })}
-                className="w-full rounded-control border border-control bg-surface-paper p-3 text-text-primary"
-              />
-            </div>
-            {question.rubric_criteria.map((criterion) => (
-              <fieldset key={criterion.criterion_id} className="space-y-2 rounded-control border border-line p-3">
-                <legend className="px-1 font-medium text-text-primary">{criterion.description}</legend>
-                <div className="flex flex-wrap gap-3">
-                  {[0, 1, 2].map((level) => (
-                    <label key={level} className="inline-flex min-h-11 items-center gap-2 px-2">
-                      <input
-                        type="radio"
-                        name={`rubric-${question.question_id}-${criterion.criterion_id}`}
-                        checked={questionDraft.criterionRatings?.[criterion.criterion_id] === level}
-                        onChange={() => patchDraft(question.question_id, {
-                          criterionRatings: { ...questionDraft.criterionRatings, [criterion.criterion_id]: level },
-                        })}
-                      />
-                      Nivel {level}: {criterion.descriptors[level] ?? criterion.descriptors[criterion.descriptors.length - 1] ?? RUBRIC_LEVELS[level]}
-                    </label>
+            <OpenTextField
+              id={`rubric-text-${question.question_id}`}
+              label="Tu respuesta"
+              value={questionDraft.text ?? ""}
+              rows={4}
+              disabled={submitting}
+              onChange={(value) => patchDraft(question.question_id, { text: value })}
+            />
+            {question.rubric_criteria.length > 0 && (
+              <div className="rounded-control border border-line bg-surface-subtle p-3 space-y-2">
+                <p className="text-sm font-medium text-text-primary">Criterios de evaluación</p>
+                <ul className="space-y-1 text-sm text-text-muted">
+                  {question.rubric_criteria.map((criterion) => (
+                    <li key={criterion.criterion_id}>{criterion.description}</li>
                   ))}
-                </div>
-              </fieldset>
-            ))}
+                </ul>
+              </div>
+            )}
           </div>
         );
       case "short_answer":
       case "essay":
         return (
-          <div className="space-y-4">
-            <div>
-              <label htmlFor={`text-${question.question_id}`} className="mb-1 block text-sm font-medium text-text-primary">Tu respuesta</label>
-              <textarea
-                id={`text-${question.question_id}`}
-                maxLength={2000}
-                rows={question.kind === "essay" ? 7 : 4}
-                value={questionDraft.text ?? ""}
-                onChange={(event) => patchDraft(question.question_id, { text: event.target.value })}
-                className="w-full rounded-control border border-control bg-surface-paper p-3 text-text-primary"
-              />
-            </div>
-          </div>
+          <OpenTextField
+            id={`text-${question.question_id}`}
+            label="Tu respuesta"
+            value={questionDraft.text ?? ""}
+            rows={question.kind === "essay" ? 7 : 4}
+            disabled={submitting}
+            onChange={(value) => patchDraft(question.question_id, { text: value })}
+          />
         );
       case "step_by_step":
         return (
           <div className="space-y-4">
-            <div>
-              <label htmlFor={`steps-${question.question_id}`} className="mb-1 block text-sm font-medium text-text-primary">Pasos de resolución</label>
-              <textarea
-                id={`steps-${question.question_id}`}
-                maxLength={2000}
-                rows={5}
-                value={questionDraft.steps ?? ""}
-                onChange={(event) => patchDraft(question.question_id, { steps: event.target.value })}
-                className="w-full rounded-control border border-control bg-surface-paper p-3 text-text-primary"
-              />
-            </div>
+            <OpenTextField
+              id={`steps-${question.question_id}`}
+              label="Pasos de resolución"
+              value={questionDraft.steps ?? ""}
+              rows={5}
+              disabled={submitting}
+              onChange={(value) => patchDraft(question.question_id, { steps: value })}
+            />
             <div>
               <label htmlFor={`final-${question.question_id}`} className="mb-1 block text-sm font-medium text-text-primary">Respuesta final</label>
               <input
                 id={`final-${question.question_id}`}
-                maxLength={2000}
+                maxLength={OPEN_TEXT_MAX_LENGTH}
                 value={questionDraft.finalAnswer ?? ""}
+                disabled={submitting}
                 onChange={(event) => patchDraft(question.question_id, { finalAnswer: event.target.value })}
                 className="min-h-11 w-full rounded-control border border-control bg-surface-paper px-3 text-text-primary"
               />
@@ -617,11 +590,16 @@ export function AdaptiveAssessment({
                 disabled={!allComplete || submitting || outdated}
                 aria-describedby={allComplete ? undefined : answerHintId}
               >
-                {submitting ? "Enviando…" : "Enviar evaluación"}
+                {submitting ? "Corrigiendo tus respuestas con IA…" : "Enviar evaluación"}
               </Button>
             )}
           </nav>
-          {submitting && <Spinner label="Enviando evaluación…" />}
+          {submitting && (
+            <div role="status" aria-live="polite" className="flex items-center gap-3 text-text-muted">
+              <Spinner />
+              <span className="text-sm">Analizando tus respuestas abiertas y objetivas.</span>
+            </div>
+          )}
         </section>
       </Card>
     </section>

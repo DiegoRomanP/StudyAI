@@ -58,6 +58,8 @@ Todas con default seguro (self-hosted/demo); `tests/conftest.py` las fuerza vac�
 | `S3_ENDPOINT_URL`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_REGION` | vacío (`auto`) | Credenciales del almacenamiento S3 (`app/storage`; requiere `boto3` de `requirements-saas.txt`; si faltan o `boto3` no está, cae a local con warning, **salvo en saas + producción**, donde el arranque falla). Detalle: [../documentos/ingesta-y-figuras.md](../documentos/ingesta-y-figuras.md) |
 | `SAAS_LLM_PROVIDER` | `gemini` | `gemini` \| `anthropic`; en saas + producción el arranque exige su clave |
 | `SAAS_LLM_MODEL` | `gemini-4-hydrogen` | Modelo cuando el proveedor es `gemini` (`anthropic` usa `LLM_MODEL_PLAN`/`QUIZ`) |
+| `SAAS_LLM_FAST_MODEL` | `gemini-3.8-flash` | Modelo rápido en `saas` para `assessment_grading` (si queda vacío, cae a `SAAS_LLM_MODEL`) |
+| `FREE_AI_GRADING_DAILY_LIMIT` | `30` | Límite diario por usuario de correcciones abiertas con IA gratuita (`free_ai_usage.grading_uses`) |
 | `GEMINI_API_KEY` | vacío | Clave del servidor, **de nivel de pago**: en el gratuito Google usa el contenido para mejorar sus productos |
 | `PAYMENT_GATEWAY` | `fake` | `none` (compras desactivadas / beta gratuita) \| `fake` (sin cobros reales, solo dev) \| `mercadopago` (real) |
 | `MP_ACCESS_TOKEN`, `MP_WEBHOOK_SECRET` | vacío | Mercado Pago (exigidos solo cuando `PAYMENT_GATEWAY=mercadopago`) |
@@ -69,8 +71,11 @@ Todas con default seguro (self-hosted/demo); `tests/conftest.py` las fuerza vac�
 `str` (como el resto del archivo), no `SecretStr`. Dependencias nuevas en `requirements-saas.txt`: `pyjwt[crypto]`, `boto3`.
 
 Empaquetado y despliegue (`backend/Dockerfile`, `deploy/`, CI): ver [despliegue/operacion.md](../despliegue/operacion.md).
-La imagen ejecuta `alembic upgrade head` solo con `DEPLOYMENT_MODE=saas`, y en ese modo `init_db` no llama a
-`create_all` ni a los backfills (solo siembra datos); en `self_hosted` el arranque crea el esquema solo.
+La imagen ejecuta `alembic upgrade head` solo con `DEPLOYMENT_MODE=saas` (incluye `0003_grading_quota` para
+`free_ai_usage.grading_uses`), y en ese modo `init_db` no llama a `create_all` ni a los backfills (solo
+siembra datos); en `self_hosted` el arranque crea el esquema solo (`_ensure_free_ai_grading_column`).
+`Settings.interactive_grading_policy` fija el presupuesto síncrono para corrección abierta (`connect=5s`,
+`read=25s`, `total_budget=40s`, `max_attempts=2`, `max_rate_limit_retries=1`).
 `env.py` de Alembic lee la URL de `get_settings().DATABASE_URL`. Ver
 [base-de-datos.md](base-de-datos.md#quién-pone-el-esquema-create_all-self_hosted-o-alembic-saas).
 
@@ -113,6 +118,7 @@ Al pasarse: 429 `RATE_LIMITED` con `Retry-After` (segundos). Límites (por hora)
 | `complaints` | `POST /complaints` | IP | 5 |
 | `reinforce_cancel` | `POST /sessions/{id}/reinforcement/cancel` | usuario | 20 |
 | `plan_delete` | `DELETE /plans/{id}` | usuario | 20 |
+| `assessment_submit` | `POST /quizzes/{quiz_id}/assessment-v2/submit` | usuario | 30 |
 | `new_account` | primera petición autenticada de un `sub` nuevo (alta *just-in-time*) | IP | **`NEW_ACCOUNTS_PER_IP_PER_DAY`** (`20` por día por defecto; `0` lo desactiva) |
 
 Las claves por IP pasan por `ip_key`: IPv4 tal cual (también la IPv4 mapeada en IPv6) e IPv6 agrupada por

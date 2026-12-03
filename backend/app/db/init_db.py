@@ -101,6 +101,7 @@ def _create_schema() -> None:
     _ensure_plan_idempotency_columns()
     _ensure_plan_generation_columns()
     _ensure_free_ai_assistant_column()
+    _ensure_free_ai_grading_column()
     _ensure_user_auth_columns()
     _ensure_credit_columns()
     _ensure_goal_deleted_at_column()
@@ -239,6 +240,10 @@ def _ensure_goal_exam_date_column() -> None:
 
 def _ensure_free_ai_assistant_column() -> None:
     _add_missing_columns("free_ai_usage", {"assistant_uses": "INTEGER NOT NULL DEFAULT 0"})
+
+
+def _ensure_free_ai_grading_column() -> None:
+    _add_missing_columns("free_ai_usage", {"grading_uses": "INTEGER NOT NULL DEFAULT 0"})
 
 
 def _ensure_plan_generation_columns() -> None:

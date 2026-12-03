@@ -1829,10 +1829,11 @@ components:
           type: string
           enum: [flashcard]
         question_id: {type: string, minLength: 1}
-        quality: {type: integer, maximum: 5.0, minimum: 0.0}
+        quality: {type: integer, maximum: 5.0, minimum: 0.0, nullable: true}
+        text: {type: string, maxLength: 2000, minLength: 1, nullable: true}
       additionalProperties: false
       type: object
-      required: [kind, question_id, quality]
+      required: [kind, question_id]
     MultipleChoiceAnswerV2:
       properties:
         kind:
@@ -1907,7 +1908,7 @@ components:
           type: object
       additionalProperties: false
       type: object
-      required: [kind, question_id, text, criterion_ratings]
+      required: [kind, question_id, text]
     ShortAnswerAnswerV2:
       properties:
         kind:
@@ -1976,6 +1977,33 @@ components:
       additionalProperties: false
       type: object
       required: [question_id, kind]
+    RubricCriterionGradeV2:
+      properties:
+        criterion_id: {type: string, minLength: 1}
+        label: {type: string, nullable: true}
+        score: {type: number, maximum: 100.0, minimum: 0.0}
+        max_score: {type: number, maximum: 100.0, exclusiveMinimum: 0.0, default: 100}
+        met: {type: boolean, default: true}
+        comment: {type: string, maxLength: 1000, default: ''}
+      additionalProperties: false
+      type: object
+      required: [criterion_id, score]
+    OpenAnswerEvaluationV2:
+      properties:
+        score: {type: number, maximum: 100.0, minimum: 0.0}
+        passed: {type: boolean}
+        feedback: {type: string, maxLength: 4000}
+        weak_points:
+          items: {type: string}
+          type: array
+        criterion_grades:
+          items: {$ref: '#/components/schemas/RubricCriterionGradeV2'}
+          type: array
+        graded_by_ai: {type: boolean, default: true}
+        simulated: {type: boolean, default: false}
+      additionalProperties: false
+      type: object
+      required: [score, passed, feedback]
     FormativeFeedbackV2:
       properties:
         question_id: {type: string}
@@ -1998,6 +2026,12 @@ components:
         grounded_feedback:
           items: {$ref: '#/components/schemas/GroundedAssessmentFeedback'}
           type: array
+        ai_evaluation:
+          anyOf:
+            - {$ref: '#/components/schemas/OpenAnswerEvaluationV2'}
+            - type: string
+              nullable: true
+              enum: [null]
       additionalProperties: false
       type: object
       required: [question_id, message]

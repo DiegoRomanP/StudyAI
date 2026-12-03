@@ -122,7 +122,7 @@ def test_profiles_generate_teach_assess_and_reinforce(client, create_plan, profi
     assert objective_ids == {id_ for block in lesson["lesson_blocks"] for id_ in block["objective_ids"]}
     quiz = _get(client, f"/quizzes/{session_id}/assessment-v2")
     assert len(quiz["questions"]) == 10
-    assert sum(question["kind"] == "flashcard" for question in quiz["questions"]) == 5
+    assert sum(question["kind"] == "flashcard" for question in quiz["questions"]) == 0
     assert objective_ids == {id_ for question in quiz["questions"] for id_ in question["objective_ids"]}
     assert quiz["questions"][0]["estimated_minutes_per_question"] == {"min": minutes[0], "max": minutes[1]}
     assert all("expected_answer" not in question and "exemplar" not in question for question in quiz["questions"])

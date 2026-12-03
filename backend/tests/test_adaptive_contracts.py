@@ -736,3 +736,88 @@ def test_repository_revalidates_mutated_draft_before_persisting():
     db.get.assert_not_called()
     db.execute.assert_not_called()
     db.flush.assert_not_called()
+
+
+def test_open_answer_ai_grading_dtos_and_backward_compatibility():
+    from app.schemas.adaptive_learning import (
+        AssessmentSubmissionV2,
+        FormativeFeedbackV2,
+        OpenAnswerEvaluationV2,
+        RubricCriterionGradeV2,
+    )
+
+    submission = AssessmentSubmissionV2.model_validate(
+        {
+            "revision": "revision-1",
+            "answers": [
+                {
+                    "kind": "flashcard",
+                    "question_id": "legacy:1",
+                    "text": "La fotosíntesis convierte luz en energía química.",
+                },
+                {
+                    "kind": "rubric",
+                    "question_id": "adaptive:r",
+                    "text": "La evidencia respalda la hipótesis.",
+                },
+            ],
+        }
+    )
+    assert submission.answers[0].text == "La fotosíntesis convierte luz en energía química."
+    assert submission.answers[0].quality is None
+    assert submission.answers[1].criterion_ratings == {}
+
+    with pytest.raises(ValidationError):
+        AssessmentSubmissionV2.model_validate(
+            {
+                "revision": "revision-1",
+                "answers": [{"kind": "flashcard", "question_id": "legacy:1"}],
+            }
+        )
+
+    with pytest.raises(ValidationError):
+        AssessmentSubmissionV2.model_validate(
+            {
+                "revision": "revision-1",
+                "answers": [{"kind": "flashcard", "question_id": "legacy:1", "text": "   "}],
+            }
+        )
+
+    legacy_feedback = FormativeFeedbackV2.model_validate(
+        {
+            "question_id": "adaptive:r",
+            "criterion_ratings": {"evidence": 2},
+            "message": "Buen trabajo.",
+        }
+    )
+    assert legacy_feedback.ai_evaluation is None
+
+    graded_feedback = FormativeFeedbackV2(
+        question_id="adaptive:r",
+        message="Buena explicación.",
+        ai_evaluation=OpenAnswerEvaluationV2(
+            score=82.5,
+            passed=True,
+            feedback="Explicas la idea central con claridad.",
+            weak_points=["Falta mencionar el ejemplo histórico."],
+            criterion_grades=[
+                RubricCriterionGradeV2(
+                    criterion_id="evidence",
+                    label="Uso de evidencia",
+                    score=82.5,
+                    met=True,
+                    comment="Citas pertinentes.",
+                )
+            ],
+            graded_by_ai=True,
+            simulated=False,
+        ),
+    )
+    assert graded_feedback.ai_evaluation is not None
+    assert graded_feedback.ai_evaluation.score == 82.5
+    assert graded_feedback.ai_evaluation.criterion_grades[0].max_score == 100
+
+    with pytest.raises(ValidationError):
+        OpenAnswerEvaluationV2.model_validate(
+            {"score": 101, "passed": True, "feedback": "Inválido"}
+        )

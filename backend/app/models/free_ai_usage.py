@@ -20,3 +20,4 @@ class FreeAiUsage(Base):
     uses: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     # Study assistant messages: their own, larger daily limit (one message = one small call).
     assistant_uses: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    grading_uses: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")

@@ -16,9 +16,15 @@ or verification fingerprint**. Adding a provider requires its own definition, re
 - `OpenAICompatibleProvider` (`app/llm/openai_compatible_provider.py`, raw `httpx`, no `openai` SDK)
   serves OpenAI and DeepSeek (`https://api.deepseek.com`). OpenRouter uses its direct adapter, NVIDIA NIM
   uses `NvidiaNimProvider` and Anthropic its native SDK adapter. Agentes CLI: [agentes-cli.md](agentes-cli.md).
-- Unlike the `.env` path (which splits Opus-for-plan / Haiku-for-quiz via `AnthropicProvider._model_for`),
-  a user-configured credential always uses **one fixed model for every call kind** — deliberate product
-  decision, not an oversight.
+- Unlike the `.env` path (which splits Opus-for-plan / Haiku-for-quiz via `AnthropicProvider._model_for`,
+  con `"assessment_grading"` incluido en `AnthropicProvider._QUIZ_KINDS`), a user-configured credential
+  always uses **one fixed model for every call kind** — deliberate product decision, not an oversight. En
+  `saas`, `GeminiDefinition.build_server_provider()` enruta `"assessment_grading"` al modelo rápido
+  `SAAS_LLM_FAST_MODEL` (`gemini-3.8-flash` por defecto, vía `model_overrides` y `profile_overrides`
+  cuando difiere de `SAAS_LLM_MODEL`) usando `interactive_grading_policy`. `OLLAMA_CHAT_PROFILE`
+  (`providers/ollama.py`) y los perfiles Gemini incluyen `"assessment_grading"` en `json_response_kinds`.
+  En modo demo, `MockLLMProvider._grade_assessment` devuelve una evaluación determinista por solapamiento
+  de palabras clave con `simulated=True`.
 - `PROVIDER_CATALOG.common_models` is `ModelOption(id, free)` tuples ordered free-tier first, then
   cheapest-to-priciest — preserve that order (`common_models[0].free`).
 - `ProviderMeta.key_placeholder` (default `"sk-..."`, e.g. `"nvapi-..."`, `"AIza..."`) is UI-only.
@@ -45,6 +51,7 @@ Reasoning models spend hidden tokens that eat each call's sized `max_tokens` bud
 | Ollama | `providers/ollama.py` | `"reasoning_effort": "none"` |
 | NVIDIA NIM | `nvidia_models.py` | `"reasoning_effort": "none"` |
 | Gemini 3.x Flash / Pro | `providers/gemini.py` (`gemini-3*` profiles) | `thinkingConfig.thinkingLevel` `"minimal"` / `"low"` |
+| Gemini 3.8 (`gemini-3.8-flash`) | `providers/gemini.py` (`GEMINI_3_8_REQUEST_PROFILE`) | `thinkingLevel` `"low"` (nunca `"minimal"`) + `thinking_headroom_tokens` (1024) |
 | DeepSeek | `providers/deepseek.py` | `"thinking": {"type": "disabled"}` |
 | Gemini 4 | `providers/gemini.py` (`gemini-4*` profile) | `thinkingLevel` `"low"` (`"minimal"` is rejected) plus `thinking_headroom_tokens` (4096) added to `maxOutputTokens` |
 | Gemma, Gemini 2.x, OpenRouter, OpenAI, Anthropic | — | unchanged |

@@ -7,6 +7,7 @@ session per topic, built deterministically from the exam — no LLM calls.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import date, datetime, timedelta, timezone
 from uuid import uuid4
 
@@ -91,7 +92,7 @@ class AdaptiveRouteService:
                 raise ValueError("Adaptive review requires published assessment content.")
             missed_adaptive = failed_adaptive_keys(detail)
             failed = {q.id for q in source_questions if f"legacy:{q.id}" in missed_adaptive}
-            points = self._adaptive_review_points(draft, source_questions, missed_adaptive)
+            points = self._adaptive_review_points(draft, source_questions, missed_adaptive, detail)
         else:
             failed = failed_question_ids(detail)
             points = [
@@ -131,17 +132,30 @@ class AdaptiveRouteService:
         draft: AdaptiveSessionDraft,
         legacy_questions: list[QuizQuestion],
         failed: set[str],
-    ) -> list[dict[str, str]]:
-        points = [
-            {"question_id": question.question_id, "prompt": question.prompt, "answer": _solution_text(question)}
-            for question in draft.adaptive_assessment.questions
-            if question.question_id in failed
-        ]
-        points.extend(
-            {"question_id": f"legacy:{question.id}", "prompt": question.prompt, "answer": question.answer}
-            for question in legacy_questions
-            if f"legacy:{question.id}" in failed
-        )
+        detail: Mapping[str, object] | None = None,
+    ) -> list[dict[str, object]]:
+        points: list[dict[str, object]] = []
+        for question in draft.adaptive_assessment.questions:
+            if question.question_id not in failed:
+                continue
+            point: dict[str, object] = {
+                "question_id": question.question_id,
+                "prompt": question.prompt,
+                "answer": _solution_text(question),
+            }
+            entry = detail.get(question.question_id) if isinstance(detail, Mapping) else None
+            if isinstance(entry, Mapping) and isinstance(entry.get("weak_points"), list) and entry["weak_points"]:
+                point["weak_points"] = list(entry["weak_points"])
+            points.append(point)
+        for question in legacy_questions:
+            legacy_key = f"legacy:{question.id}"
+            if legacy_key not in failed:
+                continue
+            point = {"question_id": legacy_key, "prompt": question.prompt, "answer": question.answer}
+            entry = detail.get(legacy_key) if isinstance(detail, Mapping) else None
+            if isinstance(entry, Mapping) and isinstance(entry.get("weak_points"), list) and entry["weak_points"]:
+                point["weak_points"] = list(entry["weak_points"])
+            points.append(point)
         return points
 
     def _attach_adaptive_review(

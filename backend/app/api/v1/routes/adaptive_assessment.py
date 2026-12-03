@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
+from app.core.rate_limit import rate_limit
 from app.db.session import get_db
 from app.models.user import User
 from app.schemas.adaptive_learning import (
@@ -33,10 +34,12 @@ def get_assessment_v2(
 @router.post(
     "/{quiz_id}/assessment-v2/submit",
     response_model=AssessmentResultV2,
+    dependencies=[Depends(rate_limit("assessment_submit", 30, 3600))],
     responses={
         400: {"description": "Respuestas inválidas o incompletas"},
         404: {"description": "Quiz no encontrado"},
         409: {"description": "Versión, contenido, revisión o estado de entrega en conflicto"},
+        429: {"description": "Límite de entregas o de correcciones con IA alcanzado"},
     },
 )
 def submit_assessment_v2(

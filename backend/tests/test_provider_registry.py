@@ -93,11 +93,11 @@ def test_gemini_owns_a_native_fixed_endpoint_contract():
     assert profile.token_limit_parameter == "maxOutputTokens"
     assert profile.requires_usage is False
     assert profile.json_response_kinds == frozenset(
-        {"topic_analysis", "session_plan", "session_content"}
+        {"topic_analysis", "session_plan", "session_content", "assessment_grading"}
     )
     assert profile.payload_parameters("topic_analysis", 80) == {
-        "thinkingConfig": {"thinkingLevel": "minimal"},
-        "maxOutputTokens": 80,
+        "thinkingConfig": {"thinkingLevel": "low"},
+        "maxOutputTokens": 1104,
         "response_format": {"type": "json_object"},
     }
     assert definition.request_profile("gemini-3.1-pro-preview").identifier == (
