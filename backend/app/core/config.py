@@ -193,6 +193,9 @@ class Settings(BaseSettings):
     # --- Abuse limits (saas only; see app/core/rate_limit.py) ------------------
     # Off in tests (conftest) so suites that loop over expensive endpoints are not throttled.
     RATE_LIMIT_ENABLED: bool = True
+    # Background tasks (indexing, plan, reinforcement) wait for a slot; see app/core/task_slots.py.
+    BACKGROUND_TASK_SLOTS: int = Field(default=8, ge=1)
+    BACKGROUND_TASK_SLOTS_PER_USER: int = Field(default=2, ge=1)
 
     @field_validator("CORS_ORIGINS", "REVIEW_INTERVALS_DAYS", mode="before")
     @classmethod
