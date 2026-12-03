@@ -1058,5 +1058,93 @@ describe("SessionPage", () => {
       await waitFor(() => expect(getSession).toHaveBeenCalledTimes(2));
       expect(await screen.findByRole("button", { name: "Empezar" })).toBeInTheDocument();
     });
+
+    it("submits v2 open-text answers and renders AI-graded evaluation without self-rating or VisitReflection", async () => {
+      const openQuiz: AssessmentResponseV2 = {
+        quiz_id: 91,
+        revision: "revision-open",
+        stimuli: [],
+        questions: [
+          {
+            question_id: "card-open",
+            kind: "flashcard",
+            prompt: "Explica la variable controlada.",
+            flashcard_answer: "Respuesta oculta",
+            objective_ids: ["objective-1"],
+          },
+        ],
+      };
+      const openResult: AssessmentResultV2 = {
+        quiz_id: 91,
+        revision: "revision-open",
+        score: 72,
+        correct: 0,
+        total: 0,
+        detail: [
+          {
+            question_id: "card-open",
+            kind: "flashcard",
+            submitted_answer: "Es la que se mantiene constante.",
+            feedback: "",
+            grounded_feedback: [],
+          },
+        ],
+        formative_feedback: [
+          {
+            question_id: "card-open",
+            message: "Buena definición.",
+            submitted_text: "Es la que se mantiene constante.",
+            ai_evaluation: {
+              score: 72,
+              passed: true,
+              feedback: "Correcto, aunque conviene dar un ejemplo.",
+              weak_points: ["Incluir un ejemplo concreto."],
+              criterion_grades: [
+                {
+                  criterion_id: "accuracy",
+                  label: "Precisión",
+                  score: 72,
+                  max_score: 100,
+                  met: true,
+                },
+              ],
+              graded_by_ai: true,
+              simulated: true,
+            },
+          },
+        ],
+        objective_results: [],
+      };
+
+      let resolveSubmit!: (value: AssessmentResultV2) => void;
+      const pendingSubmit = new Promise<AssessmentResultV2>((resolve) => {
+        resolveSubmit = resolve;
+      });
+      renderSession({
+        contentVersion: 2,
+        lesson: adaptiveLesson,
+        adaptiveQuiz: Promise.resolve(openQuiz),
+        adaptiveResult: openResult,
+        path: "/session/5?fase=test",
+      });
+      vi.spyOn(adaptiveLearningApi, "submitAssessmentV2").mockReturnValueOnce(pendingSubmit);
+
+      expect(await screen.findByText("Explica la variable controlada.")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Mostrar respuesta" })).not.toBeInTheDocument();
+      fireEvent.change(screen.getByLabelText("Tu respuesta"), {
+        target: { value: "Es la que se mantiene constante." },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Enviar evaluación" }));
+      expect(screen.getByRole("button", { name: "Corrigiendo tus respuestas con IA…" })).toBeDisabled();
+
+      resolveSubmit(openResult);
+      expect(await screen.findByRole("heading", { name: "Resultados de evaluación" })).toBeInTheDocument();
+      expect(screen.getByText("Nota global")).toBeInTheDocument();
+      expect(screen.getByText("Aprobada · 72 / 100")).toBeInTheDocument();
+      expect(screen.getByText("Evaluación simulada (modo demo)")).toBeInTheDocument();
+      expect(screen.getByText("Puntos a reforzar")).toBeInTheDocument();
+      expect(screen.getByText("Incluir un ejemplo concreto.")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Añadir reflexión formativa" })).not.toBeInTheDocument();
+    });
   });
 });
