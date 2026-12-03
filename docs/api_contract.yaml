@@ -40,6 +40,8 @@ paths:
                 properties:
                   deployment_mode: { type: string, enum: [self_hosted, saas] }
                   auth_mode: { type: string, enum: [demo, supabase] }
+                  billing_enabled: { type: boolean }
+                  signup_bonus_credits: { type: integer }
 
   /documents/upload:
     post:

@@ -165,8 +165,18 @@ def test_saas_keeps_catalog_and_runtime_open(client, saas):
 
 
 def test_config_endpoint_reports_mode(client, saas):
-    assert client.get("/config").json() == {"deployment_mode": "saas", "auth_mode": "demo"}
+    assert client.get("/config").json() == {
+        "deployment_mode": "saas",
+        "auth_mode": "demo",
+        "billing_enabled": True,
+        "signup_bonus_credits": 5,
+    }
 
 
 def test_config_endpoint_default_is_self_hosted(client):
-    assert client.get("/config").json() == {"deployment_mode": "self_hosted", "auth_mode": "demo"}
+    assert client.get("/config").json() == {
+        "deployment_mode": "self_hosted",
+        "auth_mode": "demo",
+        "billing_enabled": False,
+        "signup_bonus_credits": 5,
+    }
