@@ -235,13 +235,13 @@ export interface AssessmentResponseV2 {
 }
 
 export type AssessmentAnswerV2 =
-  | { kind: "flashcard"; question_id: string; quality: number }
+  | { kind: "flashcard"; question_id: string; quality?: number | null; text?: string | null }
   | { kind: "multiple_choice"; question_id: string; selected_option?: string | null; selected_options?: string[] | null }
   | { kind: "true_false"; question_id: string; answer: boolean }
   | { kind: "matching"; question_id: string; pairs: AssessmentMatchingPair[] }
   | { kind: "numeric"; question_id: string; value: string }
   | { kind: "sequence"; question_id: string; ordered_ids: string[] }
-  | { kind: "rubric"; question_id: string; text: string; criterion_ratings: Record<string, number> }
+  | { kind: "rubric"; question_id: string; text: string; criterion_ratings?: Record<string, number> }
   | { kind: "short_answer"; question_id: string; text: string }
   | { kind: "essay"; question_id: string; text: string }
   | { kind: "step_by_step"; question_id: string; steps: string; final_answer: string };
@@ -273,6 +273,25 @@ export interface ProcedureRubricWeights {
   procedure: number;
 }
 
+export interface RubricCriterionGradeV2 {
+  criterion_id: string;
+  label?: string | null;
+  score: number;
+  max_score?: number;
+  met?: boolean;
+  comment?: string;
+}
+
+export interface OpenAnswerEvaluationV2 {
+  score: number;
+  passed: boolean;
+  feedback: string;
+  weak_points?: string[];
+  criterion_grades?: RubricCriterionGradeV2[];
+  graded_by_ai?: boolean;
+  simulated?: boolean;
+}
+
 export interface FormativeFeedbackV2 {
   question_id: string;
   criterion_ratings?: Record<string, number>;
@@ -283,6 +302,7 @@ export interface FormativeFeedbackV2 {
   submitted_final_answer?: string | null;
   procedure_rubric_weights?: ProcedureRubricWeights | null;
   grounded_feedback?: GroundedAssessmentFeedback[];
+  ai_evaluation?: OpenAnswerEvaluationV2 | null;
 }
 
 export interface ObjectiveResultV2 {
