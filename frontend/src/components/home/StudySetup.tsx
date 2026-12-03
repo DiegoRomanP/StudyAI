@@ -85,7 +85,7 @@ export function StudySetup({
   const goals = goalsQuery.data ?? [];
   const plans = usePlans().data;
   const ai = useAiReadiness();
-  const { isSaas } = useAppConfig();
+  const { isSaas, billingEnabled, signupBonusCredits } = useAppConfig();
   const study = useStudyStart();
   const lastInput = useRef<StudyStartInput | null>(null);
   const stepRef = useRef<HTMLDivElement>(null);
@@ -514,11 +514,17 @@ export function StudySetup({
             )}
             {step.id === "listo" && credits.data && !credits.noCredits && <CreditNotice balance={credits.data} />}
             {step.id === "listo" && credits.noCredits && (
-              <div>
-                <ButtonLink to={PRICING_PATH} variant="secondary">
-                  Recargar créditos
-                </ButtonLink>
-              </div>
+              billingEnabled ? (
+                <div>
+                  <ButtonLink to={PRICING_PATH} variant="secondary">
+                    Recargar créditos
+                  </ButtonLink>
+                </div>
+              ) : (
+                <p className="text-sm text-text-muted">
+                  Ya usaste los {signupBonusCredits} {signupBonusCredits === 1 ? "crédito" : "créditos"} incluidos en la beta gratuita. Puedes seguir estudiando tus planes actuales.
+                </p>
+              )
             )}
             <div className="flex flex-wrap items-center justify-between gap-3">
               {active > 0 ? (

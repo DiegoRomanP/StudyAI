@@ -25,8 +25,10 @@ const api = vi.hoisted(() => ({
 vi.mock("../api/endpoints", () => ({ api }));
 
 import App from "../App";
+import { LegalLinks } from "../components/PublicLayout";
 import { CreditChip } from "../components/credits/CreditChip";
 import { CreditNotice } from "../components/credits/CreditNotice";
+import { StudySetup } from "../components/home/StudySetup";
 import { ReviewPanel } from "../components/session/ReviewPanel";
 import { GoalsPage } from "../pages/GoalsPage";
 import { getApiErrorMessage, isInsufficientCreditsError } from "../api/errors";
@@ -78,33 +80,38 @@ beforeEach(() => {
 });
 
 describe("CreditNotice", () => {
-  it("free tier: shows the free credits left, the failure refund and the pricing link", () => {
-    render(
-      <MemoryRouter future={flags}>
-        <CreditNotice balance={balance({ purchased: 2, total: 2 })} />
-      </MemoryRouter>,
-    );
-    expect(screen.getByText(/Te quedan/)).toHaveTextContent("Te quedan 2 de 3 gratis");
+  it("free tier: shows the free credits left, the failure refund and the pricing link", async () => {
+    render(wrap(<CreditNotice balance={balance({ purchased: 2, total: 2 })} />));
+    expect(await screen.findByRole("link", { name: "Ver precios" })).toHaveAttribute("href", "/precios");
+    expect(screen.getByText(/Te quedan/)).toHaveTextContent("Te quedan 2 de 5 gratis");
     expect(screen.getByText(/Si la generación falla, te devolvemos el crédito/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Ver precios" })).toHaveAttribute("href", "/precios");
+  });
+
+  it("free beta: hides the pricing link and shows configured signup credits", async () => {
+    api.getAppConfig.mockResolvedValue({
+      deployment_mode: "saas",
+      auth_mode: "demo",
+      billing_enabled: false,
+      signup_bonus_credits: 5,
+    });
+    render(wrap(<CreditNotice balance={balance({ purchased: 2, total: 2 })} />));
+    expect(await screen.findByText(/Beta gratuita/)).toBeInTheDocument();
+    expect(screen.getByText(/Te quedan/)).toHaveTextContent("Te quedan 2 de 5 gratis");
+    expect(screen.queryByRole("link", { name: "Ver precios" })).not.toBeInTheDocument();
   });
 
   it("with purchased credits: shows the balance", () => {
-    render(
-      <MemoryRouter future={flags}>
-        <CreditNotice balance={balance({ tier: "credits", purchased: 14, total: 14 })} />
-      </MemoryRouter>,
-    );
+    render(wrap(<CreditNotice balance={balance({ tier: "credits", purchased: 14, total: 14 })} />));
     expect(screen.getByText(/Tienes/)).toHaveTextContent("Tienes 14 créditos");
   });
 
   it("with a pass: shows expiry and the monthly credits", () => {
     render(
-      <MemoryRouter future={flags}>
+      wrap(
         <CreditNotice
           balance={balance({ tier: "pass", pass_credits: 120, total: 120, pass_expires_at: "2026-12-05T12:00:00Z" })}
-        />
-      </MemoryRouter>,
+        />,
+      ),
     );
     const text = screen.getByText(/Tu pase vence/);
     expect(text).toHaveTextContent(/Tu pase vence el 5 dic/);
@@ -171,6 +178,88 @@ describe("ReviewPanel with credits", () => {
     expect(within(dialog).getByRole("link", { name: /Ver precios/ })).toHaveAttribute("href", "/precios");
     fireEvent.click(within(dialog).getByRole("button", { name: "Ahora no" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("free beta: disables AI without a pricing link and opens free-beta out-of-credits dialog", async () => {
+    api.getAppConfig.mockResolvedValue({
+      deployment_mode: "saas",
+      auth_mode: "demo",
+      billing_enabled: false,
+      signup_bonus_credits: 5,
+    });
+    api.getCredits.mockResolvedValue(balance());
+    render(wrap(<ReviewPanel session={session()} />));
+
+    const button = await screen.findByRole("button", { name: "Reforzar con IA" });
+    await waitFor(() => expect(button).toBeDisabled());
+    const reason = document.getElementById(button.getAttribute("aria-describedby") ?? "");
+    expect(reason).toHaveTextContent(/beta gratuita/);
+    expect(screen.queryByRole("link", { name: /Ver precios/ })).not.toBeInTheDocument();
+  });
+
+  it("free beta: out-of-credits dialog hides recharge link and shows beta copy", async () => {
+    api.getAppConfig.mockResolvedValue({
+      deployment_mode: "saas",
+      auth_mode: "demo",
+      billing_enabled: false,
+      signup_bonus_credits: 5,
+    });
+    api.startReinforcement.mockRejectedValue(axiosError(402, { detail: "Sin créditos.", code: "INSUFFICIENT_CREDITS" }));
+    render(wrap(<ReviewPanel session={session()} />));
+
+    fireEvent.click(await screen.findByRole("button", { name: "Reforzar con IA" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Solo esta sesión" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Te quedaste sin créditos" });
+    expect(within(dialog).getByText(/5 créditos gratis/)).toBeInTheDocument();
+    expect(within(dialog).queryByRole("link", { name: /Ver precios/ })).not.toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Entendido" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+});
+
+describe("free beta navigation and setup", () => {
+  it("LegalLinks shows Beta gratuita instead of Precios when billing is disabled", async () => {
+    api.getAppConfig.mockResolvedValue({
+      deployment_mode: "saas",
+      auth_mode: "demo",
+      billing_enabled: false,
+      signup_bonus_credits: 5,
+    });
+    render(wrap(<LegalLinks />));
+    expect(await screen.findByRole("link", { name: "Beta gratuita" })).toHaveAttribute("href", "/precios");
+    expect(screen.queryByRole("link", { name: "Precios" })).not.toBeInTheDocument();
+  });
+
+  it("StudySetup hides Recargar créditos when billing is disabled", async () => {
+    api.getAppConfig.mockResolvedValue({
+      deployment_mode: "saas",
+      auth_mode: "demo",
+      billing_enabled: false,
+      signup_bonus_credits: 5,
+    });
+    api.getCredits.mockResolvedValue(balance());
+    api.listDocuments.mockResolvedValue([
+      {
+        id: 1,
+        filename: "apuntes.pdf",
+        content_type: "application/pdf",
+        size_bytes: 1200,
+        status: "INDEXED",
+        error_message: "",
+        chunk_count: 4,
+        created_at: "2026-11-01T00:00:00Z",
+      },
+    ]);
+    render(wrap(<StudySetup />));
+
+    fireEvent.click(await screen.findByLabelText(/apuntes\.pdf/));
+    fireEvent.click(screen.getByRole("button", { name: "Continuar" }));
+    fireEvent.change(await screen.findByLabelText("Tu meta"), { target: { value: "Aprobar cálculo" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continuar" }));
+
+    expect(await screen.findByText(/Ya usaste los 5 créditos incluidos en la beta gratuita/)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Recargar créditos" })).not.toBeInTheDocument();
   });
 });
 

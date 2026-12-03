@@ -4,7 +4,8 @@ import type { OrderDTO, OrderStatus } from "../api/types";
 import { AsyncState } from "../components/AsyncState";
 import { CreditHistory } from "../components/credits/CreditChip";
 import { CreditNotice, PRICING_PATH } from "../components/credits/CreditNotice";
-import { Badge, Button, ButtonLink, Card, PageHeader, Skeleton } from "../components/ui";
+import { Alert, Badge, Button, ButtonLink, Card, PageHeader, Skeleton } from "../components/ui";
+import { useAppConfig } from "../hooks/useAppConfig";
 import { formatPrice, useOrders, useProducts } from "../hooks/useBilling";
 import { useCredits } from "../hooks/useCredits";
 import { useShowMore } from "../hooks/useShowMore";
@@ -50,12 +51,25 @@ function OrderList({ orders }: { orders: OrderDTO[] }) {
 
 /** `/cuenta` (saas): balance, credit movements and purchases. */
 export function AccountPage() {
+  const { billingEnabled, signupBonusCredits, isPending: isConfigPending } = useAppConfig();
   const credits = useCredits();
-  const orders = useOrders();
+  const orders = useOrders(billingEnabled);
 
   return (
     <section className="max-w-3xl space-y-6">
-      <PageHeader icon={UserRound} title="Cuenta" actions={<ButtonLink to={PRICING_PATH}>Comprar créditos</ButtonLink>} />
+      <PageHeader
+        icon={UserRound}
+        title="Cuenta"
+        actions={billingEnabled ? <ButtonLink to={PRICING_PATH}>Comprar créditos</ButtonLink> : undefined}
+      />
+      {!isConfigPending && !billingEnabled && (
+        <Alert tone="info" title="Beta gratuita">
+          <p>
+            Tu cuenta incluye {signupBonusCredits} {signupBonusCredits === 1 ? "crédito gratis" : "créditos gratis"} para
+            generar planes y repasos con IA. La compra de créditos adicionales está desactivada durante la beta.
+          </p>
+        </Alert>
+      )}
       <Card className="space-y-3">
         <h2 className="font-display text-lg font-bold text-text-primary">Tu saldo</h2>
         {credits.data ? (
@@ -71,23 +85,25 @@ export function AccountPage() {
           <Skeleton height={40} width="50%" />
         )}
       </Card>
-      <Card className="space-y-3">
-        <h2 className="font-display text-lg font-bold text-text-primary">Compras</h2>
-        <AsyncState
-          data={orders.data}
-          isLoading={orders.isPending}
-          isError={orders.isError}
-          isFetching={orders.isFetching}
-          onRetry={() => void orders.refetch()}
-          loadingLabel="Cargando compras"
-          loading={<Skeleton height={96} />}
-          isEmpty={(list) => list.length === 0}
-          empty={<p className="text-sm text-text-muted">Aún no has comprado créditos.</p>}
-          initialErrorMessage="No se pudieron cargar tus compras."
-        >
-          {(list) => <OrderList orders={list} />}
-        </AsyncState>
-      </Card>
+      {billingEnabled && (
+        <Card className="space-y-3">
+          <h2 className="font-display text-lg font-bold text-text-primary">Compras</h2>
+          <AsyncState
+            data={orders.data}
+            isLoading={orders.isPending}
+            isError={orders.isError}
+            isFetching={orders.isFetching}
+            onRetry={() => void orders.refetch()}
+            loadingLabel="Cargando compras"
+            loading={<Skeleton height={96} />}
+            isEmpty={(list) => list.length === 0}
+            empty={<p className="text-sm text-text-muted">Aún no has comprado créditos.</p>}
+            initialErrorMessage="No se pudieron cargar tus compras."
+          >
+            {(list) => <OrderList orders={list} />}
+          </AsyncState>
+        </Card>
+      )}
       <Card className="space-y-3">
         <h2 className="font-display text-lg font-bold text-text-primary">Movimientos de créditos</h2>
         <CreditHistory />
