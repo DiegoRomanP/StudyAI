@@ -180,9 +180,10 @@ class Settings(BaseSettings):
     S3_REGION: str = "auto"
 
     # --- Payments (fake = no charges; mercadopago = real) ----------------------
-    PAYMENT_GATEWAY: Literal["fake", "mercadopago"] = "fake"
+    PAYMENT_GATEWAY: Literal["none", "fake", "mercadopago"] = "fake"
     MP_ACCESS_TOKEN: str = ""
     MP_WEBHOOK_SECRET: str = ""
+    SIGNUP_BONUS_CREDITS: int = Field(default=5, ge=0)
     # Naive UTC: orders created before it may still be paid with a bare numeric reference. Set it to the deploy time.
     MP_LEGACY_REFERENCE_CUTOFF: datetime = datetime(2026, 12, 3)
 
@@ -196,6 +197,7 @@ class Settings(BaseSettings):
     # --- Abuse limits (saas only; see app/core/rate_limit.py) ------------------
     # Off in tests (conftest) so suites that loop over expensive endpoints are not throttled.
     RATE_LIMIT_ENABLED: bool = True
+    NEW_ACCOUNTS_PER_IP_PER_DAY: int = Field(default=20, ge=0)
     # Background tasks (indexing, plan, reinforcement) wait for a slot; see app/core/task_slots.py.
     BACKGROUND_TASK_SLOTS: int = Field(default=8, ge=1)
     BACKGROUND_TASK_SLOTS_PER_USER: int = Field(default=2, ge=1)
@@ -235,8 +237,10 @@ class Settings(BaseSettings):
             return self
         problems = []
         if self.PAYMENT_GATEWAY == "fake":
-            problems.append("PAYMENT_GATEWAY=fake regala créditos: usa mercadopago")
-        elif not (self.MP_ACCESS_TOKEN.strip() and self.MP_WEBHOOK_SECRET.strip()):
+            problems.append("PAYMENT_GATEWAY=fake regala créditos: usa mercadopago o none")
+        elif self.PAYMENT_GATEWAY == "mercadopago" and not (
+            self.MP_ACCESS_TOKEN.strip() and self.MP_WEBHOOK_SECRET.strip()
+        ):
             problems.append("PAYMENT_GATEWAY=mercadopago exige MP_ACCESS_TOKEN y MP_WEBHOOK_SECRET")
         if not (self.SUPABASE_URL.strip() and self.SUPABASE_JWKS_URL.strip()):
             problems.append("AUTH_MODE=supabase exige SUPABASE_URL y SUPABASE_JWKS_URL")
@@ -266,6 +270,10 @@ class Settings(BaseSettings):
     @property
     def is_saas(self) -> bool:
         return self.DEPLOYMENT_MODE == "saas"
+
+    @property
+    def billing_enabled(self) -> bool:
+        return self.is_saas and self.PAYMENT_GATEWAY != "none"
 
     @property
     def allows_dev_fallbacks(self) -> bool:

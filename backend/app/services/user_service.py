@@ -16,20 +16,18 @@ from app.models.user import User
 from app.repositories.user_repository import UserRepository
 from app.services.credit_service import CreditService
 
-SIGNUP_BONUS_CREDITS = 3
-NEW_ACCOUNTS_PER_IP_PER_DAY = 3
-
-
 def on_user_created(db: Session, user: User) -> None:
-    """Hook run once when a user is first provisioned: in saas, grants the 3 welcome credits.
+    """Hook run once when a user is first provisioned: in saas, grants the welcome credits.
 
     The Supabase token already means a verified email (D2). Throwaway domains get nothing, and the
     key is per normalized inbox so ``a+1@x`` / ``a.b@gmail`` aliases cannot farm the gift.
     """
-    if not get_settings().is_saas or is_disposable_email(user.email):
+    settings = get_settings()
+    bonus = settings.SIGNUP_BONUS_CREDITS
+    if not settings.is_saas or bonus <= 0 or is_disposable_email(user.email):
         return
     CreditService(db).grant(
-        user.id, delta=SIGNUP_BONUS_CREDITS, reason=CreditReason.SIGNUP_BONUS, source=CreditSource.PURCHASED,
+        user.id, delta=bonus, reason=CreditReason.SIGNUP_BONUS, source=CreditSource.PURCHASED,
         idempotency_key=f"signup_bonus:{normalize_email(user.email)}",
     )
 
@@ -44,9 +42,11 @@ def get_or_create_supabase_user(db: Session, claims: AuthClaims, client_host: st
         if owner.supabase_user_id == claims.sub:  # a concurrent first request created it just now
             return owner
         raise ConflictError("Ese correo ya pertenece a otra cuenta.", "AUTH_EMAIL_CONFLICT")
-    from app.core.rate_limit import limit_ip  # lazy: rate_limit imports api.deps, which imports this module
+    limit_per_day = get_settings().NEW_ACCOUNTS_PER_IP_PER_DAY
+    if limit_per_day > 0:
+        from app.core.rate_limit import limit_ip
 
-    limit_ip("new_account", client_host, NEW_ACCOUNTS_PER_IP_PER_DAY, 86400)
+        limit_ip("new_account", client_host, limit_per_day, 86400)
     user = User(email=claims.email, supabase_user_id=claims.sub, email_verified_at=datetime.now(timezone.utc))
     try:
         repo.save(user)

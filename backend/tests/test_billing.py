@@ -18,7 +18,7 @@ from app.models.billing import Order, PaymentEvent
 from app.models.credit_ledger import CreditLedger
 from app.models.user import User
 from app.services.billing.fake_gateway import FakeGateway
-from app.services.billing.gateway import GatewayPayment
+from app.services.billing.gateway import GatewayPayment, get_payment_gateway
 
 USER_ID = 1
 
@@ -205,4 +205,21 @@ def test_billing_is_404_in_self_hosted(client):
     assert _checkout(client).status_code == 404
     assert client.get("/billing/orders").status_code == 404
     assert client.post("/billing/webhooks/fake", content=b"{}").status_code == 404
+    assert client.post("/billing/fake/complete/1").status_code == 404
+
+
+def test_get_payment_gateway_rejects_none_and_unknown(monkeypatch):
+    for value in ("none", "stripe"):
+        monkeypatch.setattr(get_settings(), "PAYMENT_GATEWAY", value)
+        with pytest.raises(ValueError):
+            get_payment_gateway()
+
+
+def test_checkout_webhooks_and_fake_complete_are_404_when_gateway_none(client, saas, monkeypatch):
+    monkeypatch.setattr(get_settings(), "PAYMENT_GATEWAY", "none")
+    assert client.get("/billing/products").status_code == 200
+    assert client.get("/billing/orders").status_code == 200
+    assert _checkout(client).status_code == 404
+    for gw in ("none", "fake", "mercadopago"):
+        assert client.post(f"/billing/webhooks/{gw}", content=b"{}").status_code == 404
     assert client.post("/billing/fake/complete/1").status_code == 404
