@@ -97,7 +97,7 @@ describe("App routes", () => {
 
     // The highlighted word is a nested span; compare the visible text exactly (S2 copy).
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
-      /^Estudia de forma más inteligente, no más difícil\.$/,
+      /^StudyInFlow Estudia de forma más inteligente, no más difícil\.$/,
     );
     // The hero is only the headline and the CTA: no badge, subtitle or tagline around them.
     expect(screen.queryByText(/Tu aprendizaje tiene un camino/)).not.toBeInTheDocument();
@@ -129,7 +129,7 @@ describe("App routes", () => {
 
     expect(screen.getByRole("heading", { level: 1, name: "Temas clave" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Temas clave" })).toHaveAttribute("aria-current", "page");
-    await waitFor(() => expect(document.title).toBe("Temas clave | StudyAI"));
+    await waitFor(() => expect(document.title).toBe("Temas clave | StudyInFlow"));
   });
 
   it("shows a useful not-found page with a link back to Inicio", () => {
@@ -219,7 +219,7 @@ describe("App routes", () => {
     expect(screen.queryByRole("link", { name: "Saltar al contenido" })).not.toBeInTheDocument();
     expect(screen.getByRole("main")).toBeInTheDocument();
     expect(api.getDashboard).not.toHaveBeenCalled();
-    await waitFor(() => expect(document.title).toBe("Sesión de estudio | StudyAI"));
+    await waitFor(() => expect(document.title).toBe("Sesión de estudio | StudyInFlow"));
   });
 
   it("navigating from /plan/27 to /session/54 hides navigation, keeps title and focuses main", async () => {
@@ -251,7 +251,7 @@ describe("App routes", () => {
     expect(await screen.findByRole("heading", { name: "Sesión de enlace directo" })).toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "Navegación principal" })).not.toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "Navegación inferior" })).not.toBeInTheDocument();
-    await waitFor(() => expect(document.title).toBe("Sesión de estudio | StudyAI"));
+    await waitFor(() => expect(document.title).toBe("Sesión de estudio | StudyInFlow"));
     expect(screen.getByRole("main")).toHaveFocus();
   });
 
@@ -289,7 +289,7 @@ describe("App routes", () => {
     fireEvent.click(within(overflowNavigation).getByRole("link", { name: "Conectar IA" }));
 
     expect(await screen.findByRole("heading", { name: "Conectar IA" })).toBeInTheDocument();
-    await waitFor(() => expect(document.title).toBe("Conectar IA | StudyAI"));
+    await waitFor(() => expect(document.title).toBe("Conectar IA | StudyInFlow"));
     expect(screen.getByRole("main")).toHaveFocus();
     expect(screen.queryByRole("navigation", { name: "Más destinos" })).not.toBeInTheDocument();
   });
@@ -297,11 +297,11 @@ describe("App routes", () => {
   it("updates the page title and moves focus to main after an in-app route change", async () => {
     renderApp("/ruta-que-no-existe");
 
-    await waitFor(() => expect(document.title).toBe("Página no encontrada | StudyAI"));
+    await waitFor(() => expect(document.title).toBe("Página no encontrada | StudyInFlow"));
     fireEvent.click(screen.getByRole("link", { name: /volver al inicio/i }));
 
     expect(await screen.findByRole("heading", { name: "Tu camino de estudio de hoy" })).toBeInTheDocument();
-    await waitFor(() => expect(document.title).toBe("Inicio | StudyAI"));
+    await waitFor(() => expect(document.title).toBe("Inicio | StudyInFlow"));
     expect(screen.getByRole("main")).toHaveFocus();
   });
 });

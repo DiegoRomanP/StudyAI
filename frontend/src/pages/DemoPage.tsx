@@ -62,7 +62,7 @@ export function DemoPage() {
   const [section, setSection] = useState<Section>("inicio");
 
   useEffect(() => {
-    document.title = "Demostración simulada | StudyAI";
+    document.title = "Demostración simulada | StudyInFlow";
   }, []);
 
   return (
@@ -85,7 +85,7 @@ export function DemoPage() {
       </div>
 
       <header className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-4 md:px-8">
-        <Link to="/" aria-label="StudyAI, volver a la portada" className="rounded-control">
+        <Link to="/" aria-label="StudyInFlow, volver a la portada" className="rounded-control">
           <Logo />
         </Link>
         <Link to="/" className="inline-flex min-h-11 items-center gap-1.5 text-sm text-text-muted hover:text-text-primary">
@@ -466,7 +466,7 @@ function DemoProvider() {
       <Card variant="glass" className="space-y-3 text-sm text-text-muted">
         <p>
           En la demostración no se piden claves. En la app, tu clave se guarda cifrada en el servidor y
-          nunca vuelve al navegador; sin clave, StudyAI funciona en modo demo con un LLM simulado.
+          nunca vuelve al navegador; sin clave, StudyInFlow funciona en modo demo con un LLM simulado.
         </p>
         <ButtonLink to="/settings" variant="secondary">
           Ir a Conectar IA

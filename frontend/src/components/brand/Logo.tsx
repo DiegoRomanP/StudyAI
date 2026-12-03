@@ -37,7 +37,7 @@ export function Logo({
   return (
     <span className={`inline-flex items-center gap-2 ${className}`.trim()}>
       <LogoMark className={markClassName} />
-      <span className="font-display text-xl font-bold tracking-tight text-text-primary">StudyAI</span>
+      <span className="font-display text-xl font-bold tracking-tight text-text-primary">StudyInFlow</span>
     </span>
   );
 }

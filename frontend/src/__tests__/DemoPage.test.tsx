@@ -33,7 +33,7 @@ describe("DemoPage", () => {
     }
     expect(request).not.toHaveBeenCalled();
     expect(fetchSpy).not.toHaveBeenCalled();
-    expect(document.title).toBe("Demostración simulada | StudyAI");
+    expect(document.title).toBe("Demostración simulada | StudyInFlow");
   });
 
   it("tracks wrong answers locally and explains them", () => {

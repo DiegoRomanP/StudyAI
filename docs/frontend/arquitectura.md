@@ -21,6 +21,13 @@ con `AppShell chrome="focus"`: solo `<main>`, sin navegación), `/practica` (pr�
 escribe), `/temas` («Temas clave»), `/documents` («Recursos»), `/goals`, `/dashboard` («Estadísticas»),
 `/preguntas` («Mis preguntas»), `/settings` («Conectar IA», solo self_hosted), `/cuenta` y `/pago/resultado?order=` (solo saas; en self_hosted `SaasOnly` pinta `NotFoundPage`).
 
+## SEO estático y marca (`index.html` y `public/`)
+
+- `frontend/index.html` declara de forma estática (sin depender de JS y compatible con la CSP actual) los metadatos de la marca **StudyInFlow**: `<title>` (`StudyInFlow · Planificador y tutor de estudio con IA`), `<meta name="description">` encabezada por «StudyInFlow», `<link rel="canonical" href="https://studyinflow.app/">` y las etiquetas Open Graph (`og:title`, `og:description`, `og:url`, `og:type`, `og:site_name`, `og:locale`).
+- `frontend/public/robots.txt` permite el rastreo (`Allow: /`) y declara `Sitemap: https://studyinflow.app/sitemap.xml`.
+- `frontend/public/sitemap.xml` lista únicamente las rutas públicas indexables (`/`, `/demo`, `/precios`, `/terminos`, `/privacidad`, `/reclamaciones`). **Regla:** `sitemap.xml` = solo rutas públicas (nunca `/login`, `/registro`, `/recuperar`, `/restablecer` ni rutas autenticadas).
+- Cloudflare Pages sirve los archivos estáticos de `public/` antes del fallback de `_redirects` (`/* /index.html 200`), de modo que `/sitemap.xml` y `/robots.txt` devuelven XML/texto plano y no la SPA.
+
 ## Capa de autenticación (Supabase)
 
 Solo existe si `GET /config` dice `auth_mode: "supabase"` **y** hay `VITE_SUPABASE_URL` /

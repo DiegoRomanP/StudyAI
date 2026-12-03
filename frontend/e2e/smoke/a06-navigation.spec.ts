@@ -493,7 +493,7 @@ test("responsive navigation, deep links, keyboard flow and recovery work at 320p
   await page.keyboard.press("Enter");
   await expect(page.locator("#main-content")).toBeFocused();
   await expect(page.getByRole("heading", { name: "Tu camino de estudio de hoy" })).toBeVisible();
-  await expect(page).toHaveTitle("Inicio | StudyAI");
+  await expect(page).toHaveTitle("Inicio | StudyInFlow");
   const todaySession = page.getByRole("region", { name: "Sesión de hoy" });
   await expect(todaySession.getByRole("link", { name: "Comenzar sesión" })).toHaveAttribute(
     "href",
@@ -545,7 +545,7 @@ test("responsive navigation, deep links, keyboard flow and recovery work at 320p
       label: "Temas clave",
       path: "/temas",
       heading: "Temas clave",
-      title: "Temas clave | StudyAI",
+      title: "Temas clave | StudyInFlow",
       index: 0,
       expectedControls: [{ tag: "a", href: "/plan/27" }],
       readinessEvidence: [`prioritized topic: ${plan.topics[0].name}`, "plan link: /plan/27"],
@@ -557,7 +557,7 @@ test("responsive navigation, deep links, keyboard flow and recovery work at 320p
       label: "Recursos",
       path: "/documents",
       heading: "Recursos",
-      title: "Recursos | StudyAI",
+      title: "Recursos | StudyInFlow",
       index: 1,
       expectedControls: [{ tag: "button", label: "Eliminar" }],
       readinessEvidence: [`document row: ${documents[0].filename}`, "row action: Eliminar"],
@@ -571,7 +571,7 @@ test("responsive navigation, deep links, keyboard flow and recovery work at 320p
       label: "Metas",
       path: "/goals",
       heading: "Metas",
-      title: "Metas | StudyAI",
+      title: "Metas | StudyInFlow",
       index: 2,
       expectedControls: [
         { tag: "button", label: "Editar" },
@@ -590,7 +590,7 @@ test("responsive navigation, deep links, keyboard flow and recovery work at 320p
       label: "Plan",
       path: "/plan",
       heading: "Plan de estudio",
-      title: "Plan de estudio | StudyAI",
+      title: "Plan de estudio | StudyInFlow",
       index: 1,
       expectedControls: [
         { tag: "a", href: "/plan/27" },
@@ -614,7 +614,7 @@ test("responsive navigation, deep links, keyboard flow and recovery work at 320p
       label: "Práctica",
       path: "/practica",
       heading: "Práctica",
-      title: "Práctica | StudyAI",
+      title: "Práctica | StudyInFlow",
       index: 2,
       expectedControls: [{ tag: "button", label: "Difíciles" }],
       readinessEvidence: ["practice question: pollinator corridors", "filter: Difíciles"],
@@ -627,7 +627,7 @@ test("responsive navigation, deep links, keyboard flow and recovery work at 320p
       label: "Estadísticas",
       path: "/dashboard",
       heading: "Estadísticas",
-      title: "Estadísticas | StudyAI",
+      title: "Estadísticas | StudyInFlow",
       index: 3,
       expectedControls: [],
       readinessEvidence: ["weak topic: Recursos florales urbanos", "average score: 80%"],
@@ -641,7 +641,7 @@ test("responsive navigation, deep links, keyboard flow and recovery work at 320p
       label: "Conectar IA",
       path: "/settings",
       heading: "Conectar IA",
-      title: "Conectar IA | StudyAI",
+      title: "Conectar IA | StudyInFlow",
       index: 3,
       expectedControls: [
         { tag: "input", label: "sk-openai-test" },
@@ -674,7 +674,7 @@ test("responsive navigation, deep links, keyboard flow and recovery work at 320p
   await page.goto("/plan/27");
   await expect(page.getByRole("heading", { name: "Plan de navegación A06" })).toBeVisible();
   await expect(page.getByRole("button", { name: /Sesión 8:/ })).toHaveAttribute("aria-haspopup", "dialog");
-  await expect(page).toHaveTitle("Detalle del plan | StudyAI");
+  await expect(page).toHaveTitle("Detalle del plan | StudyInFlow");
   mobileLayoutEvidence.push(
     await assertMobileLayout(
       page,
@@ -702,7 +702,7 @@ test("responsive navigation, deep links, keyboard flow and recovery work at 320p
 
   await page.goto("/session/54");
   await expect(page.getByRole("heading", { name: session.topic_name })).toBeVisible();
-  await expect(page).toHaveTitle("Sesión de estudio | StudyAI");
+  await expect(page).toHaveTitle("Sesión de estudio | StudyInFlow");
   await expect(page.getByRole("button", { name: "Empezar" })).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Navegación inferior" })).toHaveCount(0);
   await expect(page.getByText("Material de estudio A06", { exact: true })).toHaveCount(0);
@@ -783,7 +783,7 @@ test("responsive navigation, deep links, keyboard flow and recovery work at 320p
 
   await page.goto("/plan/27/extra");
   await expect(page.getByRole("heading", { name: /No encontramos esa página/ })).toBeVisible();
-  await expect(page).toHaveTitle("Página no encontrada | StudyAI");
+  await expect(page).toHaveTitle("Página no encontrada | StudyInFlow");
   const unknownRouteBottomNavigation = page.getByRole("navigation", {
     name: "Navegación inferior",
   });

@@ -32,13 +32,13 @@ export function LegalLinks({ className = "" }: { className?: string }) {
 /** Frame of the public pages outside the app (pricing, legal): logo, content, legal footer. */
 export function PublicLayout({ title, children }: { title: string; children: ReactNode }) {
   useEffect(() => {
-    document.title = `${title} | StudyAI`;
+    document.title = `${title} | StudyInFlow`;
   }, [title]);
 
   return (
     <div className="flex min-h-screen flex-col">
       <header className="mx-auto flex w-full max-w-4xl items-center justify-between gap-4 px-4 py-5 md:px-8">
-        <Link to="/" aria-label="StudyAI, inicio" className="rounded-control">
+        <Link to="/" aria-label="StudyInFlow, inicio" className="rounded-control">
           <Logo />
         </Link>
         <Link to="/inicio" className="inline-flex min-h-11 items-center text-sm font-semibold text-action hover:text-action-hover">

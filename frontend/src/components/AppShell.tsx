@@ -66,11 +66,11 @@ function matchesRoute(path: string, pathname: string) {
 }
 
 function pageTitle(pathname: string) {
-  if (matchesRoute("/plan/:planId", pathname)) return "Detalle del plan | StudyAI";
-  if (matchesRoute("/session/:sessionId", pathname)) return "Sesión de estudio | StudyAI";
-  if (matchesRoute("/pago/resultado", pathname)) return "Resultado del pago | StudyAI";
+  if (matchesRoute("/plan/:planId", pathname)) return "Detalle del plan | StudyInFlow";
+  if (matchesRoute("/session/:sessionId", pathname)) return "Sesión de estudio | StudyInFlow";
+  if (matchesRoute("/pago/resultado", pathname)) return "Resultado del pago | StudyInFlow";
   const item = NAVIGATION.find((entry) => matchesRoute(entry.to, pathname));
-  return item ? `${item.title} | StudyAI` : "Página no encontrada | StudyAI";
+  return item ? `${item.title} | StudyInFlow` : "Página no encontrada | StudyInFlow";
 }
 
 function isNavigationItemActive(item: NavigationItem, pathname: string) {
@@ -81,7 +81,7 @@ function BrandLink({ className }: { className: string }) {
   return (
     <Link to={APP_HOME_PATH} className={className}>
       <LogoMark className="h-9 w-9 shrink-0" />
-      <span className="font-display text-xl font-bold tracking-tight">StudyAI</span>
+      <span className="font-display text-xl font-bold tracking-tight">StudyInFlow</span>
     </Link>
   );
 }

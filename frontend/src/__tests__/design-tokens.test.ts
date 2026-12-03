@@ -49,7 +49,7 @@ function contrastRatio(
   return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05);
 }
 
-describe("StudyAI dark design tokens", () => {
+describe("StudyInFlow dark design tokens", () => {
   it("uses the specified flow palette and accessible text, action, and focus pairs", () => {
     expect(tokenSource).toContain("color-scheme: dark");
     expect(tokenSource).toMatch(/--font-display:\s*"Manrope"/);

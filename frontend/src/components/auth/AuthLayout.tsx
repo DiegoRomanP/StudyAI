@@ -29,7 +29,7 @@ export function AuthLayout({
   const [params] = useSearchParams();
 
   useEffect(() => {
-    document.title = `${title} | StudyAI`;
+    document.title = `${title} | StudyInFlow`;
   }, [title]);
 
   if (!supabase) return <Navigate to="/inicio" replace />;
@@ -41,7 +41,7 @@ export function AuthLayout({
     <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-6 px-4 py-8">
       <Link to="/" className="flex items-center gap-3 self-center rounded-control text-text-primary">
         <LogoMark className="h-9 w-9 shrink-0" />
-        <span className="font-display text-xl font-bold tracking-tight">StudyAI</span>
+        <span className="font-display text-xl font-bold tracking-tight">StudyInFlow</span>
       </Link>
       <Card className="space-y-5">
         <div className="space-y-1">

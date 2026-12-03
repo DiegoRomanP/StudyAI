@@ -75,6 +75,10 @@ excelente (LCP 100–344 ms; con 4× CPU + Slow 4G, LCP 1,45–2,25 s). El únic
 Sesión) está corregido en `SafeMarkdown`. No se probó: LLM real, PDF, `npm run test:e2e`, Firefox/WebKit,
 320 px, lector de pantalla real.
 
+## 6. Rebrand visible a StudyInFlow y SEO estático (2026-12-03)
+
+Se ejecutó el rebrand visible completo de «StudyAI» a **StudyInFlow** en la interfaz y en los mensajes de error orientados al usuario, manteniendo intactos los identificadores internos de código, paquetes y rutas de almacenamiento (`plans/Seo_Marca_StudyInFlow.md`). Además se incorporaron metadatos estáticos de marca en `frontend/index.html` (`<title>`, meta description, `<link rel="canonical">` y Open Graph) junto con `frontend/public/sitemap.xml` (solo rutas públicas indexables) y `frontend/public/robots.txt` para que los buscadores indexen la marca sin depender de JS.
+
 ## Pendientes que sobreviven
 
 - Cerrar `PEN-01/02/03` y la paridad formal con Penpot (o declararla innecesaria tras el rediseño «flow»).
