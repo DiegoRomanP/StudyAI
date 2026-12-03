@@ -44,3 +44,5 @@ class CreditLedger(TimestampMixin, Base):
     # Spendable total (purchased + valid pass credits) right after this movement.
     balance_after: Mapped[int] = mapped_column(Integer)
     idempotency_key: Mapped[str] = mapped_column(String(255), unique=True)
+    actor_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    note: Mapped[str | None] = mapped_column(String(255), nullable=True)

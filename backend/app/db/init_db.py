@@ -103,6 +103,7 @@ def _create_schema() -> None:
     _ensure_free_ai_assistant_column()
     _ensure_free_ai_grading_column()
     _ensure_user_auth_columns()
+    _ensure_admin_and_ledger_audit_columns()
     _ensure_credit_columns()
     _ensure_goal_deleted_at_column()
     _ensure_goal_exam_date_column()
@@ -214,6 +215,11 @@ def _ensure_user_auth_columns() -> None:
     if "users" in inspect(engine).get_table_names():
         with engine.begin() as conn:
             conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_users_supabase_user_id ON users (supabase_user_id)"))
+
+
+def _ensure_admin_and_ledger_audit_columns() -> None:
+    _add_missing_columns("users", {"is_admin": "BOOLEAN NOT NULL DEFAULT FALSE"})
+    _add_missing_columns("credit_ledger", {"actor_user_id": "INTEGER", "note": "VARCHAR(255)"})
 
 
 def _ensure_credit_columns() -> None:

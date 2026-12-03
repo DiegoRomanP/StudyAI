@@ -459,7 +459,176 @@ export interface ComplaintCreate {
   request: string;
 }
 
+export interface AccountProfileDTO {
+  id: number;
+  email: string;
+  is_admin: boolean;
+  created_at: string;
+}
+
 export interface ComplaintReceiptDTO {
   code: string;
   created_at: string;
+}
+
+// Admin (requires is_admin in DB)
+export type PaymentGatewayName = "mercadopago" | "culqi" | "fake";
+
+export interface AdminOverviewUsersDTO {
+  total: number;
+  new: number;
+  verified: number;
+  active_pass: number;
+  paid_users: number;
+}
+
+export interface AdminOverviewPlansDTO {
+  total: number;
+  processing: number;
+  ready: number;
+  failed: number;
+  failure_rate: number;
+}
+
+export interface AdminOverviewLLMModelRowDTO {
+  provider: string;
+  model: string;
+  calls: number;
+  failed_calls: number;
+  input_tokens: number;
+  output_tokens: number;
+  cached_input_tokens: number;
+  cost_usd: number;
+}
+
+export interface AdminOverviewDailyPointDTO {
+  date: string;
+  calls: number;
+  failed_calls: number;
+  cost_usd: number;
+  new_users: number;
+  plans_created: number;
+}
+
+export interface AdminOverviewLLMDTO {
+  calls: number;
+  failed_calls: number;
+  input_tokens: number;
+  output_tokens: number;
+  cached_input_tokens: number;
+  cost_usd: number;
+  avg_cost_per_plan_usd: number;
+  avg_cost_per_reinforcement_usd: number;
+  by_model: AdminOverviewLLMModelRowDTO[];
+  daily: AdminOverviewDailyPointDTO[];
+}
+
+export interface AdminOverviewCreditsDTO {
+  total_purchased_balance: number;
+  total_pass_balance: number;
+  granted_in_period: number;
+  spent_in_period: number;
+  admin_adjusted_in_period: number;
+}
+
+export interface AdminOverviewOrdersDTO {
+  paid_count: number;
+  pending_count: number;
+  failed_count: number;
+  revenue_cents: number;
+  currency: string;
+}
+
+export interface AdminOverviewDTO {
+  days: number;
+  users: AdminOverviewUsersDTO;
+  plans: AdminOverviewPlansDTO;
+  llm_usage: AdminOverviewLLMDTO;
+  credits: AdminOverviewCreditsDTO;
+  orders: AdminOverviewOrdersDTO;
+}
+
+export interface AdminUserRowDTO {
+  id: number;
+  email: string;
+  is_admin: boolean;
+  email_verified_at: string | null;
+  created_at: string;
+  credit_balance: number;
+  pass_credits: number;
+  pass_expires_at: string | null;
+  tier: CreditTier;
+  plans_ready: number;
+  plans_failed: number;
+  llm_cost_usd: number;
+  paid_orders_count: number;
+  total_spent_cents: number;
+}
+
+export interface AdminUsersPageDTO {
+  items: AdminUserRowDTO[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface AdminCreditLedgerEntryDTO {
+  id: number;
+  delta: number;
+  reason: CreditReason;
+  source: CreditSource;
+  reference_type: "plan" | "session" | "order" | null;
+  reference_id: number | null;
+  balance_after: number;
+  actor_user_id: number | null;
+  note: string | null;
+  created_at: string;
+}
+
+export interface AdminUserOrderSummaryDTO {
+  id: number;
+  product_code: string;
+  status: OrderStatus;
+  amount_cents: number;
+  currency: string;
+  gateway: PaymentGatewayName;
+  created_at: string;
+  paid_at: string | null;
+}
+
+export interface AdminUserPlanSummaryDTO {
+  id: number;
+  title: string;
+  status: PlanStatus;
+  created_at: string;
+}
+
+export interface AdminUserLLMTotalsDTO {
+  calls: number;
+  failed_calls: number;
+  input_tokens: number;
+  output_tokens: number;
+  cached_input_tokens: number;
+  cost_usd: number;
+}
+
+export interface AdminUserDetailDTO {
+  user: AdminUserRowDTO;
+  ledger: AdminCreditLedgerEntryDTO[];
+  orders: AdminUserOrderSummaryDTO[];
+  plans: AdminUserPlanSummaryDTO[];
+  llm_totals: AdminUserLLMTotalsDTO;
+}
+
+export interface AdminCreditAdjustRequest {
+  delta: number;
+  note: string;
+  idempotency_key: string;
+}
+
+export interface AdminCreditAdjustResponse {
+  ledger_entry: AdminCreditLedgerEntryDTO;
+  credit_balance: number;
+  pass_credits: number;
+  total_credits: number;
 }

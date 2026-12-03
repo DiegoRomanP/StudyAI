@@ -202,6 +202,17 @@ paths:
         "403": { $ref: "#/components/responses/PlanLimitReached" }
         "404": { description: Meta no encontrada }
 
+  /account/me:
+    get:
+      summary: Perfil básico de la cuenta autenticada (incluye flag is_admin)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AccountProfile" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
   /account/credits:
     get:
       summary: Saldo de créditos, nivel y límites del usuario
@@ -1094,6 +1105,76 @@ paths:
         "400": { description: El proveedor no admite descubrimiento de modelos }
         "502": { description: Ollama no está disponible o devolvió una respuesta inválida }
 
+  /admin/overview:
+    get:
+      summary: Métricas operativas agregadas (usuarios, planes, LLM, créditos y órdenes)
+      parameters:
+        - { name: days, in: query, required: false, schema: { type: integer, enum: [0, 7, 30, 90], default: 30 } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminOverview" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/AdminRequired" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /admin/users:
+    get:
+      summary: Lista paginada de usuarios con métricas agregadas
+      parameters:
+        - { name: q, in: query, required: false, schema: { type: string, default: "" } }
+        - { name: limit, in: query, required: false, schema: { type: integer, default: 50, minimum: 1, maximum: 200 } }
+        - { name: offset, in: query, required: false, schema: { type: integer, default: 0, minimum: 0 } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminUsersPage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/AdminRequired" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /admin/users/{user_id}:
+    get:
+      summary: Detalle operativo de un usuario (sin secretos ni contenido privado de estudio)
+      parameters:
+        - { name: user_id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminUserDetail" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/AdminRequired" }
+        "404": { description: Usuario no encontrado }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /admin/users/{user_id}/credits/adjust:
+    post:
+      summary: Abono o descuento manual atómico e idempotente de créditos
+      parameters:
+        - { name: user_id, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AdminCreditAdjustRequest" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminCreditAdjustResponse" }
+        "400": { description: Saldo insuficiente para el descuento o validación de negocio }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/AdminRequired" }
+        "404": { description: Usuario no encontrado }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
 components:
   responses:
     RateLimited:
@@ -1156,6 +1237,16 @@ components:
               - type: object
                 properties:
                   code: { type: string, example: PLAN_LIMIT_REACHED }
+    AdminRequired:
+      description: 403 ADMIN_REQUIRED. El usuario autenticado no tiene rol administrador en BD.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/ApiError"
+              - type: object
+                properties:
+                  code: { type: string, example: ADMIN_REQUIRED }
   schemas:
     AssistantMessage:
       type: object
@@ -2573,3 +2664,187 @@ components:
         upstream_status: { type: integer, nullable: true }
         retryable: { type: boolean }
         retry_after_seconds: { type: number, nullable: true }
+    AccountProfile:
+      type: object
+      required: [id, email, is_admin, created_at]
+      properties:
+        id: { type: integer }
+        email: { type: string }
+        is_admin: { type: boolean }
+        created_at: { type: string, format: date-time }
+    AdminOverviewUsers:
+      type: object
+      required: [total, new, verified, active_pass, paid_users]
+      properties:
+        total: { type: integer }
+        new: { type: integer }
+        verified: { type: integer }
+        active_pass: { type: integer }
+        paid_users: { type: integer }
+    AdminOverviewPlans:
+      type: object
+      required: [total, processing, ready, failed, failure_rate]
+      properties:
+        total: { type: integer }
+        processing: { type: integer }
+        ready: { type: integer }
+        failed: { type: integer }
+        failure_rate: { type: number }
+    AdminOverviewLLMModelRow:
+      type: object
+      required: [provider, model, calls, failed_calls, input_tokens, output_tokens, cached_input_tokens, cost_usd]
+      properties:
+        provider: { type: string }
+        model: { type: string }
+        calls: { type: integer }
+        failed_calls: { type: integer }
+        input_tokens: { type: integer }
+        output_tokens: { type: integer }
+        cached_input_tokens: { type: integer }
+        cost_usd: { type: number }
+    AdminOverviewDailyPoint:
+      type: object
+      required: [date, calls, failed_calls, cost_usd, new_users, plans_created]
+      properties:
+        date: { type: string, format: date }
+        calls: { type: integer }
+        failed_calls: { type: integer }
+        cost_usd: { type: number }
+        new_users: { type: integer }
+        plans_created: { type: integer }
+    AdminOverviewLLM:
+      type: object
+      required: [calls, failed_calls, input_tokens, output_tokens, cached_input_tokens, cost_usd, avg_cost_per_plan_usd, avg_cost_per_reinforcement_usd, by_model, daily]
+      properties:
+        calls: { type: integer }
+        failed_calls: { type: integer }
+        input_tokens: { type: integer }
+        output_tokens: { type: integer }
+        cached_input_tokens: { type: integer }
+        cost_usd: { type: number }
+        avg_cost_per_plan_usd: { type: number }
+        avg_cost_per_reinforcement_usd: { type: number }
+        by_model: { type: array, items: { $ref: "#/components/schemas/AdminOverviewLLMModelRow" } }
+        daily: { type: array, items: { $ref: "#/components/schemas/AdminOverviewDailyPoint" } }
+    AdminOverviewCredits:
+      type: object
+      required: [total_purchased_balance, total_pass_balance, granted_in_period, spent_in_period, admin_adjusted_in_period]
+      properties:
+        total_purchased_balance: { type: integer }
+        total_pass_balance: { type: integer }
+        granted_in_period: { type: integer }
+        spent_in_period: { type: integer }
+        admin_adjusted_in_period: { type: integer }
+    AdminOverviewOrders:
+      type: object
+      required: [paid_count, pending_count, failed_count, revenue_cents, currency]
+      properties:
+        paid_count: { type: integer }
+        pending_count: { type: integer }
+        failed_count: { type: integer }
+        revenue_cents: { type: integer }
+        currency: { type: string }
+    AdminOverview:
+      type: object
+      required: [days, users, plans, llm_usage, credits, orders]
+      properties:
+        days: { type: integer }
+        users: { $ref: "#/components/schemas/AdminOverviewUsers" }
+        plans: { $ref: "#/components/schemas/AdminOverviewPlans" }
+        llm_usage: { $ref: "#/components/schemas/AdminOverviewLLM" }
+        credits: { $ref: "#/components/schemas/AdminOverviewCredits" }
+        orders: { $ref: "#/components/schemas/AdminOverviewOrders" }
+    AdminUserRow:
+      type: object
+      required: [id, email, is_admin, email_verified_at, created_at, credit_balance, pass_credits, pass_expires_at, tier, plans_ready, plans_failed, llm_cost_usd, paid_orders_count, total_spent_cents]
+      properties:
+        id: { type: integer }
+        email: { type: string }
+        is_admin: { type: boolean }
+        email_verified_at: { type: string, format: date-time, nullable: true }
+        created_at: { type: string, format: date-time }
+        credit_balance: { type: integer }
+        pass_credits: { type: integer }
+        pass_expires_at: { type: string, format: date-time, nullable: true }
+        tier: { type: string, enum: [free, credits, pass] }
+        plans_ready: { type: integer }
+        plans_failed: { type: integer }
+        llm_cost_usd: { type: number }
+        paid_orders_count: { type: integer }
+        total_spent_cents: { type: integer }
+    AdminUsersPage:
+      type: object
+      required: [items, total, limit, offset]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/AdminUserRow" } }
+        total: { type: integer }
+        limit: { type: integer }
+        offset: { type: integer }
+    AdminCreditLedgerEntry:
+      type: object
+      required: [id, delta, reason, source, balance_after, actor_user_id, note, created_at]
+      properties:
+        id: { type: integer }
+        delta: { type: integer }
+        reason: { type: string, enum: [signup_bonus, purchase, pass_grant, plan, reinforcement, refund, admin_adjustment, expiration] }
+        source: { type: string, enum: [purchased, pass] }
+        reference_type: { type: string, nullable: true }
+        reference_id: { type: integer, nullable: true }
+        balance_after: { type: integer }
+        actor_user_id: { type: integer, nullable: true }
+        note: { type: string, nullable: true }
+        created_at: { type: string, format: date-time }
+    AdminUserOrderSummary:
+      type: object
+      required: [id, product_code, status, amount_cents, currency, gateway, created_at, paid_at]
+      properties:
+        id: { type: integer }
+        product_code: { type: string }
+        status: { type: string, enum: [pending, paid, failed, refunded] }
+        amount_cents: { type: integer }
+        currency: { type: string }
+        gateway: { type: string, enum: [mercadopago, culqi, fake] }
+        created_at: { type: string, format: date-time }
+        paid_at: { type: string, format: date-time, nullable: true }
+    AdminUserPlanSummary:
+      type: object
+      required: [id, title, status, created_at]
+      properties:
+        id: { type: integer }
+        title: { type: string }
+        status: { type: string, enum: [PROCESSING, READY, FAILED] }
+        created_at: { type: string, format: date-time }
+    AdminUserLLMTotals:
+      type: object
+      required: [calls, failed_calls, input_tokens, output_tokens, cached_input_tokens, cost_usd]
+      properties:
+        calls: { type: integer }
+        failed_calls: { type: integer }
+        input_tokens: { type: integer }
+        output_tokens: { type: integer }
+        cached_input_tokens: { type: integer }
+        cost_usd: { type: number }
+    AdminUserDetail:
+      type: object
+      required: [user, ledger, orders, plans, llm_totals]
+      properties:
+        user: { $ref: "#/components/schemas/AdminUserRow" }
+        ledger: { type: array, items: { $ref: "#/components/schemas/AdminCreditLedgerEntry" } }
+        orders: { type: array, items: { $ref: "#/components/schemas/AdminUserOrderSummary" } }
+        plans: { type: array, items: { $ref: "#/components/schemas/AdminUserPlanSummary" } }
+        llm_totals: { $ref: "#/components/schemas/AdminUserLLMTotals" }
+    AdminCreditAdjustRequest:
+      type: object
+      required: [delta, note, idempotency_key]
+      properties:
+        delta: { type: integer, description: "Entero distinto de cero (+ abono, - descuento)" }
+        note: { type: string, minLength: 3, maxLength: 255 }
+        idempotency_key: { type: string, minLength: 1, maxLength: 200 }
+    AdminCreditAdjustResponse:
+      type: object
+      required: [ledger_entry, credit_balance, pass_credits, total_credits]
+      properties:
+        ledger_entry: { $ref: "#/components/schemas/AdminCreditLedgerEntry" }
+        credit_balance: { type: integer }
+        pass_credits: { type: integer }
+        total_credits: { type: integer }

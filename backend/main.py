@@ -17,6 +17,7 @@ from app.core.exceptions import (
     AuthenticationError,
     ConflictError,
     DailyLimitError,
+    ForbiddenError,
     InsufficientCreditsError,
     LLMError,
     NotFoundError,
@@ -142,6 +143,10 @@ def _register_exception_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(PlanLimitError)
     async def _plan_limit(_: Request, exc: PlanLimitError) -> JSONResponse:
+        return JSONResponse(status_code=403, content={"detail": str(exc), "code": exc.code})
+
+    @app.exception_handler(ForbiddenError)
+    async def _forbidden(_: Request, exc: ForbiddenError) -> JSONResponse:
         return JSONResponse(status_code=403, content={"detail": str(exc), "code": exc.code})
 
     @app.exception_handler(WebhookError)

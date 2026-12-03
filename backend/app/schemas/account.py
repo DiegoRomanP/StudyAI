@@ -10,6 +10,15 @@ from pydantic import BaseModel, ConfigDict
 from app.models.credit_ledger import CreditReason, CreditSource
 
 
+class AccountProfileResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    email: str
+    is_admin: bool
+    created_at: datetime
+
+
 class CreditBalanceResponse(BaseModel):
     purchased: int
     pass_credits: int

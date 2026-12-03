@@ -64,6 +64,7 @@ def test_postgres_enum_backfill_runs_after_create_all_and_commits(monkeypatch):
         "_ensure_free_ai_assistant_column",
         "_ensure_free_ai_grading_column",
         "_ensure_user_auth_columns",
+        "_ensure_admin_and_ledger_audit_columns",
         "_ensure_credit_columns",
         "_ensure_goal_deleted_at_column",
         "_ensure_goal_exam_date_column",
