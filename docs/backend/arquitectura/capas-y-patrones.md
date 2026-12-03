@@ -82,8 +82,8 @@ Antes de añadir lógica nueva, busca la existente (el mapa de abajo cubre lo qu
 
 El límite se aplica en las **rutas**, no en los services: `routes/documents.py` (subida), `routes/plans.py`
 (generar y reanudar) y `routes/sessions.py` (refuerzo) encolan `add_task(task_slots.run, user.id, tarea, ...)`
-en vez de la tarea directa. `TaskSlots.run` reserva uno de `BACKGROUND_TASK_SLOTS` (8) huecos globales y de
+en vez de la tarea directa. `task_slots.run` (async) reserva uno de `BACKGROUND_TASK_SLOTS` (8) huecos globales y de
 `BACKGROUND_TASK_SLOTS_PER_USER` (2) por usuario. Sin hueco, la tarea **espera en cola** (no se rechaza): el
-documento/plan/refuerzo sigue en su estado de proceso, la espera no tiene sesión de BD abierta y ocupa un hilo
-del threadpool mientras espera. Como el rate limit, vive en memoria del proceso (válido con un solo worker).
+documento/plan/refuerzo sigue en su estado de proceso y la espera (sondeo cada 0,2 s en el event loop) no
+abre sesión de BD ni ocupa hilo del threadpool; la tarea solo entra al threadpool cuando tiene hueco. Como el rate limit, vive en memoria del proceso (válido con un solo worker).
 Una ruta nueva que lance trabajo de fondo debe encolarlo igual.

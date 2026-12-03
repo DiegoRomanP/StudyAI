@@ -303,3 +303,11 @@ def test_numeric_reference_accepted_for_orders_before_cutoff(client, mp):
     _notify(client, "711", _sign("711"))
     assert client.get(f"/billing/orders/{order_id}").json()["status"] == "paid"
     assert _user()[0] == 10
+
+
+def test_legacy_cutoff_is_configurable(client, mp, monkeypatch):
+    monkeypatch.setattr(get_settings(), "MP_LEGACY_REFERENCE_CUTOFF", datetime(2999, 1, 1))
+    order_id = _checkout(client, mp)
+    _payment(mp, "712", order_id, reference=str(order_id))
+    _notify(client, "712", _sign("712"))
+    assert client.get(f"/billing/orders/{order_id}").json()["status"] == "paid"

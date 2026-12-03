@@ -18,6 +18,7 @@ from datetime import datetime, timezone
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.exceptions import ConflictError, NotFoundError
 from app.core.logging import get_logger
 from app.models.billing import Order, OrderStatus, PaymentEvent, PaymentGatewayName, Product, ProductKind
@@ -27,7 +28,6 @@ from app.services.billing.gateway import GatewayPayment, PaymentGateway
 from app.services.credit_service import CreditService
 
 logger = get_logger(__name__)
-LEGACY_REFERENCE_CUTOFF = datetime(2026, 12, 3)  # naive UTC: deploy date of the prefixed references
 
 
 def _now() -> datetime:
@@ -128,7 +128,8 @@ class BillingService:
         if order is None:
             logger.warning("Payment %s does not reference one of our orders; ignored", payment.id)
             return
-        if payment.legacy_reference and order.created_at.replace(tzinfo=None) >= LEGACY_REFERENCE_CUTOFF:
+        cutoff = get_settings().MP_LEGACY_REFERENCE_CUTOFF
+        if payment.legacy_reference and order.created_at.replace(tzinfo=None) >= cutoff:
             logger.warning("Payment %s uses a bare reference for new order %s; ignored", payment.id, order.id)
             return
         if payment.status != "approved":

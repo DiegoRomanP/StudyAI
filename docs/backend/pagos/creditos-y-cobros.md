@@ -131,7 +131,8 @@ de red o HTTP ≥ 400 → `PaymentGatewayError` (502 `PAYMENT_GATEWAY_ERROR`) si
    (`grant` para paquetes, `grant_pass` para el pase) confirma ambas cosas en **una** transacción. Dos
    eventos distintos del mismo pago acreditan una vez.
    Solo valen referencias `studyai-order-{id}`; una numérica sin prefijo (formato antiguo) solo para órdenes
-   creadas antes de `LEGACY_REFERENCE_CUTOFF` (`billing_service.py`, 2026-12-03 UTC); cualquier otra se ignora
+   creadas antes de `MP_LEGACY_REFERENCE_CUTOFF` (setting, UTC sin zona, por defecto 2026-12-03; ponlo a la hora
+   del despliegue); cualquier otra se ignora
    con un log.
 5. **Reembolso o contracargo** (MP `refunded` / `charged_back` → `refunded`) del pago que acreditó una orden
    `paid` (`payment.id == order.gateway_payment_id`): `claim_refunded` (`paid → refunded`, UPDATE condicional)

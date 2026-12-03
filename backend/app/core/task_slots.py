@@ -1,37 +1,38 @@
-"""Concurrency cap for background tasks: a task waits for a free slot (per user, then global) instead of failing."""
+"""Concurrency cap for background tasks: a task waits for a free slot (per user and global) without holding a thread."""
 
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from collections.abc import Callable
 from functools import lru_cache
 
+import anyio
+from starlette.concurrency import run_in_threadpool
+
 from app.core.config import get_settings
+
+POLL_SECONDS = 0.2
 
 
 class TaskSlots:
     def __init__(self, *, total: int, per_user: int) -> None:
-        self._total = threading.BoundedSemaphore(total)
+        self._total = total
         self._per_user = per_user
         self._busy: dict[int, int] = {}
-        self._changed = threading.Condition()
+        self._lock = threading.Lock()
 
-    @contextmanager
-    def slot(self, user_id: int) -> Iterator[None]:
-        # Per-user slot first, so a user queued behind their own tasks never holds a global one.
-        with self._changed:
-            self._changed.wait_for(lambda: self._busy.get(user_id, 0) < self._per_user)
+    def try_acquire(self, user_id: int) -> bool:
+        with self._lock:
+            if sum(self._busy.values()) >= self._total or self._busy.get(user_id, 0) >= self._per_user:
+                return False
             self._busy[user_id] = self._busy.get(user_id, 0) + 1
-        try:
-            with self._total:
-                yield
-        finally:
-            with self._changed:
-                self._busy[user_id] -= 1
-                if not self._busy[user_id]:
-                    del self._busy[user_id]
-                self._changed.notify_all()
+            return True
+
+    def release(self, user_id: int) -> None:
+        with self._lock:
+            self._busy[user_id] -= 1
+            if not self._busy[user_id]:
+                del self._busy[user_id]
 
 
 @lru_cache
@@ -40,6 +41,12 @@ def _slots() -> TaskSlots:
     return TaskSlots(total=settings.BACKGROUND_TASK_SLOTS, per_user=settings.BACKGROUND_TASK_SLOTS_PER_USER)
 
 
-def run(user_id: int, task: Callable[..., object], *args: object) -> None:
-    with _slots().slot(user_id):
-        task(*args)
+async def run(user_id: int, task: Callable[..., object], *args: object) -> None:
+    slots = _slots()
+    # Polling is loop-agnostic and keeps queued tasks off the shared threadpool that serves requests.
+    while not slots.try_acquire(user_id):
+        await anyio.sleep(POLL_SECONDS)
+    try:
+        await run_in_threadpool(task, *args)
+    finally:
+        slots.release(user_id)

@@ -7,6 +7,7 @@ directly (Twelve-Factor config). Values are validated once at import time.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from functools import lru_cache
 import math
 from pathlib import Path
@@ -182,6 +183,8 @@ class Settings(BaseSettings):
     PAYMENT_GATEWAY: Literal["fake", "mercadopago"] = "fake"
     MP_ACCESS_TOKEN: str = ""
     MP_WEBHOOK_SECRET: str = ""
+    # Naive UTC: orders created before it may still be paid with a bare numeric reference. Set it to the deploy time.
+    MP_LEGACY_REFERENCE_CUTOFF: datetime = datetime(2026, 12, 3)
 
     # --- Study session tuning ------------------------------------------------
     # Ebbinghaus-inspired review offsets (days) used when scheduling sessions.
