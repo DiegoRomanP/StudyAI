@@ -142,6 +142,7 @@ class Settings(BaseSettings):
     PDF_MAX_IMAGES: int = Field(default=20, ge=0)
     # Uploads with more pages are refused (parsing and embedding cost grow with every page).
     MAX_PDF_PAGES: int = Field(default=200, ge=1)
+    PDF_PARSE_TIMEOUT_SECONDS: float = Field(default=120, gt=0)
     VISUALS_PER_PLAN: int = Field(default=4, ge=0, le=12)
 
     # --- App -----------------------------------------------------------------
