@@ -15,6 +15,7 @@ despliegue SaaS. Complementa [saas-produccion.md](saas-produccion.md) y `plans/S
 | Resend solo como **SMTP de Supabase Auth** | Se usa para el correo de verificación y la recuperación de contraseña. **No interviene en los cobros.** |
 | Login con Google + correo y contraseña | Google ya verifica el email. El registro por correo exige SMTP propio porque el de Supabase por defecto está muy limitado. |
 | No desactivar la verificación de correo | El bono de registro se puede abusar con cuentas falsas (ver plan SaaS). |
+| Mantener CAPTCHA / Turnstile desactivado en Supabase | El frontend aún no implementa Cloudflare Turnstile (`captchaToken`); activarlo en el panel rompería el registro y login por correo. Se habilitará junto con el soporte cliente en una fase posterior. |
 
 ## Valores de configuración (no secretos)
 
@@ -49,6 +50,7 @@ despliegue SaaS. Complementa [saas-produccion.md](saas-produccion.md) y `plans/S
 
 ## Gotchas vistos
 
+- **NO activar CAPTCHA / Cloudflare Turnstile en Supabase todavía** (*Authentication → Bot and Abuse Protection / Attack Protection*). Mientras el frontend no integre el widget Turnstile y envíe `captchaToken`, activarlo en el panel de Supabase rechazará las altas, inicios de sesión y recuperaciones por correo. Debe permanecer desactivado hasta implementar soporte en el cliente en una fase posterior.
 - **Supabase → Users: «password authentication failed for user "postgres"» (28P01).** Problema de la
   contraseña de la base de datos, no del login. Esperar unos minutos; si persiste, *Project Settings →
   Database → Reset database password* y actualizar `DATABASE_URL` en el `.env` si el backend la usa.
