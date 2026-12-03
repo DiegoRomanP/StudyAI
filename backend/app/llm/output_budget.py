@@ -21,6 +21,7 @@ OUTPUT_BUDGETS: dict[str, int] = {
     "session_content": 4096,
     "assistant_chat": 1024,
     "image_description": 512,
+    "assessment_grading": 2048,
 }
 MAX_OUTPUT_BUDGET = 8192
 

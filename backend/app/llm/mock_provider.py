@@ -133,6 +133,7 @@ class MockLLMProvider(LLMProvider):
             "topic_analysis": self._topics,
             "session_plan": self._sessions,
             "session_content": self._session_content,
+            "assessment_grading": self._grade_assessment,
         }.get(kind)
         if handler is None:
             return json.dumps({"note": "mock", "kind": kind})
@@ -484,6 +485,114 @@ class MockLLMProvider(LLMProvider):
             "flashcards": flashcards,
             "multiple_choice": multiple_choice,
         }
+
+    def _grade_assessment(self, ctx: dict) -> dict:
+        evaluations = []
+        for item in ctx.get("items") or []:
+            answer = str(item.get("student_answer") or "")
+            exemplar = str(item.get("exemplar") or "")
+            criteria = item.get("rubric_criteria") or []
+            answer_tokens = _keyword_tokens(answer)
+            exemplar_tokens = _keyword_tokens(exemplar)
+
+            criterion_grades = []
+            weak_points = []
+            criterion_scores = []
+            for criterion in criteria:
+                cid = str(criterion.get("criterion_id") or "")
+                desc = str(criterion.get("description") or "")
+                descriptors = " ".join(str(d) for d in (criterion.get("descriptors") or []))
+                ref_tokens = _keyword_tokens(f"{desc} {descriptors}") | exemplar_tokens
+                if ref_tokens:
+                    overlap = len(answer_tokens & ref_tokens)
+                    c_score = round(min(100.0, (overlap / max(1, min(len(ref_tokens), 4))) * 100.0), 1)
+                else:
+                    c_score = 75.0 if len(answer.strip()) >= 20 else 35.0
+                met = c_score >= 60.0
+                criterion_scores.append(c_score)
+                if not met and desc:
+                    weak_points.append(f"Reforzar: {desc}")
+                criterion_grades.append(
+                    {
+                        "criterion_id": cid,
+                        "score": c_score,
+                        "met": met,
+                        "comment": (
+                            "Criterio cubierto en la respuesta simulada."
+                            if met
+                            else f"Falta desarrollar mejor: {desc or cid}."
+                        ),
+                    }
+                )
+
+            if criterion_scores:
+                score = round(sum(criterion_scores) / len(criterion_scores), 1)
+            elif exemplar_tokens:
+                overlap = len(answer_tokens & exemplar_tokens)
+                score = round(min(100.0, (overlap / max(1, min(len(exemplar_tokens), 5))) * 100.0), 1)
+            else:
+                score = 75.0 if len(answer.strip()) >= 20 else 35.0
+
+            if score < 60.0 and not weak_points:
+                weak_points.append("Ampliar la explicación con los conceptos clave del tema.")
+
+            feedback = (
+                "Evaluación simulada (modo demo): buen manejo de los conceptos clave."
+                if score >= 60.0
+                else "Evaluación simulada (modo demo): tu respuesta es un buen punto de partida, "
+                "pero conviene reforzar los puntos señalados."
+            )
+            evaluations.append(
+                {
+                    "question_id": str(item.get("question_id") or ""),
+                    "score": score,
+                    "feedback": feedback,
+                    "weak_points": weak_points,
+                    "criterion_grades": criterion_grades,
+                    "simulated": True,
+                }
+            )
+        return {"evaluations": evaluations}
+
+
+_STOPWORDS = frozenset(
+    {
+        "para",
+        "como",
+        "sobre",
+        "entre",
+        "desde",
+        "hasta",
+        "donde",
+        "cuando",
+        "esta",
+        "este",
+        "estos",
+        "estas",
+        "unos",
+        "unas",
+        "cada",
+        "todo",
+        "toda",
+        "todos",
+        "todas",
+        "pero",
+        "porque",
+        "pues",
+        "cual",
+        "cuales",
+        "algo",
+        "otra",
+        "otro",
+    }
+)
+
+
+def _keyword_tokens(text: str) -> set[str]:
+    normalized = unicodedata.normalize("NFKD", text).casefold()
+    ascii_text = "".join(ch for ch in normalized if not unicodedata.combining(ch))
+    words = ["".join(ch for ch in part if ch.isalnum()) for part in ascii_text.split()]
+    return {w for w in words if len(w) >= 4 and w not in _STOPWORDS}
 
 
 def _assistant_reply(ctx: dict) -> str:
