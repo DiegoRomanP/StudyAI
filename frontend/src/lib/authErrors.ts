@@ -15,5 +15,7 @@ export function authErrorMessage(error: { code?: string } | null | undefined): s
 
 /** Only in-app paths: an external `next` would turn the login into an open redirect. */
 export function safeNext(next: string | null): string {
-  return next && next.startsWith("/") && !next.startsWith("//") ? next : "/inicio";
+  if (!next?.startsWith("/") || [...next].some((c) => c === "\\" || c < " " || c === "\x7f")) return "/inicio";
+  const url = new URL(next, window.location.origin);
+  return url.origin === window.location.origin ? url.pathname + url.search + url.hash : "/inicio";
 }
