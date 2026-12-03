@@ -18,7 +18,7 @@ OLLAMA_CHAT_PROFILE = RequestProfile(
     token_limit_parameter="max_tokens",
     test_max_tokens=32,
     requires_usage=False,
-    json_response_kinds=frozenset({"topic_analysis", "session_plan", "session_content"}),
+    json_response_kinds=frozenset({"topic_analysis", "session_plan", "session_content", "assessment_grading"}),
     # Reasoning tokens count against max_tokens and the JSON tasks do not need them.
     extra_parameters=MappingProxyType({"reasoning_effort": "none"}),
 )
@@ -66,6 +66,7 @@ class OllamaDefinition(ProviderDefinition):
             requires_request_pacing=False,
             request_profile=self.request_profile(model),
             provider=self.meta.provider.value,
+            allow_private_peers=True,
         )
 
     def list_models(self) -> list[OllamaModel]:

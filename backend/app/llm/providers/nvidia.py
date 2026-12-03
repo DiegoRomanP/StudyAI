@@ -33,7 +33,7 @@ class NvidiaDefinition(ProviderDefinition):
         super().validate_model(model)
         if get_nvidia_model_spec(model) is None:
             raise ValidationError(
-                "El modelo no es compatible con NVIDIA NIM en StudyAI. Selecciona uno de la lista validada."
+                "El modelo no es compatible con NVIDIA NIM en StudyInFlow. Selecciona uno de la lista validada."
             )
 
     def validate_base_url(self, base_url: str) -> None:
@@ -46,7 +46,7 @@ class NvidiaDefinition(ProviderDefinition):
     def request_profile(self, model: str) -> RequestProfile:
         spec = get_nvidia_model_spec(model)
         if spec is None:
-            raise ValidationError("El modelo no es compatible con NVIDIA NIM en StudyAI.")
+            raise ValidationError("El modelo no es compatible con NVIDIA NIM en StudyInFlow.")
         return spec.request_profile
 
     def verification_contract(self, model: str) -> tuple[str, ...]:

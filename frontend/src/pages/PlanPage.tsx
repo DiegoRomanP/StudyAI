@@ -9,7 +9,7 @@ import { EmptyState } from "../components/EmptyState";
 import { PageHeader, Badge, Button, ButtonLink, Card, Skeleton } from "../components/ui";
 import { useDeletePlan, usePlans } from "../hooks/queries";
 import { useShowMore } from "../hooks/useShowMore";
-import { sessionProgress } from "../lib/studyProgress";
+import { processingPlanLabel, sessionProgress } from "../lib/studyProgress";
 
 const STATUS = {
   PROCESSING: { label: "Generando", color: "amber" },
@@ -124,7 +124,7 @@ function PlanRow({ plan }: { plan: PlanDTO }) {
             <p className="truncate font-medium text-text-primary hover:text-action">{plan.title}</p>
             {plan.status !== "READY" && (
               <p className="text-xs text-text-muted">
-                {plan.status === "PROCESSING" ? "Generando…" : "Continuar generación"}
+                {plan.status === "PROCESSING" ? processingPlanLabel(plan) : "Continuar generación"}
               </p>
             )}
           </div>
@@ -137,7 +137,7 @@ function PlanRow({ plan }: { plan: PlanDTO }) {
                   cy="12"
                   r="9"
                   fill="none"
-                  stroke="#5178FF"
+                  stroke="rgb(var(--color-action-primary))"
                   strokeWidth="3"
                   strokeLinecap="round"
                   strokeDasharray={circ}

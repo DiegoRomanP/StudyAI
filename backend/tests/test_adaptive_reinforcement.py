@@ -168,7 +168,11 @@ def test_published_refuerzo_preserves_snapshot_quiz_identity_and_reopens_revisio
     assert after["quiz_id"] == quiz_id
     assert after["revision"] != before_assessment["revision"]
     assert len(after["questions"]) == 10
-    assert sum(question["kind"] == "flashcard" for question in after["questions"]) == 8
+    assert sum(question["kind"] == "flashcard" for question in after["questions"]) == 0
+    assert sum(
+        question["kind"] in ("short_answer", "essay", "step_by_step")
+        for question in after["questions"]
+    ) >= 8
     stale = _submit(client, quiz_id, _answers(card_id, legacy_id), before_assessment["revision"])
     assert (stale.status_code, stale.json()["code"]) == (409, "QUIZ_OUTDATED")
     with main.SessionLocal() as db:

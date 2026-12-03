@@ -1,6 +1,6 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import axios from "axios";
-import { BarChart3, X } from "lucide-react";
+import { ArrowRight, BarChart3, X } from "lucide-react";
 import { useParams, useSearchParams } from "react-router-dom";
 
 import { getApiErrorMessage } from "../api/errors";
@@ -17,7 +17,7 @@ import { SafeMarkdown } from "../components/session/SafeMarkdown";
 import { PhaseEnter, SessionSkeleton } from "../components/session/SessionSkeleton";
 import { SessionResult } from "../components/session/SessionResult";
 import { BreakPhase, StudyPhase } from "../components/session/StudyPhase";
-import { Alert, Badge, Button, ButtonLink, Card } from "../components/ui";
+import { ActivityIndicator, Alert, Badge, Button, ButtonLink, Card } from "../components/ui";
 import {
   useAdaptiveAssessment,
   useAdaptiveAssessmentResult,
@@ -27,9 +27,42 @@ import {
 import { usePlan, useQuiz, useSession, useSessionResult } from "../hooks/queries";
 import { clearQuizDraft } from "../lib/quizDraft";
 import { parsePositiveSafeRouteId } from "../lib/routeIds";
-import { routeOrder, toDateKey } from "../lib/studyProgress";
+import { isSessionReady, routeOrder, toDateKey } from "../lib/studyProgress";
 
 type Phase = "study" | "break" | "test" | "done" | "stats";
+
+function getPlanPath(planId: number): string {
+  return Number.isSafeInteger(planId) && planId > 0 ? `/plan/${planId}` : "/plan";
+}
+
+function ResultActionBar({
+  planId,
+  onBackToMaterial,
+  planAction,
+}: {
+  planId: number;
+  onBackToMaterial?: () => void;
+  planAction: ReactNode;
+}) {
+  return (
+    <nav
+      aria-label="Acciones del resultado"
+      className="sticky top-0 z-20 -mx-4 flex flex-wrap items-center justify-between gap-2 border-b border-glass-line bg-glass px-4 py-2 backdrop-blur-sm md:-mx-8 md:px-8"
+    >
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <ButtonLink to={getPlanPath(planId)} variant="ghost" aria-label="Salir de la sesión">
+          <X aria-hidden="true" className="h-5 w-5" />
+        </ButtonLink>
+        {onBackToMaterial && (
+          <Button type="button" variant="ghost" onClick={onBackToMaterial}>
+            Volver al material
+          </Button>
+        )}
+      </div>
+      {planAction}
+    </nav>
+  );
+}
 
 function initialPhase(fase: string | null): Phase {
   if (fase === "test") return "test";
@@ -85,8 +118,57 @@ export function SessionPage() {
     </Alert>
   ) : null;
 
+  if (session.content_ready === false) {
+    return (
+      <SessionPreparing
+        session={session}
+        updateError={updateError}
+        onReady={() => void refetch()}
+      />
+    );
+  }
+
   // Keyed by session: phase, timers and answers never leak into another session.
   return <SessionFlow key={session.id} session={session} updateError={updateError} />;
+}
+
+function SessionPreparing({
+  session,
+  updateError,
+  onReady,
+}: {
+  session: SessionDetailDTO;
+  updateError: ReactNode;
+  onReady: () => void;
+}) {
+  const planQuery = usePlan(session.plan_id);
+  const planSession = planQuery.data?.sessions.find((item) => item.id === session.id);
+  const becameReady = planSession?.content_ready === true || planQuery.data?.status === "READY";
+  const triggered = useRef(false);
+
+  useEffect(() => {
+    if (!becameReady || triggered.current) return;
+    triggered.current = true;
+    onReady();
+  }, [becameReady, onReady]);
+
+  return (
+    <section className="space-y-4" aria-labelledby="session-preparing-title">
+      <h1 id="session-preparing-title" className="text-2xl font-bold text-text-primary">{session.topic_name}</h1>
+      {updateError}
+      <Card className="space-y-4">
+        <ActivityIndicator label="Preparando esta sesión…" />
+        <p className="text-sm text-text-muted">
+          El contenido de esta sesión se está generando en segundo plano. Se abrirá en cuanto esté listo.
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <ButtonLink to={getPlanPath(session.plan_id)} variant="secondary">
+            Volver al plan
+          </ButtonLink>
+        </div>
+      </Card>
+    </section>
+  );
 }
 
 function SessionFlow({ session, updateError }: { session: SessionDetailDTO; updateError: ReactNode }) {
@@ -163,27 +245,53 @@ function AdaptiveContentNotReady({
 }) {
   const planQuery = usePlan(session.plan_id);
   const planReady = planQuery.data?.status === "READY";
+  const planProcessing = planQuery.data?.status === "PROCESSING";
+  const planSession = planQuery.data?.sessions.find((item) => item.id === session.id);
+  const sawProcessing = useRef(false);
+  const triggered = useRef(false);
+
+  if (planProcessing) sawProcessing.current = true;
+
+  useEffect(() => {
+    if (!sawProcessing.current || triggered.current) return;
+    if (planSession?.content_ready === true || planReady) {
+      triggered.current = true;
+      onRetry();
+    }
+  }, [planSession?.content_ready, planReady, onRetry]);
 
   return (
     <section className="space-y-4" aria-labelledby="adaptive-content-title">
       <h1 id="adaptive-content-title" className="text-2xl font-bold">{session.topic_name}</h1>
       {updateError}
-      <Alert tone="warning" title="Contenido adaptativo en preparación">
-        <p>El contenido de la sesión todavía no está disponible.</p>
-        {planReady ? (
-          <p>Este plan ya figura listo. Crea un plan nuevo para generar contenido adaptativo para sus sesiones.</p>
-        ) : (
-          <p>Si el plan sigue generándose, vuelve al plan para consultar su progreso.</p>
-        )}
-        <div className="flex flex-wrap gap-2">
-          <Button type="button" variant="secondary" onClick={onRetry}>Reintentar</Button>
+      {planProcessing ? (
+        <Card className="space-y-4">
+          <ActivityIndicator label="Preparando esta sesión…" />
+          <p className="text-sm text-text-muted">
+            El contenido de esta sesión se está generando en segundo plano. Se abrirá en cuanto esté listo.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <ButtonLink to={getPlanPath(session.plan_id)} variant="secondary">Volver al plan</ButtonLink>
+          </div>
+        </Card>
+      ) : (
+        <Alert tone="warning" title="Contenido adaptativo en preparación">
+          <p>El contenido de la sesión todavía no está disponible.</p>
           {planReady ? (
-            <ButtonLink to="/plan" variant="ghost">Crear un plan nuevo</ButtonLink>
+            <p>Este plan ya figura listo. Crea un plan nuevo para generar contenido adaptativo para sus sesiones.</p>
           ) : (
-            <ButtonLink to={`/plan/${session.plan_id}`} variant="ghost">Volver al plan</ButtonLink>
+            <p>Si el plan sigue generándose, vuelve al plan para consultar su progreso.</p>
           )}
-        </div>
-      </Alert>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="secondary" onClick={onRetry}>Reintentar</Button>
+            {planReady ? (
+              <ButtonLink to="/plan" variant="ghost">Crear un plan nuevo</ButtonLink>
+            ) : (
+              <ButtonLink to={`/plan/${session.plan_id}`} variant="ghost">Volver al plan</ButtonLink>
+            )}
+          </div>
+        </Alert>
+      )}
     </section>
   );
 }
@@ -213,6 +321,7 @@ function LegacySessionFlow({
   const nextSession = plan ? routeOrder(plan).find((item) => item.id !== session.id) ?? null : null;
   const nextIsAvailable =
     nextSession !== null &&
+    isSessionReady(plan!, nextSession) &&
     (nextSession.kind === "NEW" ||
       nextSession.scheduled_date === null ||
       nextSession.scheduled_date <= toDateKey(new Date()));
@@ -251,7 +360,7 @@ function LegacySessionFlow({
     </>
   ) : undefined;
   const exit = (
-    <ButtonLink to={`/plan/${session.plan_id}`} variant="ghost" aria-label="Salir de la sesión">
+    <ButtonLink to={getPlanPath(session.plan_id)} variant="ghost" aria-label="Salir de la sesión">
       <X aria-hidden="true" className="h-5 w-5" />
     </ButtonLink>
   );
@@ -260,6 +369,16 @@ function LegacySessionFlow({
     <AssistantQuestionContext.Provider value={setQuestionId}>
       <div className="space-y-4">
         {updateError}
+        {phase === "stats" && (
+          <ResultActionBar
+            planId={session.plan_id}
+            planAction={
+              <ButtonLink to={getPlanPath(session.plan_id)} variant="secondary" className="shrink-0">
+                Volver al plan
+              </ButtonLink>
+            }
+          />
+        )}
 
         <PhaseEnter phase={phase}>
           {phase === "study" ? (
@@ -280,14 +399,16 @@ function LegacySessionFlow({
             </StudyPhase>
           ) : (
             <>
-              <div className="flex items-center gap-2 pt-2">
-                {exit}
-                {phase === "test" && fromPractice && (
-                  <Button type="button" variant="ghost" aria-pressed={reviewing} onClick={() => setReviewing((current) => !current)}>
-                    {reviewing ? "Volver al test" : "Repasar el material"}
-                  </Button>
-                )}
-              </div>
+              {phase !== "stats" && (
+                <div className="flex items-center gap-2 pt-2">
+                  {exit}
+                  {phase === "test" && fromPractice && (
+                    <Button type="button" variant="ghost" aria-pressed={reviewing} onClick={() => setReviewing((current) => !current)}>
+                      {reviewing ? "Volver al test" : "Repasar el material"}
+                    </Button>
+                  )}
+                </div>
+              )}
               <h1 className="sr-only">{session.topic_name}</h1>
             </>
           )}
@@ -367,10 +488,11 @@ function AdaptiveSessionFlow({
     </>
   ) : undefined;
   const exit = (
-    <ButtonLink to={`/plan/${session.plan_id}`} variant="ghost" aria-label="Salir de la sesión">
+    <ButtonLink to={getPlanPath(session.plan_id)} variant="ghost" aria-label="Salir de la sesión">
       <X aria-hidden="true" className="h-5 w-5" />
     </ButtonLink>
   );
+  const showResult = (phase === "test" || phase === "stats") && (phase === "stats" || completed);
 
   function openResult() {
     setPhase("stats");
@@ -384,6 +506,18 @@ function AdaptiveSessionFlow({
     <AssistantQuestionContext.Provider value={setQuestionId}>
       <div className="space-y-4">
         {updateError}
+        {phase !== "study" && showResult && (
+          <ResultActionBar
+            planId={session.plan_id}
+            onBackToMaterial={() => setPhase("study")}
+            planAction={
+              <ButtonLink to={getPlanPath(session.plan_id)} variant="primary" className="shrink-0">
+                Continuar en el plan
+                <ArrowRight aria-hidden="true" className="h-4 w-4" />
+              </ButtonLink>
+            }
+          />
+        )}
         <PhaseEnter phase={phase}>
           {phase === "study" ? (
             <StudyPhase
@@ -400,12 +534,17 @@ function AdaptiveSessionFlow({
               <LessonBlocks lesson={lesson} />
             </StudyPhase>
           ) : (
-            <div className="flex items-center gap-2 pt-2">
-              {exit}
-              <Button type="button" variant="ghost" onClick={() => setPhase("study")}>
-                Volver al material
-              </Button>
-            </div>
+            <>
+              {!showResult && (
+                <div className="flex items-center gap-2 pt-2">
+                  {exit}
+                  <Button type="button" variant="ghost" onClick={() => setPhase("study")}>
+                    Volver al material
+                  </Button>
+                </div>
+              )}
+              <h1 className="sr-only">{session.topic_name}</h1>
+            </>
           )}
 
           {phase === "break" && <BreakPhase onDone={() => setPhase("test")} />}
@@ -413,7 +552,7 @@ function AdaptiveSessionFlow({
             <AdaptiveAssessmentPhase
               session={session}
               lesson={lesson}
-              showResult={phase === "stats" || completed}
+              showResult={showResult}
               onOpenAssessment={() => setPhase("test")}
               onResult={openResult}
             />

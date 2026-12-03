@@ -84,7 +84,8 @@ class IngestionPipeline:
     @staticmethod
     def _validate(ctx: IngestionContext) -> None:
         if not Path(ctx.file_path).is_file():
-            raise ProcessingError(f"File not found: {ctx.file_path}")
+            logger.warning("Stored file missing for document %s", ctx.document_id)
+            raise ProcessingError("El archivo del documento no está disponible.")
 
     @staticmethod
     def _parse(ctx: IngestionContext, assets_dir: str, describe: Describer) -> None:

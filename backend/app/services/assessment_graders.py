@@ -78,7 +78,9 @@ def grade_objective_answer(
             correct = answer.ordered_ids == question.expected_answer
         case "rubric":
             criteria = {criterion.criterion_id for criterion in question.rubric_criteria}
-            if not answer.text.strip() or answer.criterion_ratings.keys() != criteria:
+            if not answer.text.strip():
+                raise ValidationError("Responde la pregunta.")
+            if answer.criterion_ratings and not set(answer.criterion_ratings).issubset(criteria):
                 raise ValidationError("Responde la pregunta y completa sus criterios de autoevaluación.")
             return None
         case _:

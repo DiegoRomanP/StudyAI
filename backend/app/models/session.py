@@ -57,6 +57,7 @@ class Session(TimestampMixin, Base):
     )
     reinforcement_error: Mapped[str] = mapped_column(String(1024), default="")
     reinforcement_run_token: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    reinforcement_charge_ledger_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     plan = relationship("Plan", back_populates="sessions")
     material = relationship(
@@ -83,6 +84,14 @@ class Session(TimestampMixin, Base):
     def last_result(self):
         """The latest graded attempt, or None if the test was never submitted."""
         return self.quiz_results[0] if self.quiz_results else None
+
+    @property
+    def content_ready(self) -> bool:
+        if self.material is None:
+            return False
+        if self.plan is not None and self.plan.content_version == 2:
+            return self.material.lesson_blocks is not None
+        return True
 
 
 class SessionMaterial(Base):

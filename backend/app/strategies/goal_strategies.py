@@ -27,6 +27,12 @@ class ExamStrategy(GoalStrategy):
             flashcards=3,
             multiple_choice=7,
             emphasis="práctica de preguntas tipo examen",
+            visual_max_nodes=6,
+            visual_max_steps=5,
+            visual_style=(
+                "Cada paso plantea antes qué sigue (predicción) y apunta al criterio de "
+                "evaluación del perfil."
+            ),
         )
 
 
@@ -45,6 +51,9 @@ class LearningStrategy(GoalStrategy):
             flashcards=5,
             multiple_choice=5,
             emphasis="comprensión conceptual",
+            visual_max_nodes=8,
+            visual_max_steps=6,
+            visual_style="Explica el porqué de cada relación.",
         )
 
 
@@ -63,6 +72,9 @@ class MemorizationStrategy(GoalStrategy):
             flashcards=8,
             multiple_choice=2,
             emphasis="memorización con flashcards",
+            visual_max_nodes=5,
+            visual_max_steps=4,
+            visual_style="Etiquetas cortas con icono como ancla; el último paso repasa todo.",
         )
 
 

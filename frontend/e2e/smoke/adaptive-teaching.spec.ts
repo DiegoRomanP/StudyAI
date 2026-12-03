@@ -1,6 +1,7 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import type { AssessmentResponseV2, AssessmentResultV2, LearningResponseV2 } from "../../src/api/adaptiveLearning";
 import type { PlanDTO } from "../../src/api/types";
+import { seededShuffle } from "../../src/lib/shuffle";
 
 const apiOrigin = process.env.STUDYAI_QA_API_URL ?? "http://127.0.0.1:8002";
 const documentName = "perfiles-academicos-qa.md";
@@ -69,14 +70,15 @@ async function submitAdaptiveAssessment(page: Page) {
   await page.getByRole("button", { name: "Ir al test" }).press("Enter");
   const response = await delivery;
   expect(response.status()).toBe(200);
-  const { questions, revision } = await response.json() as AssessmentResponseV2;
+  const { quiz_id, questions, revision } = await response.json() as AssessmentResponseV2;
+  const orderedQuestions = seededShuffle(questions, `${quiz_id}:${revision}`);
   const assessment = page.getByRole("region", { name: "Evaluación adaptativa" });
   await expect(assessment.getByText("Tiempo estimado: 10–15 min", { exact: true })).toBeVisible();
   await expect(assessment.getByRole("timer")).toHaveCount(0);
   await expect(page.getByRole("group", { name: "Reflexión formativa" })).toHaveCount(0);
 
-  for (const [index, question] of questions.entries()) {
-    const item = assessment.getByRole("region", { name: `Pregunta ${index + 1} de ${questions.length}` });
+  for (const [index, question] of orderedQuestions.entries()) {
+    const item = assessment.getByRole("region", { name: `Pregunta ${index + 1} de ${orderedQuestions.length}` });
     await expect(item).toBeVisible();
     expect(question).not.toHaveProperty("expected_answer");
     expect(question).not.toHaveProperty("exemplar");
@@ -98,7 +100,7 @@ async function submitAdaptiveAssessment(page: Page) {
       default:
         throw new Error(`Unexpected format in the linguistic mock: ${question.kind}`);
     }
-    if (index < questions.length - 1) {
+    if (index < orderedQuestions.length - 1) {
       await assessment.getByRole("button", { name: "Siguiente pregunta" }).press("Enter");
     }
   }
@@ -133,6 +135,29 @@ async function submitAdaptiveAssessment(page: Page) {
   await expect(reflection).not.toBeVisible();
 }
 
+async function assertStickyPlanActionOnScroll(page: Page, width: number, height: number) {
+  await page.setViewportSize({ width, height });
+  const continueLink = page.getByRole("link", { name: "Continuar en el plan" });
+  await expect(continueLink).toBeVisible();
+  await page.evaluate(() => {
+    window.scrollTo({ top: 0, behavior: "instant" });
+  });
+  const scrollMetrics = await page.evaluate(() => {
+    window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" });
+    return {
+      scrollY: window.scrollY,
+      scrollWidth: document.documentElement.scrollWidth,
+      clientWidth: document.documentElement.clientWidth,
+    };
+  });
+  expect(scrollMetrics.scrollY).toBeGreaterThan(0);
+  expect(scrollMetrics.scrollWidth).toBeLessThanOrEqual(scrollMetrics.clientWidth);
+  const box = await continueLink.boundingBox();
+  if (!box) throw new Error("Expected boundingBox for Continuar en el plan.");
+  expect(box.y).toBeGreaterThanOrEqual(0);
+  expect(box.y).toBeLessThan(100);
+}
+
 test("Inicio teaches, submits, and reopens a linguistic assessment", async ({ page, request }) => {
   test.setTimeout(90_000);
   const inputs = await createInputs(request);
@@ -151,13 +176,22 @@ test("Inicio teaches, submits, and reopens a linguistic assessment", async ({ pa
       event.method() === "POST" && new URL(event.url()).pathname === "/plans/generate",
     );
     await page.getByRole("button", { name: "Estudiar", exact: true }).click();
-    expect((await generation).postDataJSON()).toMatchObject({
+    const generationRequest = await generation;
+    expect(generationRequest.postDataJSON()).toMatchObject({
       content_version: 2, profile_hint: "linguistic_interpretive",
     });
+    const generationResponse = await generationRequest.response();
+    if (!generationResponse) throw new Error("Expected a plan generation response.");
+    const { id: planId } = await generationResponse.json() as { id: number };
 
     await openLesson(page, "Comenzar la siguiente sesión");
     await expect(page.getByText("Perfil efectivo: Perfil Lingüístico-Interpretativo")).toBeVisible();
     await submitAdaptiveAssessment(page);
+
+    await assertStickyPlanActionOnScroll(page, 1280, 720);
+    await assertStickyPlanActionOnScroll(page, 390, 844);
+    await page.getByRole("link", { name: "Continuar en el plan" }).click();
+    await expect(page).toHaveURL(new RegExp(`/plan/${planId}$`));
   } finally {
     await inputs.cleanup();
   }

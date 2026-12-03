@@ -10,7 +10,8 @@ Every `_Generator._llm_call` passes an explicit `max_tokens` sized to what that 
 session call — shared with the AI reinforcement —, 1024 `assistant_chat`, 512 `image_description`).
 `complete_within_budget` retries **once** with double the budget (capped at 8192) only on
 `LLM_OUTPUT_LIMIT`; `session_plan` never retries (it degrades to the deterministic layout instead), so
-success stays `2 + N` and the worst case is `3 + 2N`.
+success stays `2 + N` and the worst case is `3 + 2N`. El parámetro `retry=(prompt, context)` cambia la
+petición del reintento: una sesión que pidió un visual reintenta sin él.
 
 `_llm_call` proactively sleeps `Settings.LLM_REQUEST_PACING_SECONDS` (default 2s) between successive calls
 (and before that retry), skipped entirely when the provider's `requires_request_pacing` is false (the
@@ -48,4 +49,5 @@ responses also carry `progress_stage`/`progress_done`/`progress_total`.
 ## JSON del LLM
 
 All LLM JSON responses go through `parse_llm_json` (`app/llm/output_parsers.py`), which strips markdown
-fences and repairs common malformations before `json.loads`.
+fences and, on `JSONDecodeError`, repairs trailing commas and invalid JSON backslash escapes (duplicating
+single backslashes outside valid JSON escapes like `\"`, `\\`, `\/`, `\b`, `\f`, `\n`, `\r`, `\t`, `\uXXXX`).

@@ -56,6 +56,12 @@ venderlo como SaaS faltan cuatro bloques de producto y una capa transversal:
 | Repositorio | Será **open source** y conserva "Mi API key" y Ollama para quien lo monte en su máquina. |
 | RUC | Aún no hay, pero se puede sacar rápido → se tramita antes de abrir pagos reales. |
 
+### Cambio de proveedor de IA (2026-12-01)
+
+El SaaS usa **Google Gemini `gemini-4-hydrogen`** con clave de nivel de pago. Claude Haiku sigue
+disponible con `SAAS_LLM_PROVIDER=anthropic` (habría que actualizar también la política de privacidad).
+Sustituye a la fila «Proveedor de IA del SaaS» de la tabla siguiente.
+
 ### Decisiones confirmadas (2026-10-21)
 
 | Tema | Decisión |
@@ -180,6 +186,11 @@ terminado y abre otro sin pagar y sin perder su historial.
 
 Supuestos: venta como persona con RUC en régimen con IGV (18% incluido en el precio), pasarela con
 ~3–4% + monto fijo + IGV sobre la comisión, IA con DeepSeek.
+
+> **Aviso (2026-12-01):** las cifras de esta sección suponen DeepSeek. Con `gemini-4-hydrogen`
+> (US$ 1,50 de entrada y 7,50 de salida por millón de tokens, el razonamiento cuenta como salida) el mismo
+> volumen sale a ~US$ 0,23 (S/ 0,87) por plan: 10 planes (S/ 8,70) superan el neto del paquete de S/ 4,90
+> (≈ S/ 3,62). Hay que medir el costo real y fijar precios o créditos antes de abrir cobros.
 
 **Costo de IA estimado por crédito** (hay que medirlo, ver §8):
 - Plan: ~8–12 llamadas, ~30k tokens de entrada y ~25k de salida → **~US$0.02–0.06** (S/ 0.08–0.23).
@@ -563,7 +574,12 @@ No enviar contenido de documentos ni nombres de temas a PostHog (privacidad).
 
 ### 8.4 Panel de negocio (admin)
 
-**Metabase** conectado a Postgres con un usuario de solo lectura (lo más rápido de montar):
+> **Decisión (2026-12-03):** para la beta y el lanzamiento inicial se despliega el panel interno ligero
+> `/admin` dentro del mismo backend y frontend (~0 MB de RAM adicional en la VM Lightsail de 1 GB y 0
+> nuevos procesadores de terceros que declarar en `PrivacyPage.tsx`). **Metabase** se difiere para cuando
+> exista tracción y se justifique infraestructura analítica separada.
+
+**Metabase** (diferido post-tracción) conectado a Postgres con un usuario de solo lectura:
 
 | Tarjeta | Fuente |
 |---|---|
@@ -668,17 +684,17 @@ misma cuenta. R2 pasa a S3 cambiando el endpoint.
 
 | # | Medida | Detalle |
 |---|---|---|
-| 1 | Rate limiting | Por usuario e IP (slowapi o en el proxy): login, subida, generación, checkout |
+| 1 | Rate limiting | **Hecho** (`app/core/rate_limit.py`, en memoria, 1 worker): generación, refuerzo, subida, checkout, asistente y reclamaciones. Login lo limita Supabase. Ver [../arquitectura/configuracion-y-despliegue.md](../arquitectura/configuracion-y-despliegue.md) |
 | 2 | Antiabuso del regalo | Créditos solo con correo verificado o Google; bloquear dominios de correo desechable; límite de cuentas nuevas por IP/día |
 | 3 | Archivos | Validar tipo real (magic bytes), límite de páginas, timeout de parseo, rechazar PDFs cifrados o con bombas de compresión |
-| 4 | Secretos | `SECRET_KEY` real (rotarlo invalida las credenciales Fernet; en SaaS ya no hay BYOK, así que el impacto es bajo) |
-| 5 | CORS | Solo el dominio de producción en `CORS_ORIGINS` |
+| 4 | Secretos | **El arranque en producción lo exige.** `SECRET_KEY` real (rotarlo invalida las credenciales Fernet; en SaaS ya no hay BYOK, así que el impacto es bajo) |
+| 5 | CORS | Solo el dominio de producción en `CORS_ORIGINS` (**el arranque rechaza `*` y localhost**) |
 | 6 | Aislamiento | Test automático: el usuario B nunca lee ni modifica recursos del usuario A (todas las rutas) |
 | 7 | Webhooks | Firma verificada, endpoint sin cookies, idempotente |
 | 8 | Prompt injection | El texto de los documentos va como dato delimitado en los prompts; el LLM nunca decide enlaces (regla existente de YouTube) ni acciones |
 | 9 | Dependencias | `pip-audit` y `npm audit` en CI |
 | 10 | Encabezados | HSTS, CSP básica, `X-Content-Type-Options` en el frontend |
-| 11 | Docs de API | `/docs` (Swagger) deshabilitado o protegido en producción |
+| 11 | Docs de API | **Hecho**: `/docs`, `/redoc` y `/openapi.json` dan 404 en saas + producción |
 
 ---
 
@@ -720,33 +736,35 @@ Recomendación: una sesión con un contador (régimen y boletas) y revisión de 
 
 **P0 = bloquea el lanzamiento · P1 = primer mes · P2 = con tracción**
 
+Marcado = hecho en código (rama `feat/deploy-ola1`, verificado en la Ola 6, 2026-11-27); aún no desplegado (Ola 7).
+
 ### P0
 - [x] Registro de uso de tokens y costo por llamada (`llm_usage`)
 - [x] `DEPLOYMENT_MODE` con mock prohibido y BYOK/Ollama bloqueados en SaaS
-- [ ] Supabase Auth en backend (`get_current_user`) y frontend (login, registro, recuperar, rutas protegidas)
-- [ ] Postgres + Alembic + pgvector + almacenamiento de archivos en la nube
-- [ ] `credit_ledger`, `CreditService`, 402 `INSUFFICIENT_CREDITS`, reembolso exactamente una vez
-- [ ] Regalo de 3 créditos con correo verificado
-- [ ] Límites de documentos y metas activas; archivar metas
-- [ ] Texto gris de créditos y saldo en la cabecera
+- [x] Supabase Auth en backend (`get_current_user`) y frontend (login, registro, recuperar, rutas protegidas)
+- [x] Postgres + Alembic + pgvector + almacenamiento de archivos en la nube
+- [x] `credit_ledger`, `CreditService`, 402 `INSUFFICIENT_CREDITS`, reembolso exactamente una vez
+- [x] Regalo de 3 créditos con correo verificado
+- [x] Límites de documentos y metas activas; archivar metas
+- [x] Texto gris de créditos y saldo en la cabecera
 - [ ] RUC
-- [ ] Mercado Pago (sandbox → producción) con webhook verificado e idempotente; `FakeGateway` para tests
-- [ ] Página `/precios`, checkout, resultado del pago, historial
+- [ ] Mercado Pago (sandbox → producción) con webhook verificado e idempotente; `FakeGateway` para tests — código y `FakeGateway` hechos; falta sandbox → producción (track M)
+- [x] Página `/precios`, checkout, resultado del pago, historial
 - [ ] Boletas electrónicas
-- [ ] Términos, privacidad, Libro de Reclamaciones
+- [x] Términos, privacidad, Libro de Reclamaciones
 - [ ] Cola de trabajos con worker separado y recuperación por heartbeat
-- [ ] Rate limiting, validación de archivos, antiabuso del regalo, CORS y `SECRET_KEY`
-- [ ] Test de aislamiento entre usuarios
-- [ ] Docker, CI, staging, backups
+- [x] Rate limiting, validación de archivos, antiabuso del regalo, CORS y `SECRET_KEY`
+- [x] Test de aislamiento entre usuarios
+- [ ] Docker, CI, staging, backups — Docker y CI hechos; faltan staging y backups
 - [ ] Sentry y monitoreo de disponibilidad
 
 ### P1
 - [ ] PostHog con los eventos de §8.2
-- [ ] Metabase con el panel de §8.4 y alertas de §8.5
+- [ ] Metabase con el panel de §8.4 y alertas de §8.5 (diferido post-tracción; cubierto en beta por el panel interno `/admin`)
 - [ ] Correos transaccionales
 - [ ] Eliminar cuenta y exportar datos
 - [ ] Registro del banco de datos personales
-- [ ] Pase de 30 días prepagado
+- [x] Pase de 30 días prepagado
 - [ ] Conciliación diaria de órdenes pendientes
 - [ ] Revisión móvil / PWA
 - [ ] Preguntas frecuentes y canal de soporte

@@ -1,8 +1,7 @@
 """Database bootstrap.
 
-For the MVP we create tables directly from the ORM metadata so the app runs with
-zero migration steps. Alembic is still configured (see ``alembic.ini``) for when
-the schema stabilises and you want versioned migrations.
+self_hosted (SQLite/demo): tables come from ``create_all`` plus additive backfills, zero migration steps.
+saas: the schema is Alembic's (``alembic upgrade head`` runs before the API); startup only seeds data.
 """
 
 from __future__ import annotations
@@ -10,15 +9,14 @@ from __future__ import annotations
 from sqlalchemy import Index, bindparam, inspect, text
 
 from app.api.deps import DEFAULT_USER_EMAIL, DEFAULT_USER_ID
+from app.core.config import get_settings
 from app.core.logging import get_logger
 from app.db.base import Base
 from app.db.session import SessionLocal, engine
 from app.llm.credential_state import verification_fingerprint
 from app.models.llm_credential import LLMCredential, LLMProviderName, RETIRED_PROVIDER_NAMES
-from app.models.llm_usage import LLMUsageRecord  # noqa: F401 - register before create_all
+from app.models.billing import Product, ProductKind
 from app.models.plan import Plan
-from app.models.quiz import Quiz, QuizQuestion, QuizResult  # noqa: F401 - register before create_all
-from app.models.session import Session as StudySession, SessionMaterial  # noqa: F401 - register before create_all
 from app.models.user import User
 
 logger = get_logger(__name__)
@@ -83,7 +81,19 @@ def _purge_retired_provider_credentials() -> None:
 
 
 def init_db() -> None:
-    """Create all tables and seed the default (demo) user."""
+    """Prepare the schema (self_hosted only) and seed the data every mode needs."""
+    if get_settings().is_saas:
+        _purge_retired_provider_credentials()
+    else:
+        _create_schema()
+    _seed_default_user()
+    _seed_products()
+    sync_id_sequences()
+    _enable_row_level_security()
+
+
+def _create_schema() -> None:
+    """create_all plus additive backfills for SQLite files older than a column; saas uses Alembic."""
     Base.metadata.create_all(bind=engine)
     _ensure_provider_enum_values()
     _ensure_document_error_message_column()
@@ -91,15 +101,16 @@ def init_db() -> None:
     _ensure_plan_idempotency_columns()
     _ensure_plan_generation_columns()
     _ensure_free_ai_assistant_column()
+    _ensure_free_ai_grading_column()
+    _ensure_user_auth_columns()
+    _ensure_admin_and_ledger_audit_columns()
+    _ensure_credit_columns()
     _ensure_goal_deleted_at_column()
     _ensure_goal_exam_date_column()
-    _purge_retired_provider_credentials()
+    _purge_retired_provider_credentials()  # before the verification backfill loads credential rows
     _ensure_llm_verification_columns()
     _ensure_adaptive_route_columns()
     _ensure_adaptive_content_columns()
-    _seed_default_user()
-    sync_id_sequences()
-    _enable_row_level_security()
 
 
 def _enable_row_level_security() -> None:
@@ -199,6 +210,32 @@ def _add_missing_columns(table: str, definitions: dict[str, str]) -> None:
                 logger.info("Migrated %s table: added %s column", table, name)
 
 
+def _ensure_user_auth_columns() -> None:
+    _add_missing_columns("users", {"supabase_user_id": "VARCHAR(64)", "email_verified_at": "TIMESTAMP"})
+    if "users" in inspect(engine).get_table_names():
+        with engine.begin() as conn:
+            conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_users_supabase_user_id ON users (supabase_user_id)"))
+
+
+def _ensure_admin_and_ledger_audit_columns() -> None:
+    _add_missing_columns("users", {"is_admin": "BOOLEAN NOT NULL DEFAULT FALSE"})
+    _add_missing_columns("credit_ledger", {"actor_user_id": "INTEGER", "note": "VARCHAR(255)"})
+
+
+def _ensure_credit_columns() -> None:
+    """Credit caches on users and the charge links on plans (F1/F2/F3)."""
+    _add_missing_columns(
+        "users",
+        {
+            "credit_balance": "INTEGER NOT NULL DEFAULT 0",
+            "pass_credits": "INTEGER NOT NULL DEFAULT 0",
+            "pass_expires_at": "TIMESTAMP",
+        },
+    )
+    _add_missing_columns("plans", {"charge_ledger_id": "INTEGER"})
+    _add_missing_columns("goals", {"archived_at": "TIMESTAMP"})
+
+
 def _ensure_goal_deleted_at_column() -> None:
     _add_missing_columns("goals", {"deleted_at": "TIMESTAMP"})
 
@@ -209,6 +246,10 @@ def _ensure_goal_exam_date_column() -> None:
 
 def _ensure_free_ai_assistant_column() -> None:
     _add_missing_columns("free_ai_usage", {"assistant_uses": "INTEGER NOT NULL DEFAULT 0"})
+
+
+def _ensure_free_ai_grading_column() -> None:
+    _add_missing_columns("free_ai_usage", {"grading_uses": "INTEGER NOT NULL DEFAULT 0"})
 
 
 def _ensure_plan_generation_columns() -> None:
@@ -236,6 +277,7 @@ def _ensure_adaptive_route_columns() -> None:
             "reinforcement_status": "VARCHAR(16) NOT NULL DEFAULT 'NONE'",
             "reinforcement_error": "VARCHAR(1024) NOT NULL DEFAULT ''",
             "reinforcement_run_token": "VARCHAR(32)",
+            "reinforcement_charge_ledger_id": "INTEGER",
         },
     )
     _add_missing_columns("plan_topics", {"mastery": "FLOAT", "review_box": "INTEGER NOT NULL DEFAULT 0"})
@@ -337,6 +379,22 @@ def _ensure_llm_verification_columns() -> None:
         )
         if engine.dialect.name == "sqlite":
             conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_llm_credential_active_user ON llm_credentials (user_id) WHERE is_active = 1"))
+
+
+# D12 (provisional prices, céntimos de sol). Seeded only into an empty table: edit them in the database.
+SEED_PRODUCTS = (
+    dict(code="pack_10", name="Paquete de 10 créditos", kind=ProductKind.PACK, price_cents=490, credits=10),
+    dict(code="pack_60", name="Paquete de 60 créditos", kind=ProductKind.PACK, price_cents=1990, credits=60),
+    dict(code="pass_30d", name="Pase de 30 días", kind=ProductKind.PASS, price_cents=3490, credits=150, pass_days=30),
+)
+
+
+def _seed_products() -> None:
+    with SessionLocal() as db:
+        if db.query(Product.id).first() is None:
+            db.add_all(Product(currency="PEN", **p) for p in SEED_PRODUCTS)
+            db.commit()
+            logger.info("Seeded %s products", len(SEED_PRODUCTS))
 
 
 def _seed_default_user() -> None:

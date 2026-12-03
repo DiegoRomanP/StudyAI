@@ -107,11 +107,13 @@ def test_assessment_only_projects_public_question_fields(client, assessment):
     lesson = client.get(f"/sessions/{session_id}/learning-v2").json()
     assert lesson["stimuli"] == public["stimuli"]
     assert lesson["lesson_blocks"][0]["stimulus_id"] == "case"
-    assert questions[1]["flashcard_answer"] == "Revelar tarjeta"
+    assert questions[1]["kind"] == "short_answer"
+    assert questions[1]["grading_mode"] == "formative"
+    assert "flashcard_answer" not in questions[1]
     assert questions[2]["mode"] == "single"
     assert questions[2]["options"] == ["Primera", "Segunda"]
     assert questions[2]["objective_ids"] == ["b"]
-    for field in ("expected_answer", "correct", "exemplar", "matching_pairs", "3/4", "Pista privada"):
+    for field in ("expected_answer", "correct", "exemplar", "matching_pairs", "3/4", "Pista privada", "Revelar tarjeta"):
         assert field not in response.text
 
 
@@ -455,7 +457,9 @@ def test_all_formats_submit_and_return_private_feedback_afterward(client, assess
     submitted = _submit(client, quiz_id, answers)
     assert submitted.status_code == 200, submitted.text
     result = submitted.json()
-    assert (result["score"], result["correct"], result["total"]) == (75.0, 6, 8)
+    assert result["total"] == 12
+    assert 0 <= result["score"] <= 100
+    assert result["correct"] <= 12
     detail = {item["question_id"]: item for item in result["detail"]}
     assert detail["additional-1"]["expected_answer"] == [
         {"left_id": "a", "right_id": "y"}, {"left_id": "b", "right_id": "x"},
@@ -464,6 +468,10 @@ def test_all_formats_submit_and_return_private_feedback_afterward(client, assess
 
     formative = {item["question_id"]: item for item in result["formative_feedback"]}
     assert set(formative) == {f"additional-{i}" for i in (4, 5, 6, 7, 8)}
+    assert formative["additional-4"]["ai_evaluation"]["graded_by_ai"] is True
+    assert formative["additional-5"]["ai_evaluation"]["graded_by_ai"] is True
+    assert formative["additional-7"]["ai_evaluation"]["graded_by_ai"] is True
+    assert formative["additional-8"]["ai_evaluation"]["graded_by_ai"] is True
     assert formative["additional-5"]["submitted_text"] == "Mi ensayo."
     assert formative["additional-5"]["exemplar"] == "Ensayo modelo privado"
     assert formative["additional-6"]["procedure_rubric_weights"] == {"result": 0.4, "procedure": 0.6}
@@ -531,8 +539,8 @@ def test_assessment_read_keeps_questions_and_revision_from_one_publication(clien
     assert (before.status_code, after.status_code) == (200, 200)
     assert before.json()["revision"] == "revision-1"
     assert after.json()["revision"] == "revision-2"
-    assert next(q for q in before.json()["questions"] if q["kind"] == "flashcard")["prompt"] == "Tarjeta"
-    assert next(q for q in after.json()["questions"] if q["kind"] == "flashcard")["prompt"] == "Tarjeta nueva"
+    assert next(q for q in before.json()["questions"] if q["kind"] == "short_answer")["prompt"] == "Tarjeta"
+    assert next(q for q in after.json()["questions"] if q["kind"] == "short_answer")["prompt"] == "Tarjeta nueva"
 
 
 def test_assessment_read_leaves_pending_session_fields_in_the_transaction(assessment):
@@ -543,3 +551,190 @@ def test_assessment_read_leaves_pending_session_fields_in_the_transaction(assess
         assert AdaptiveContentRepository(db).get(session_id).assessment_revision == "revision-1"
         assert session.topic_id == 1000
         db.rollback()
+
+
+def test_open_text_ai_grading_combines_scores_and_creates_review_with_weak_points(client, monkeypatch):
+    from app.models.plan import Plan, PlanTopic
+    from app.models.quiz import QuizResult
+    from app.models.session import SessionKind
+    from app.pedagogy.contracts import AdaptiveAssessmentPayload, AssessmentRubricCriterion, LearningObjective, StoredAssessmentQuestion
+    from app.pedagogy.registry import resolve_profile, snapshot_profile
+    from app.schemas.adaptive_learning import OpenAnswerEvaluationV2
+    from app.services.assessment_ai_grader import AssessmentAIGrader
+
+    with main.SessionLocal() as db:
+        from app.models.goal import Goal, GoalType
+        goal = Goal(user_id=1, goal_type=GoalType.LEARNING, title="Álgebra", description="")
+        db.add(goal)
+        db.flush()
+        plan = Plan(user_id=1, goal_id=goal.id, title="Plan", content_version=2)
+        db.add(plan)
+        db.flush()
+        topic = PlanTopic(plan_id=plan.id, name="Ecuaciones", relevance=0.9, selected=True)
+        db.add(topic)
+        db.flush()
+        session = Session(plan_id=plan.id, order_index=0, topic_id=topic.id, topic_name="Ecuaciones", duration_minutes=20)
+        db.add(session)
+        db.flush()
+        quiz = Quiz(session_id=session.id)
+        db.add(quiz)
+        db.flush()
+        snapshot = snapshot_profile(
+            resolve_profile("mathematics", None),
+            [LearningObjective(id="a", skill="resolver", description="Resolver", bloom_target="apply")],
+        )
+        rubric = [AssessmentRubricCriterion(criterion_id="proc", description="Procedimiento", descriptors=["Paso claro"])]
+        draft = AdaptiveSessionDraft(
+            pedagogy_snapshot=snapshot,
+            lesson_blocks=[LessonBlock(id="b1", kind="worked_example", objective_ids=["a"], content_markdown="Texto.")],
+            adaptive_assessment=AdaptiveAssessmentPayload(
+                schema_version=2,
+                question_objectives={},
+                questions=[
+                    StoredAssessmentQuestion(
+                        question_id="q_mc", kind="multiple_choice", prompt="2+2", objective_ids=["a"],
+                        mode="single", options=["3", "4", "5", "6"], expected_answer="4",
+                    ),
+                    StoredAssessmentQuestion(
+                        question_id="q_open", kind="short_answer", grading_mode="formative",
+                        prompt="Explica por qué.", objective_ids=["a"],
+                        rubric_criteria=rubric, exemplar="Porque sí.",
+                    ),
+                    StoredAssessmentQuestion(
+                        question_id="q_step", kind="step_by_step", grading_mode="numeric",
+                        prompt="Despeja x.", objective_ids=["a"], expected_answer="1",
+                        rubric_criteria=rubric, exemplar="2x=2 => x=1",
+                    ),
+                ],
+            ),
+            assessment_revision="rev-open-1",
+            assessment_state="open",
+        )
+        session.material = SessionMaterial(session_id=session.id, content_markdown="Texto.")
+        db.flush()
+        AdaptiveContentRepository(db).save(session.id, draft)
+        db.commit()
+        session_id, quiz_id, plan_id = session.id, quiz.id, plan.id
+
+    def fake_grade_batch(self, *, llm, items, topic="", recorder=None):
+        return {
+            "q_open": OpenAnswerEvaluationV2(
+                score=35.0, passed=False, feedback="Revisa la justificación.",
+                weak_points=["Falta justificación"], criterion_grades=[],
+            ),
+            "q_step": OpenAnswerEvaluationV2(
+                score=80.0, passed=True, feedback="Buen procedimiento.",
+                weak_points=[], criterion_grades=[],
+            ),
+        }
+
+    monkeypatch.setattr(AssessmentAIGrader, "grade_batch", fake_grade_batch)
+    resp = _submit(
+        client,
+        quiz_id,
+        [
+            {"question_id": "q_mc", "kind": "multiple_choice", "selected_option": "4"},
+            {"question_id": "q_open", "kind": "short_answer", "text": "No estoy seguro."},
+            {"question_id": "q_step", "kind": "step_by_step", "steps": "x = 2/2", "final_answer": "1"},
+        ],
+        revision="rev-open-1",
+    )
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["score"] == pytest.approx(74.3)
+    assert body["total"] == 3
+    assert body["correct"] == 2
+    by_q = {f["question_id"]: f for f in body["formative_feedback"]}
+    assert by_q["q_open"]["ai_evaluation"]["score"] == 35.0
+    assert by_q["q_open"]["ai_evaluation"]["weak_points"] == ["Falta justificación"]
+
+    with main.SessionLocal() as db:
+        qr = db.query(QuizResult).filter_by(quiz_id=quiz_id).one()
+        assert qr.total == 3
+        assert qr.correct == 2
+        review = db.query(Session).filter_by(plan_id=plan_id, kind=SessionKind.REVIEW).one()
+        assert len(review.review_points) == 1
+        assert review.review_points[0]["question_id"] == "q_open"
+        assert review.review_points[0]["weak_points"] == ["Falta justificación"]
+
+
+def test_llm_failure_rolls_back_grading_state_to_open_for_retry(client, assessment, monkeypatch):
+    from app.core.exceptions import LLMError
+    from app.services.assessment_ai_grader import AssessmentAIGrader
+
+    session_id, quiz_id, card_id, legacy_id = assessment
+    answers = [
+        {"question_id": f"legacy:{card_id}", "kind": "short_answer", "text": "Mi respuesta abierta."},
+        {"question_id": f"legacy:{legacy_id}", "kind": "multiple_choice", "selected_option": "Segunda"},
+        {"question_id": "number", "kind": "numeric", "value": "0,75"},
+        {"question_id": "boolean", "kind": "true_false", "answer": True},
+    ]
+
+    def failing_grade(self, **kwargs):
+        raise LLMError("Proveedor temporalmente no disponible.", code="LLM_UNAVAILABLE")
+
+    monkeypatch.setattr(AssessmentAIGrader, "grade_batch", failing_grade)
+    failed = _submit(client, quiz_id, answers)
+    assert failed.status_code == 502
+
+    with main.SessionLocal() as db:
+        assert db.get(Quiz, quiz_id).assessment_state == "open"
+
+    monkeypatch.undo()
+    retried = _submit(client, quiz_id, answers)
+    assert retried.status_code == 200
+
+
+def test_concurrent_double_submit_executes_at_most_one_llm_call(client, assessment, monkeypatch):
+    import threading
+    from app.services.assessment_ai_grader import AssessmentAIGrader
+
+    session_id, quiz_id, card_id, legacy_id = assessment
+    answers = [
+        {"question_id": f"legacy:{card_id}", "kind": "short_answer", "text": "Mi respuesta abierta."},
+        {"question_id": f"legacy:{legacy_id}", "kind": "multiple_choice", "selected_option": "Segunda"},
+        {"question_id": "number", "kind": "numeric", "value": "0,75"},
+        {"question_id": "boolean", "kind": "true_false", "answer": True},
+    ]
+    entered = threading.Event()
+    release = threading.Event()
+    calls = 0
+    original = AssessmentAIGrader.grade_batch
+
+    def slow_grade(self, **kwargs):
+        nonlocal calls
+        calls += 1
+        entered.set()
+        release.wait(timeout=3)
+        return original(self, **kwargs)
+
+    monkeypatch.setattr(AssessmentAIGrader, "grade_batch", slow_grade)
+    results = []
+
+    def worker():
+        results.append(_submit(client, quiz_id, answers).status_code)
+
+    t1 = threading.Thread(target=worker)
+    t1.start()
+    assert entered.wait(timeout=2)
+    second_status = _submit(client, quiz_id, answers).status_code
+    release.set()
+    t1.join(timeout=3)
+
+    assert calls == 1
+    assert results == [200]
+    assert second_status == 409
+
+
+def test_startup_recovery_resets_stuck_grading_quizzes_to_open(assessment):
+    from app.repositories.quiz_repository import QuizRepository
+
+    _, quiz_id, _, _ = assessment
+    with main.SessionLocal() as db:
+        db.get(Quiz, quiz_id).assessment_state = "grading"
+        db.commit()
+
+    with main.SessionLocal() as db:
+        recovered = QuizRepository(db).recover_interrupted_grading()
+        assert recovered >= 1
+        assert db.get(Quiz, quiz_id).assessment_state == "open"

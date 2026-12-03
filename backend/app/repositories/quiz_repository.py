@@ -29,6 +29,39 @@ class QuizRepository(BaseRepository[Quiz]):
         return self.db.execute(stmt).scalars().first()
 
 
+    def claim_adaptive_grading(self, quiz: Quiz, revision: str) -> bool:
+        claimed = self.db.execute(
+            update(Quiz)
+            .where(
+                Quiz.id == quiz.id,
+                Quiz.assessment_revision == revision,
+                Quiz.assessment_state == "open",
+            )
+            .values(assessment_state="grading")
+        )
+        self.db.commit()
+        return claimed.rowcount == 1
+
+    def rollback_adaptive_grading(self, quiz_id: int, revision: str | None = None) -> None:
+        stmt = (
+            update(Quiz)
+            .where(Quiz.id == quiz_id, Quiz.assessment_state == "grading")
+            .values(assessment_state="open")
+        )
+        if revision is not None:
+            stmt = stmt.where(Quiz.assessment_revision == revision)
+        self.db.execute(stmt)
+        self.db.commit()
+
+    def recover_interrupted_grading(self) -> int:
+        result = self.db.execute(
+            update(Quiz)
+            .where(Quiz.assessment_state == "grading")
+            .values(assessment_state="open")
+        )
+        self.db.commit()
+        return int(result.rowcount or 0)
+
     def claim_adaptive_submission(
         self, quiz: Quiz, revision: str, completed_at: datetime
     ) -> bool:
@@ -56,7 +89,7 @@ class QuizRepository(BaseRepository[Quiz]):
             .where(
                 Quiz.id == quiz.id,
                 Quiz.assessment_revision == revision,
-                Quiz.assessment_state == "open",
+                Quiz.assessment_state.in_(("open", "grading")),
             )
             .values(assessment_state="submitted")
         )

@@ -58,7 +58,7 @@ export function SessionResult({
           id="session-result-title"
           ref={headingRef}
           tabIndex={-1}
-          className="font-display text-lg font-semibold text-text-primary"
+          className="scroll-mt-20 font-display text-lg font-semibold text-text-primary"
         >
           Resultado
         </h2>

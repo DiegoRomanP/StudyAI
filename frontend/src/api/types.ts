@@ -33,6 +33,8 @@ export interface GoalDTO {
   description: string;
   exam_date?: string | null;
   created_at: string;
+  /** Set when the goal is archived (no longer counts as active). */
+  archived_at?: string | null;
 }
 
 export interface GoalCreate {
@@ -85,6 +87,7 @@ export interface SessionSummaryDTO {
   /** `YYYY-MM-DD`; null on sessions created before the adaptive route. */
   scheduled_date: string | null;
   reinforcement_status: ReinforcementStatus;
+  content_ready?: boolean;
   /** Latest submitted test; null when the test was never sent. Only in `PlanDTO.sessions`. */
   last_result?: LastResultSummaryDTO | null;
 }
@@ -143,6 +146,7 @@ export interface SessionDetailDTO {
   topic_id: number | null;
   scheduled_date: string | null;
   review_points: ReviewPoint[];
+  content_ready?: boolean;
   reinforcement_status: ReinforcementStatus;
   reinforcement_error: string;
 }
@@ -269,6 +273,8 @@ export type LLMRuntimeSource = "USER" | "ENV" | "MOCK" | "UNAVAILABLE";
 export interface AppConfigDTO {
   deployment_mode: "self_hosted" | "saas";
   auth_mode: "demo" | "supabase";
+  billing_enabled?: boolean;
+  signup_bonus_credits?: number;
 }
 
 export interface LLMRuntimeModels {
@@ -368,4 +374,260 @@ export interface AssistantQuestionDTO {
   question: string;
   answer: string;
   created_at: string;
+}
+
+// Credits and account (saas)
+export type CreditTier = "free" | "credits" | "pass";
+export type CreditReason =
+  | "signup_bonus"
+  | "purchase"
+  | "pass_grant"
+  | "plan"
+  | "reinforcement"
+  | "refund"
+  | "admin_adjustment"
+  | "expiration";
+export type CreditSource = "purchased" | "pass";
+
+export interface CreditBalanceDTO {
+  purchased: number;
+  pass_credits: number;
+  pass_expires_at: string | null;
+  /** Spendable now: purchased + valid pass credits. */
+  total: number;
+  tier: CreditTier;
+  /** null = unlimited (always null in self-hosted). */
+  max_documents: number | null;
+  max_active_goals: number | null;
+  documents_used: number;
+  active_goals_used: number;
+}
+
+export interface CreditLedgerEntryDTO {
+  id: number;
+  delta: number;
+  reason: CreditReason;
+  source: CreditSource;
+  reference_type: "plan" | "session" | "order" | null;
+  reference_id: number | null;
+  balance_after: number;
+  created_at: string;
+}
+
+/** Stable `code` values of the saas-only errors (402 / 403) and of auth (401 / 409). */
+export type CreditErrorCode = "INSUFFICIENT_CREDITS" | "PLAN_LIMIT_REACHED";
+export type AuthErrorCode = "AUTH_REQUIRED" | "AUTH_INVALID_TOKEN" | "AUTH_EMAIL_CONFLICT";
+
+// Billing (saas)
+export interface ProductDTO {
+  code: string;
+  name: string;
+  kind: "pack" | "pass";
+  credits: number;
+  pass_days: number | null;
+  price_cents: number;
+  currency: "PEN";
+}
+
+export interface CheckoutDTO {
+  order_id: number;
+  checkout_url: string;
+}
+
+export type OrderStatus = "pending" | "paid" | "failed" | "refunded";
+
+export interface OrderDTO {
+  id: number;
+  product_code: string;
+  status: OrderStatus;
+  amount_cents: number;
+  currency: string;
+  created_at: string;
+  paid_at: string | null;
+}
+
+// Libro de Reclamaciones (public)
+export interface ComplaintCreate {
+  name: string;
+  document_id: string;
+  address: string;
+  phone: string;
+  email: string;
+  kind: "reclamo" | "queja";
+  amount_cents: number | null;
+  detail: string;
+  request: string;
+}
+
+export interface AccountProfileDTO {
+  id: number;
+  email: string;
+  is_admin: boolean;
+  created_at: string;
+}
+
+export interface ComplaintReceiptDTO {
+  code: string;
+  created_at: string;
+}
+
+export type PaymentGatewayName = "mercadopago" | "culqi" | "fake";
+
+export interface AdminOverviewUsersDTO {
+  total: number;
+  new: number;
+  verified: number;
+  active_pass: number;
+  paid_users: number;
+}
+
+export interface AdminOverviewPlansDTO {
+  total: number;
+  processing: number;
+  ready: number;
+  failed: number;
+  failure_rate: number;
+}
+
+export interface AdminOverviewLLMModelRowDTO {
+  provider: string;
+  model: string;
+  calls: number;
+  failed_calls: number;
+  input_tokens: number;
+  output_tokens: number;
+  cached_input_tokens: number;
+  cost_usd: number;
+}
+
+export interface AdminOverviewDailyPointDTO {
+  date: string;
+  calls: number;
+  failed_calls: number;
+  cost_usd: number;
+  new_users: number;
+  plans_created: number;
+}
+
+export interface AdminOverviewLLMDTO {
+  calls: number;
+  failed_calls: number;
+  input_tokens: number;
+  output_tokens: number;
+  cached_input_tokens: number;
+  cost_usd: number;
+  avg_cost_per_plan_usd: number;
+  avg_cost_per_reinforcement_usd: number;
+  by_model: AdminOverviewLLMModelRowDTO[];
+  daily: AdminOverviewDailyPointDTO[];
+}
+
+export interface AdminOverviewCreditsDTO {
+  total_purchased_balance: number;
+  total_pass_balance: number;
+  granted_in_period: number;
+  spent_in_period: number;
+  admin_adjusted_in_period: number;
+}
+
+export interface AdminOverviewOrdersDTO {
+  paid_count: number;
+  pending_count: number;
+  failed_count: number;
+  revenue_cents: number;
+  currency: string;
+}
+
+export interface AdminOverviewDTO {
+  days: number;
+  users: AdminOverviewUsersDTO;
+  plans: AdminOverviewPlansDTO;
+  llm_usage: AdminOverviewLLMDTO;
+  credits: AdminOverviewCreditsDTO;
+  orders: AdminOverviewOrdersDTO;
+}
+
+export interface AdminUserRowDTO {
+  id: number;
+  email: string;
+  is_admin: boolean;
+  email_verified_at: string | null;
+  created_at: string;
+  credit_balance: number;
+  pass_credits: number;
+  pass_expires_at: string | null;
+  tier: CreditTier;
+  plans_ready: number;
+  plans_failed: number;
+  llm_cost_usd: number;
+  paid_orders_count: number;
+  total_spent_cents: number;
+}
+
+export interface AdminUsersPageDTO {
+  items: AdminUserRowDTO[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface AdminCreditLedgerEntryDTO {
+  id: number;
+  delta: number;
+  reason: CreditReason;
+  source: CreditSource;
+  reference_type: "plan" | "session" | "order" | null;
+  reference_id: number | null;
+  balance_after: number;
+  actor_user_id: number | null;
+  note: string | null;
+  created_at: string;
+}
+
+export interface AdminUserOrderSummaryDTO {
+  id: number;
+  product_code: string;
+  status: OrderStatus;
+  amount_cents: number;
+  currency: string;
+  gateway: PaymentGatewayName;
+  created_at: string;
+  paid_at: string | null;
+}
+
+export interface AdminUserPlanSummaryDTO {
+  id: number;
+  title: string;
+  status: PlanStatus;
+  created_at: string;
+}
+
+export interface AdminUserLLMTotalsDTO {
+  calls: number;
+  failed_calls: number;
+  input_tokens: number;
+  output_tokens: number;
+  cached_input_tokens: number;
+  cost_usd: number;
+}
+
+export interface AdminUserDetailDTO {
+  user: AdminUserRowDTO;
+  ledger: AdminCreditLedgerEntryDTO[];
+  orders: AdminUserOrderSummaryDTO[];
+  plans: AdminUserPlanSummaryDTO[];
+  llm_totals: AdminUserLLMTotalsDTO;
+}
+
+export interface AdminCreditAdjustRequest {
+  delta: number;
+  note: string;
+  idempotency_key: string;
+}
+
+export interface AdminCreditAdjustResponse {
+  ledger_entry: AdminCreditLedgerEntryDTO;
+  credit_balance: number;
+  pass_credits: number;
+  total_credits: number;
 }

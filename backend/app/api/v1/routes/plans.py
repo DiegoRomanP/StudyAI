@@ -6,6 +6,8 @@ from fastapi import APIRouter, BackgroundTasks, Depends, Header, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
+from app.core import task_slots
+from app.core.rate_limit import rate_limit
 from app.db.session import get_db
 from app.models.user import User
 from app.schemas.plan import (
@@ -16,12 +18,15 @@ from app.schemas.plan import (
 from app.services.plan_service import PlanService, generate_plan_task
 
 router = APIRouter(prefix="/plans", tags=["plans"])
+# Resuming spends the same LLM budget as generating, so both share one bucket.
+GENERATE_LIMIT = rate_limit("generate", limit=10, window_seconds=3600)
 
 
 @router.post(
     "/generate",
     response_model=PlanStatusResponse,
     status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(GENERATE_LIMIT)],
     responses={
         400: {
             "description": (
@@ -82,7 +87,7 @@ def generate_plan(
         profile_hint=payload.profile_hint,
     )
     if created:
-        background_tasks.add_task(generate_plan_task, plan.id)
+        background_tasks.add_task(task_slots.run, user.id, generate_plan_task, plan.id)
     return PlanStatusResponse.model_validate(plan)
 
 
@@ -108,6 +113,7 @@ def _error_response(description: str, code: str) -> dict:
     "/{plan_id}/resume",
     response_model=PlanStatusResponse,
     status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(GENERATE_LIMIT)],
     responses={
         404: {"description": "Plan no encontrado."},
         409: _error_response(
@@ -125,7 +131,7 @@ def resume_plan(
     """Continue an incomplete (FAILED) generation, keeping what was already generated."""
     plan, start_task = PlanService(db).resume_plan(user.id, plan_id)
     if start_task:
-        background_tasks.add_task(generate_plan_task, plan.id)
+        background_tasks.add_task(task_slots.run, user.id, generate_plan_task, plan.id)
     return PlanStatusResponse.model_validate(plan)
 
 
@@ -158,7 +164,11 @@ def get_plan(
     return PlanResponse.model_validate(service.get_plan(user.id, plan_id))
 
 
-@router.delete("/{plan_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete(
+    "/{plan_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(rate_limit("plan_delete", limit=20, window_seconds=3600))],
+)
 def delete_plan(
     plan_id: int,
     db: Session = Depends(get_db),

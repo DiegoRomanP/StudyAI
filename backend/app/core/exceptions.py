@@ -27,12 +27,71 @@ class ConflictError(StudyAIError):
         self.code = code
 
 
+class ForbiddenError(StudyAIError):
+    """Authenticated user lacks required privileges (HTTP 403)."""
+
+    def __init__(self, message: str = "Acceso restringido a administradores.", code: str = "ADMIN_REQUIRED") -> None:
+        super().__init__(message)
+        self.code = code
+
+
+class AuthenticationError(StudyAIError):
+    """Missing or invalid credentials (HTTP 401) with a stable ``code``."""
+
+    def __init__(self, message: str, code: str) -> None:
+        super().__init__(message)
+        self.code = code
+
+
 class DailyLimitError(StudyAIError):
     """The learner spent today's included free-tier AI uses."""
 
     def __init__(self, message: str, code: str) -> None:
         super().__init__(message)
         self.code = code
+
+
+class RateLimitError(StudyAIError):
+    """Too many requests to an expensive endpoint in its window (HTTP 429 + ``Retry-After``)."""
+
+    code = "RATE_LIMITED"
+
+    def __init__(self, retry_after_seconds: int) -> None:
+        super().__init__("Demasiadas solicitudes. Espera un poco antes de volver a intentarlo.")
+        self.retry_after_seconds = retry_after_seconds
+
+
+class InsufficientCreditsError(StudyAIError):
+    """No credits left for an AI generation (HTTP 402)."""
+
+    code = "INSUFFICIENT_CREDITS"
+
+    def __init__(self) -> None:
+        super().__init__("No te quedan créditos. Recarga para seguir generando con IA.")
+
+
+class PlanLimitError(StudyAIError):
+    """The learner's tier has no room for another document or active goal (HTTP 403)."""
+
+    code = "PLAN_LIMIT_REACHED"
+
+
+class WebhookError(StudyAIError):
+    """A payment notification failed verification (HTTP 400). Never says why: no oracle for forgers."""
+
+    code = "WEBHOOK_INVALID"
+
+    def __init__(self) -> None:
+        super().__init__("Notificación inválida.")
+
+
+class PaymentGatewayError(StudyAIError):
+    """The payment gateway failed or answered something unusable (HTTP 502)."""
+
+    code = "PAYMENT_GATEWAY_ERROR"
+
+    def __init__(self) -> None:
+        super().__init__("La pasarela de pago no respondió. Inténtalo de nuevo en unos minutos.")
 
 
 class PlanDocumentsUnavailableError(StudyAIError):

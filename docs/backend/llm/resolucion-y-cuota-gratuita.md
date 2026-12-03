@@ -22,7 +22,8 @@ Users configure their own API key per provider from **⚙️ Configuración** in
    call, so its real error is reported to that learner and everyone else keeps the free AI.
 4. `MockLLMProvider`.
 
-In `saas` mode the chain is different — ver [../arquitectura/configuracion-y-despliegue.md](../arquitectura/configuracion-y-despliegue.md).
+In `saas` mode the chain is different (only the `SAAS_LLM_PROVIDER` server key; changing provider also
+means updating the processors listed in the privacy policy) — ver [../arquitectura/configuracion-y-despliegue.md](../arquitectura/configuracion-y-despliegue.md).
 
 `resolve_llm_provider()` es la única resolución compartida por la generación y `GET /llm-settings/runtime`.
 El endpoint devuelve solo `source` (`USER`, `ENV`, `MOCK` o `UNAVAILABLE`), `bundled` (IA gratuita
@@ -45,6 +46,7 @@ el proveedor resuelto es **bundled**; la clave propia, Ollama, los agentes CLI y
 | Reanudar un plan | mismo contador | `resume_plan` (429 deja el plan FAILED con su mensaje) | igual que generar | 429 `FREE_AI_DAILY_LIMIT` |
 | Refuerzo con IA | mismo contador | `POST /sessions/{id}/reinforcement` | **solo la tarea en segundo plano** (fallo, cancelación o plan borrado); cancelar por sí solo no | 429 `FREE_AI_DAILY_LIMIT` |
 | Asistente | `FREE_AI_ASSISTANT_DAILY_LIMIT` (20), columna `assistant_uses` | cada mensaje | si la llamada falla | 429 `FREE_AI_ASSISTANT_LIMIT` |
+| Corrección IA de respuestas abiertas (`assessment_grading`, `OUTPUT_BUDGETS=2048`) | `FREE_AI_GRADING_DAILY_LIMIT` (30), columna `grading_uses` | `AdaptiveQuizService._grade_open_answers` (`consume_grading`) | `refund_grading` si la llamada falla | 429 `FREE_AI_GRADING_LIMIT` |
 
 - Las repeticiones idempotentes no gastan otro uso.
 - La devolución usa el día UTC guardado (`Plan.free_ai_use_date`) y lo limpia: se devuelve **exactamente

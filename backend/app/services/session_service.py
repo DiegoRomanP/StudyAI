@@ -49,6 +49,10 @@ class SessionService:
     ) -> StudySession:
         session = self.get_session(user_id, session_id)
         require_content_version(session, 1)
+        if session.material is None:
+            raise ConflictError(
+                "El contenido de la sesión todavía no está disponible.", "CONTENT_NOT_READY"
+            )
         session.status = SessionStatus.COMPLETED
         session.completed_at = datetime.now(timezone.utc)
         self.db.add(session)

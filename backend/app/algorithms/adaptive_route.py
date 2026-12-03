@@ -55,14 +55,42 @@ def adaptive_objective_grades(detail: Mapping[str, object]) -> dict[str, bool]:
     return grades
 
 
+def adaptive_item_scores(detail: Mapping[str, object]) -> dict[str, float]:
+    scores: dict[str, float] = {}
+    for question_id, entry in detail.items():
+        if not isinstance(entry, Mapping):
+            continue
+        if entry.get("ai_graded") is True and isinstance(entry.get("score"), (int, float)):
+            scores[question_id] = min(max(float(entry["score"]), 0.0), 1.0)
+        elif entry.get("objective") is True and isinstance(entry.get("correct"), bool):
+            scores[question_id] = 1.0 if entry["correct"] else 0.0
+    return scores
+
+
+def adaptive_item_passed(detail: Mapping[str, object]) -> dict[str, bool]:
+    passed: dict[str, bool] = {}
+    for question_id, entry in detail.items():
+        if not isinstance(entry, Mapping):
+            continue
+        if entry.get("ai_graded") is True and isinstance(entry.get("score"), (int, float)):
+            score = min(max(float(entry["score"]), 0.0), 1.0)
+            passed[question_id] = (
+                entry["passed"] if isinstance(entry.get("passed"), bool) else score >= REINFORCE_BELOW
+            )
+        elif entry.get("objective") is True and isinstance(entry.get("correct"), bool):
+            passed[question_id] = entry["correct"]
+    return passed
+
+
 def failed_adaptive_keys(detail: Mapping[str, object]) -> set[str]:
-    """v2 items to review: wrong objective items and flashcards rated under ``REVIEW_PASS_QUALITY``."""
-    failed = {key for key, correct in adaptive_objective_grades(detail).items() if not correct}
+    """v2 items to review: wrong objective items, AI-graded items under 0.6, and flashcards under ``REVIEW_PASS_QUALITY``."""
+    failed = {key for key, ok in adaptive_item_passed(detail).items() if not ok}
     failed.update(
         key
         for key, entry in detail.items()
         if isinstance(entry, Mapping)
         and entry.get("type") == "flashcard"
+        and "quality" in entry
         and int(entry.get("quality") or 0) < REVIEW_PASS_QUALITY
     )
     return failed
@@ -71,10 +99,9 @@ def failed_adaptive_keys(detail: Mapping[str, object]) -> set[str]:
 def exam_score(detail: Mapping[str, object]) -> float | None:
     """Exam score in 0..1 from a ``QuizResult.detail``; None when nothing was answered."""
     if is_adaptive_result(detail):
-        grades = adaptive_objective_grades(detail)
-        if grades:
-            return sum(grades.values()) / len(grades)
-        # A review left with only flashcards: recalled (>= REVIEW_PASS_QUALITY) over rated.
+        scores = adaptive_item_scores(detail)
+        if scores:
+            return sum(scores.values()) / len(scores)
         cards = [
             int(entry.get("quality") or 0) >= REVIEW_PASS_QUALITY
             for entry in detail.values()

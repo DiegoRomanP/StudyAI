@@ -8,14 +8,15 @@ import pytest
 from fastapi.testclient import TestClient
 
 import main
-from app.core.exceptions import LLMError
+from app.core.config import get_settings
+from app.core.exceptions import LLMError, NotFoundError
 from app.models.document import Document
 from app.models.document_asset import DocumentAsset
 from app.models.user import User
 from app.processors.base import ExtractedDocument
 from app.processors.pdf_processor import PDFProcessor
 from app.processors.pipeline import drop_images
-from app.services.document_asset_service import FigureDescriber
+from app.services.document_asset_service import FigureDescriber, find_asset
 from tests.helpers import indexed_doc
 
 pymupdf = pytest.importorskip("pymupdf")
@@ -62,11 +63,11 @@ class VisionLLM:
         return []
 
 
-def _describe(client, llm, refs):
+def _describe(client, llm, refs, assets_dir):
     text = "Intro " + " ".join(f"![]({ref})" for ref in refs) + " fin"
     document_id = indexed_doc(client)
     with main.SessionLocal() as db:
-        out = FigureDescriber(db, document_id, llm)(ExtractedDocument(text, refs))
+        out = FigureDescriber(db, document_id, llm, assets_dir=assets_dir)(ExtractedDocument(text, refs))
         rows = db.query(DocumentAsset).filter_by(document_id=document_id).all()
         return out, [(r.id, r.description, r.width) for r in rows]
 
@@ -77,7 +78,7 @@ def test_figures_become_described_markers_and_duplicates_or_icons_are_dropped(cl
     icon = _png(tmp_path / "c.png", 16)
     llm = VisionLLM()
 
-    text, rows = _describe(client, llm, [big, same, icon])
+    text, rows = _describe(client, llm, [big, same, icon], tmp_path)
 
     assert len(rows) == 1 and rows[0][1] == "Un cuadrado azul." and rows[0][2] == 200
     assert text.count(f"[figura:{rows[0][0]}] Un cuadrado azul.") == 2
@@ -90,7 +91,7 @@ def test_a_failed_description_stops_the_rest_and_keeps_the_figures(client, tmp_p
     refs = [_png(tmp_path / "a.png", 100, (255, 0, 0)), _png(tmp_path / "b.png", 100, (0, 255, 0))]
     llm = VisionLLM(fail=True)
 
-    text, rows = _describe(client, llm, refs)
+    text, rows = _describe(client, llm, refs, tmp_path)
 
     assert len(llm.calls) == 1
     assert len(rows) == 2 and all(description == "" for _, description, _ in rows)
@@ -101,7 +102,7 @@ def test_a_scanned_pdf_without_described_figures_has_no_text_to_index(client, tm
     ref = _png(tmp_path / "scan.png", 300)
     document_id = indexed_doc(client)
     with main.SessionLocal() as db:
-        out = FigureDescriber(db, document_id, None)(ExtractedDocument(f"![]({ref})\n", [ref]))
+        out = FigureDescriber(db, document_id, None, assets_dir=tmp_path)(ExtractedDocument(f"![]({ref})\n", [ref]))
         rows = db.query(DocumentAsset).filter_by(document_id=document_id).count()
     assert out == "" and rows == 0 and not Path(ref).exists()  # the pipeline then marks it FAILED
 
@@ -110,7 +111,7 @@ def test_a_figure_path_with_spaces_is_still_replaced(client, tmp_path):
     folder = tmp_path / "My Docs (2)"
     folder.mkdir()
     ref = _png(folder / "a.png", 100)
-    text, rows = _describe(client, VisionLLM(), [ref])
+    text, rows = _describe(client, VisionLLM(), [ref], tmp_path)
     assert len(rows) == 1 and "![](" not in text and str(folder) not in text
 
 
@@ -119,8 +120,33 @@ def test_providers_without_vision_never_get_figure_calls(client, tmp_path):
         supports_images = False
 
     llm = TextOnly()
-    _, rows = _describe(client, llm, [_png(tmp_path / "a.png", 100)])
+    _, rows = _describe(client, llm, [_png(tmp_path / "a.png", 100)], tmp_path)
     assert llm.calls == [] and len(rows) == 1
+
+
+def test_figure_paths_outside_the_scratch_dir_are_never_touched(client, tmp_path):
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    victim = _png(tmp_path / "victima.png", 200)
+    escape = str(scratch / ".." / "victima.png")
+    llm = VisionLLM()
+
+    text, rows = _describe(client, llm, [victim, escape], scratch)
+
+    assert Path(victim).exists() and rows == [] and llm.calls == []
+    assert "![](" not in text and str(tmp_path) not in text
+
+
+def test_find_asset_rejects_keys_outside_its_document_folder(client):
+    document_id = indexed_doc(client)
+    with main.SessionLocal() as db:
+        asset = DocumentAsset(document_id=document_id, storage_path="/etc/passwd", sha256="x", width=1, height=1)
+        db.add(asset)
+        db.commit()
+        with pytest.raises(NotFoundError):
+            find_asset(db, asset.id)
+        db.delete(asset)
+        db.commit()
 
 
 def test_default_describe_step_removes_image_references():
@@ -144,7 +170,7 @@ def test_uploaded_pdf_serves_its_figures_only_to_their_document(client):
     assert client.get(f"/documents/{document_id}").json()["status"] == "INDEXED"
     with main.SessionLocal() as db:
         (asset,) = db.query(DocumentAsset).filter_by(document_id=document_id).all()
-        asset_id, path = asset.id, Path(asset.storage_path)
+        asset_id, path = asset.id, Path(get_settings().UPLOAD_DIR) / asset.storage_path
 
     response = client.get(f"/documents/figures/{asset_id}")
     assert response.status_code == 200

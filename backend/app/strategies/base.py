@@ -17,6 +17,9 @@ class SessionConfig:
     flashcards: int
     multiple_choice: int
     emphasis: str
+    visual_max_nodes: int = 8
+    visual_max_steps: int = 6
+    visual_style: str = "Explica el porqué de cada relación."
 
 
 class GoalStrategy(ABC):

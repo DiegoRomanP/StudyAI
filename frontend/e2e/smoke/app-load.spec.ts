@@ -2,19 +2,19 @@ import { expect, test } from "@playwright/test";
 
 const apiOrigin = process.env.STUDYAI_QA_API_URL ?? "http://127.0.0.1:8002";
 
-test("the production app loads the landing and enters the StudyAI home page", async ({ page }) => {
+test("the production app loads the landing and enters the StudyInFlow home page", async ({ page }) => {
   const navigationResponse = await page.goto("/");
   expect(navigationResponse?.status()).toBe(200);
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-    "Estudia de forma más inteligente, no más difícil.",
+    "StudyInFlow Estudia de forma más inteligente, no más difícil.",
   );
-  await expect(page).toHaveTitle("StudyAI · Estudia de forma más inteligente");
+  await expect(page).toHaveTitle("StudyInFlow · Estudia de forma más inteligente");
   await page.getByRole("link", { name: "Comenzar gratis" }).first().click();
   await expect(page).toHaveURL(/\/inicio$/);
   await expect(page.getByRole("heading", { name: "Tu camino de estudio de hoy" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Prepara tu plan de estudio" })).toBeVisible();
-  await expect(page).toHaveTitle("Inicio | StudyAI");
+  await expect(page).toHaveTitle("Inicio | StudyInFlow");
 
   const documentsResponse = page.waitForResponse(
     (response) =>

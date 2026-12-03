@@ -485,6 +485,49 @@ describe("SessionPage", () => {
     expect(getQuiz).not.toHaveBeenCalled();
   });
 
+  it("renders the sticky result action bar with plan link and material return in v2 ?fase=resultado", async () => {
+    renderSession({
+      contentVersion: 2,
+      session: { ...session, status: "COMPLETED" },
+      path: "/session/5?fase=resultado",
+    });
+
+    const nav = await screen.findByRole("navigation", { name: "Acciones del resultado" });
+    expect(nav).toHaveClass("sticky", "top-0");
+    expect(within(nav).getByRole("link", { name: "Salir de la sesión" })).toHaveAttribute("href", "/plan/9");
+    const continueLink = within(nav).getByRole("link", { name: "Continuar en el plan" });
+    expect(continueLink).toHaveAttribute("href", "/plan/9");
+    expect(continueLink).toHaveClass("bg-flow");
+    const backToMaterial = within(nav).getByRole("button", { name: "Volver al material" });
+    expect(backToMaterial).toBeInTheDocument();
+
+    fireEvent.click(backToMaterial);
+    expect(await screen.findByRole("button", { name: "Empezar" })).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Acciones del resultado" })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    { contentVersion: 2 as const, planId: 0, actionName: "Continuar en el plan" },
+    { contentVersion: 2 as const, planId: -1, actionName: "Continuar en el plan" },
+    { contentVersion: 2 as const, planId: Number.NaN, actionName: "Continuar en el plan" },
+    { contentVersion: 1 as const, planId: 0, actionName: "Volver al plan" },
+  ])("falls back to /plan in the result action bar when plan_id is $planId (v$contentVersion)", async ({
+    contentVersion,
+    planId,
+    actionName,
+  }) => {
+    vi.spyOn(api, "getSessionResult").mockResolvedValue(result);
+    renderSession({
+      contentVersion,
+      session: { ...session, plan_id: planId, status: "COMPLETED" },
+      path: "/session/5?fase=resultado",
+    });
+
+    const nav = await screen.findByRole("navigation", { name: "Acciones del resultado" });
+    expect(within(nav).getByRole("link", { name: "Salir de la sesión" })).toHaveAttribute("href", "/plan");
+    expect(within(nav).getByRole("link", { name: actionName })).toHaveAttribute("href", "/plan");
+  });
+
   it("material headings never add a second h1", async () => {
     renderSession();
 
@@ -830,6 +873,24 @@ describe("SessionPage", () => {
       );
     });
 
+    it("does not offer Siguiente sesión in legacy flow while next session is not content_ready", async () => {
+      const summary = await finishQuiz({
+        session: topicSession,
+        plan: {
+          ...plan,
+          status: "PROCESSING",
+          topics: [topic],
+          sessions: [
+            makeSessionSummary({ id: 5, order_index: 0, topic_name: "Algoritmos", content_ready: true }),
+            makeSessionSummary({ id: 6, order_index: 1, topic_name: "Grafos", content_ready: false }),
+          ],
+        },
+      });
+
+      expect(within(summary).queryByRole("link", { name: "Siguiente sesión" })).not.toBeInTheDocument();
+      expect(within(summary).getByRole("link", { name: "Ver plan" })).toHaveAttribute("href", "/plan/9");
+    });
+
     it("video chips use youtube search urls", async () => {
       const summary = await finishQuiz({ session: topicSession });
 
@@ -930,6 +991,24 @@ describe("SessionPage", () => {
       expect(await screen.findByRole("button", { name: "Empezar" })).toBeInTheDocument();
     });
 
+    it("renders the sticky result action bar with secondary plan link in v1 ?fase=resultado", async () => {
+      vi.spyOn(api, "getSessionResult").mockResolvedValue(result);
+      renderSession({
+        contentVersion: 1,
+        session: { ...session, status: "COMPLETED" },
+        path: "/session/5?fase=resultado",
+      });
+
+      const nav = await screen.findByRole("navigation", { name: "Acciones del resultado" });
+      expect(nav).toHaveClass("sticky", "top-0");
+      expect(within(nav).getByRole("link", { name: "Salir de la sesión" })).toHaveAttribute("href", "/plan/9");
+      const backToPlan = within(nav).getByRole("link", { name: "Volver al plan" });
+      expect(backToPlan).toHaveAttribute("href", "/plan/9");
+      expect(backToPlan).toHaveClass("border-control");
+      expect(backToPlan).not.toHaveClass("bg-flow");
+      expect(within(nav).queryByRole("button", { name: "Volver al material" })).not.toBeInTheDocument();
+    });
+
     it("explains a session with no result yet", async () => {
       vi.spyOn(api, "getSessionResult").mockRejectedValue({ isAxiosError: true, response: { status: 404, data: {} } });
       renderSession({ path: "/session/5?fase=resultado" });
@@ -946,6 +1025,126 @@ describe("SessionPage", () => {
 
       expect(screen.queryByRole("button", { name: "Registrar un nuevo intento" })).not.toBeInTheDocument();
       expect(await screen.findByText("¿Qué mide Big O?")).toBeInTheDocument();
+    });
+
+    it("shows Preparando esta sesión… when content_ready is false and auto-refetches once ready", async () => {
+      const getSession = vi
+        .spyOn(api, "getSession")
+        .mockResolvedValueOnce({ ...session, content_ready: false })
+        .mockResolvedValueOnce({ ...session, content_ready: true });
+      vi.spyOn(api, "getPlan").mockResolvedValue({
+        ...plan,
+        status: "PROCESSING",
+        sessions: [makeSessionSummary({ id: 5, order_index: 0, topic_name: "Algoritmos", content_ready: true })],
+      });
+      vi.spyOn(adaptiveLearningApi, "getLearningMode").mockResolvedValue({
+        content_version: 1,
+      });
+      vi.spyOn(api, "getQuiz").mockResolvedValue(quiz);
+      vi.spyOn(api, "getAssistantHistory").mockResolvedValue({ messages: [], remaining: 3 });
+
+      const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      render(
+        <QueryClientProvider client={queryClient}>
+          <MemoryRouter initialEntries={["/session/5"]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+            <Routes>
+              <Route path="/session/:sessionId" element={<SessionPage />} />
+            </Routes>
+          </MemoryRouter>
+        </QueryClientProvider>,
+      );
+
+      expect(await screen.findByRole("status", { name: "Preparando esta sesión…" })).toBeInTheDocument();
+      await waitFor(() => expect(getSession).toHaveBeenCalledTimes(2));
+      expect(await screen.findByRole("button", { name: "Empezar" })).toBeInTheDocument();
+    });
+
+    it("submits v2 open-text answers and renders AI-graded evaluation without self-rating or VisitReflection", async () => {
+      const openQuiz: AssessmentResponseV2 = {
+        quiz_id: 91,
+        revision: "revision-open",
+        stimuli: [],
+        questions: [
+          {
+            question_id: "card-open",
+            kind: "flashcard",
+            prompt: "Explica la variable controlada.",
+            flashcard_answer: "Respuesta oculta",
+            objective_ids: ["objective-1"],
+          },
+        ],
+      };
+      const openResult: AssessmentResultV2 = {
+        quiz_id: 91,
+        revision: "revision-open",
+        score: 72,
+        correct: 0,
+        total: 0,
+        detail: [
+          {
+            question_id: "card-open",
+            kind: "flashcard",
+            submitted_answer: "Es la que se mantiene constante.",
+            feedback: "",
+            grounded_feedback: [],
+          },
+        ],
+        formative_feedback: [
+          {
+            question_id: "card-open",
+            message: "Buena definición.",
+            submitted_text: "Es la que se mantiene constante.",
+            ai_evaluation: {
+              score: 72,
+              passed: true,
+              feedback: "Correcto, aunque conviene dar un ejemplo.",
+              weak_points: ["Incluir un ejemplo concreto."],
+              criterion_grades: [
+                {
+                  criterion_id: "accuracy",
+                  label: "Precisión",
+                  score: 72,
+                  max_score: 100,
+                  met: true,
+                },
+              ],
+              graded_by_ai: true,
+              simulated: true,
+            },
+          },
+        ],
+        objective_results: [],
+      };
+
+      let resolveSubmit!: (value: AssessmentResultV2) => void;
+      const pendingSubmit = new Promise<AssessmentResultV2>((resolve) => {
+        resolveSubmit = resolve;
+      });
+      renderSession({
+        contentVersion: 2,
+        lesson: adaptiveLesson,
+        adaptiveQuiz: Promise.resolve(openQuiz),
+        adaptiveResult: openResult,
+        path: "/session/5?fase=test",
+      });
+      vi.spyOn(adaptiveLearningApi, "submitAssessmentV2").mockReturnValueOnce(pendingSubmit);
+
+      expect(await screen.findByText("Explica la variable controlada.")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Mostrar respuesta" })).not.toBeInTheDocument();
+      fireEvent.change(screen.getByLabelText("Tu respuesta"), {
+        target: { value: "Es la que se mantiene constante." },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Enviar evaluación" }));
+      expect(screen.getByRole("button", { name: "Corrigiendo tus respuestas con IA…" })).toBeDisabled();
+
+      resolveSubmit(openResult);
+      expect(await screen.findByRole("heading", { name: "Resultados de evaluación" })).toBeInTheDocument();
+      expect(screen.getByText("Nota global")).toBeInTheDocument();
+      expect(screen.getByText("Aprobada · 72 / 100")).toBeInTheDocument();
+      expect(screen.getByText("Evaluación simulada (modo demo)")).toBeInTheDocument();
+      expect(screen.getByText("Puntos a reforzar")).toBeInTheDocument();
+      expect(screen.getByText("Incluir un ejemplo concreto.")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Añadir reflexión formativa" })).not.toBeInTheDocument();
     });
   });
 });

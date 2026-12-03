@@ -56,19 +56,22 @@ from app.services.session_content_builder import build_session_content
 from app.models.document import DocumentStatus
 from app.models.assistant_message import AssistantMessage
 from app.models.flashcard import FlashcardReview
+from app.models.credit_ledger import CreditReason
 from app.models.goal import Goal, GoalType
 from app.models.plan import GenerationStage, Plan, PlanStatus, PlanTopic
 from app.models.quiz import QuestionType, Quiz, QuizQuestion
 from app.models.session import Session as StudySession, SessionKind
 from app.models.session import SessionMaterial
 from app.repositories.adaptive_content_repository import AdaptiveContentRepository
+from app.repositories.credit_repository import CreditRepository
 from app.repositories.document_repository import DocumentRepository
 from app.repositories.goal_repository import GoalRepository
 from app.repositories.plan_repository import PlanRepository
 from app.rag.retriever import Retriever
+from app.services.credit_service import CreditService
 from app.services.free_ai_quota import FreeAiQuota, uses_free_ai
 from app.pedagogy.contracts import LearningObjective, PedagogySnapshot, ProfileId
-from app.pedagogy.registry import resolve_profile, snapshot_profile
+from app.pedagogy.registry import PROFILE_VISUALS, resolve_profile, snapshot_profile
 from app.strategies.goal_strategies import GoalStrategyFactory
 from app.utils.text import extract_keywords
 
@@ -160,7 +163,42 @@ class PlanService:
                 winner, request_hash, legacy_v2_request_hash
             ), False
         self.db.refresh(plan)
+        if get_settings().is_saas:
+            self._charge_credit(plan)
         return plan, True
+
+    def _charge_credit(self, plan: Plan) -> None:
+        """saas: the plan row exists first (its id keys the charge); no credit deletes it, nothing is spent."""
+        charge_id = None
+        try:
+            charge_id = CreditService(self.db).consume(
+                plan.user_id, reason=CreditReason.PLAN, reference_type="plan", reference_id=plan.id,
+                idempotency_key=f"plan:{plan.id}:charge",
+            )
+            self.db.execute(update(Plan).where(Plan.id == plan.id).values(charge_ledger_id=charge_id))
+            self.db.commit()
+        except Exception:
+            self.db.rollback()
+            if charge_id is not None:
+                CreditService(self.db).refund(charge_id)
+            self.repo.delete(self.db.get(Plan, plan.id))
+            raise
+        plan.charge_ledger_id = charge_id
+
+    def _charge_resume(self, user_id: int, plan_id: int) -> None:
+        """saas: a failed plan was refunded, so resuming it is a new paid attempt."""
+        attempt = CreditRepository(self.db).count_charges("plan", plan_id) + 1
+        charge_id = CreditService(self.db).consume(
+            user_id, reason=CreditReason.PLAN, reference_type="plan", reference_id=plan_id,
+            idempotency_key=f"plan:{plan_id}:charge:{attempt}",
+        )
+        try:
+            self.db.execute(update(Plan).where(Plan.id == plan_id).values(charge_ledger_id=charge_id))
+            self.db.commit()
+        except Exception:
+            self.db.rollback()
+            CreditService(self.db).refund(charge_id)
+            raise
 
     def _require_indexed_documents(self, user_id: int, document_ids: list[int]) -> None:
         """Only the caller's INDEXED documents can back a plan.
@@ -274,6 +312,8 @@ class PlanService:
 
         spent_day = None
         try:
+            if get_settings().is_saas and plan.charge_ledger_id is None:
+                self._charge_resume(user_id, plan_id)
             if uses_free_ai(self.db, user_id):
                 spent_day = FreeAiQuota(self.db).consume(user_id)
                 self.db.execute(update(Plan).where(Plan.id == plan_id).values(free_ai_use_date=spent_day))
@@ -315,7 +355,9 @@ class PlanService:
         ).scalars().all()
         if question_ids:
             self.db.execute(
-                delete(FlashcardReview).where(FlashcardReview.question_id.in_(question_ids))
+                delete(FlashcardReview).where(
+                    FlashcardReview.user_id == plan.user_id, FlashcardReview.question_id.in_(question_ids)
+                )
             )
         # Same reason: assistant messages only hold the plan id, nothing cascades to them.
         self.db.execute(delete(AssistantMessage).where(AssistantMessage.plan_id == plan.id))
@@ -331,26 +373,31 @@ def _refund_use(db: Session, user_id: int, day: date) -> None:
         logger.warning("Could not refund the free AI use for user %s", user_id)
 
 
-def _refund_plan_use(db: Session, plan_id: int, user_id: int, fallback_day: date | None) -> None:
-    """Give back the free use this plan spent, exactly once and on the day it was spent."""
+def _refund_plan_use(db: Session, plan_id: int, user_id: int) -> None:
+    """Give back what this plan spent (a free use or a credit), exactly once; a deleted plan keeps it."""
     try:
-        exists = db.scalar(select(Plan.id).where(Plan.id == plan_id)) is not None
-        if not exists:  # deleted mid-run: nobody else can refund it
-            if fallback_day is not None:
-                FreeAiQuota(db).refund(user_id, fallback_day)
+        row = db.execute(
+            select(Plan.free_ai_use_date, Plan.charge_ledger_id).where(Plan.id == plan_id)
+        ).one_or_none()
+        if row is None:
             return
-        day = db.scalar(select(Plan.free_ai_use_date).where(Plan.id == plan_id))
-        if day is None:
+        day, charge = row
+        if day is None and charge is None:
             return
         cleared = db.execute(
-            update(Plan).where(Plan.id == plan_id, Plan.free_ai_use_date == day).values(free_ai_use_date=None)
+            update(Plan)
+            .where(Plan.id == plan_id, Plan.free_ai_use_date == day, Plan.charge_ledger_id == charge)
+            .values(free_ai_use_date=None, charge_ledger_id=None)
         )
         db.commit()
         if cleared.rowcount == 1:
-            FreeAiQuota(db).refund(user_id, day)
+            if day is not None:
+                FreeAiQuota(db).refund(user_id, day)
+            if charge is not None:
+                CreditService(db).refund(charge)
     except Exception:  # noqa: BLE001 - bookkeeping must never hide the real outcome
         db.rollback()
-        logger.warning("Could not refund the free AI use for plan %s", plan_id)
+        logger.warning("Could not refund the AI charge for plan %s", plan_id)
 
 
 _INTERRUPTED_MESSAGE = (
@@ -375,7 +422,7 @@ def recover_interrupted_plans(db: Session) -> None:
             .values(status=PlanStatus.FAILED, error_message=_INTERRUPTED_MESSAGE)
         )
         db.commit()
-        _refund_plan_use(db, plan_id, user_id, None)
+        _refund_plan_use(db, plan_id, user_id)
     if interrupted:
         logger.warning("Marked %d interrupted plan generation(s) as resumable", len(interrupted))
 
@@ -423,8 +470,22 @@ def _topic_profile_bloom_levels(plan: Plan) -> dict[str, list[str]]:
     return profiles
 
 
+def _visual_session_ids(
+    sessions: list[StudySession],
+    snapshots: dict[int, PedagogySnapshot],
+    relevance: dict[int, float],
+    limit: int,
+) -> set[int]:
+    def rank(session: StudySession) -> tuple[bool, float, int]:
+        unknown = snapshots[session.id].visual_fit is None
+        return unknown, 0.0 if unknown else -relevance.get(session.topic_id, 0.0), session.order_index
+
+    candidates = [session for session in sessions if snapshots[session.id].visual_fit != "none"]
+    return {session.id for session in sorted(candidates, key=rank)[:limit]}
+
+
 class _PlanGone(Exception):
-    """The plan was deleted (or left PROCESSING) while it was being generated."""
+    """The plan was deleted (or left PROCESSING) while it was being generated: what it spent is kept."""
 
 
 class _Generator:
@@ -440,13 +501,14 @@ class _Generator:
         self.retriever = Retriever()
         self.llm: LLMProvider | None = None
         self.recorder: UsageRecorder | None = None
+        self._needs_pace = False
 
     def run(self, plan_id: int) -> None:
         plan = self.db.get(Plan, plan_id)
         if plan is None or plan.status != PlanStatus.PROCESSING:
             logger.warning("generate_plan_task: plan %s not found or not processing", plan_id)
             return
-        user_id, spent_day = plan.user_id, plan.free_ai_use_date
+        user_id = plan.user_id
         try:
             self.llm = get_llm_provider(self.db, user_id)
             self.recorder = UsageRecorder(user_id=user_id, plan_id=plan_id)
@@ -454,7 +516,6 @@ class _Generator:
             self._finish(plan_id)
         except _PlanGone:
             self.db.rollback()
-            _refund_plan_use(self.db, plan_id, user_id, spent_day)
         except Exception as exc:  # noqa: BLE001 - record a safe failure for the client
             # A failed flush leaves the session usable only for a rollback.
             self.db.rollback()
@@ -474,7 +535,7 @@ class _Generator:
                 type(exc).__name__,
             )
             self._fail(plan_id, error_message[:1000])
-            _refund_plan_use(self.db, plan_id, user_id, spent_day)
+            _refund_plan_use(self.db, plan_id, user_id)
         finally:
             if self.llm is not None:
                 self.llm.close()
@@ -487,11 +548,7 @@ class _Generator:
             strategy_type = GoalType(plan.generation_goal_type)
         strategy = GoalStrategyFactory.create(strategy_type)
         config = strategy.get_session_config()
-        document_ids = (
-            plan.document_ids
-            if plan.content_version == 2
-            else plan.document_ids or None
-        )
+        document_ids = list(DocumentRepository(self.db).find_for_user(plan.user_id, plan.document_ids or []))
 
         # Relationships are not refreshed when rows are added, so work on local lists.
         topics = list(plan.topics)
@@ -503,7 +560,7 @@ class _Generator:
                 self.retriever.retrieve_texts(
                     goal_text or goal.title, top_k=8, document_ids=document_ids
                 )
-                if plan.content_version != 2 or document_ids
+                if document_ids
                 else []
             )
             keywords = extract_keywords("\n".join(chunks), limit=8)
@@ -564,6 +621,12 @@ class _Generator:
         else:
             done = sum(1 for session in sessions if session.material is not None)
         self._set_progress(plan.id, GenerationStage.CONTENT, done, total)
+        visual_ids = _visual_session_ids(
+            sessions if plan.content_version == 2 else [],
+            session_snapshots,
+            {topic.id: topic.relevance for topic in topics},
+            self.settings.VISUALS_PER_PLAN,
+        )
         for session in sessions:
             if plan.content_version == 2:
                 if session.id in published_v2_session_ids:
@@ -582,6 +645,7 @@ class _Generator:
                     topic_chunks,
                     config,
                     snapshot=session_snapshots[session.id],
+                    allow_visual=session.id in visual_ids,
                 )
             else:
                 if session.material is not None:
@@ -667,13 +731,15 @@ class _Generator:
             for question in draft.adaptive_assessment.questions
             for objective_id in question.objective_ids
         }
+        question_limit = (
+            config.multiple_choice + config.flashcards if not flashcards else config.multiple_choice
+        )
         if (
             not isinstance(stored_snapshot, PedagogySnapshot)
             or stored_snapshot.model_dump(mode="json") != snapshot.model_dump(mode="json")
-            or len(session.quiz.questions) != config.flashcards
-            or len(flashcards) != config.flashcards
-            # The builder publishes up to the strategy's count after dropping invalid questions.
-            or not 1 <= len(draft.adaptive_assessment.questions) <= config.multiple_choice
+            or len(flashcards) not in (0, config.flashcards)
+            or len(session.quiz.questions) != len(flashcards)
+            or not 1 <= len(draft.adaptive_assessment.questions) <= question_limit
             or any(
                 not mapped_flashcards.get(f"legacy:{question.id}")
                 or not set(mapped_flashcards[f"legacy:{question.id}"]).issubset(objective_ids)
@@ -704,7 +770,7 @@ class _Generator:
         result = self.db.execute(
             update(Plan)
             .where(Plan.id == plan_id, Plan.status == PlanStatus.PROCESSING)
-            .values(status=PlanStatus.READY, error_message="", free_ai_use_date=None)
+            .values(status=PlanStatus.READY, error_message="", free_ai_use_date=None, charge_ledger_id=None)
         )
         if result.rowcount == 0:
             raise _PlanGone
@@ -735,11 +801,12 @@ class _Generator:
         retry-on-429. Skipped for the mock provider so local dev/tests stay
         instant.
         """
-        result = complete_within_budget(
+        if self._needs_pace:
+            self._pace()
+        self._needs_pace = True
+        return complete_within_budget(
             self.llm, kind=kind, escalate=escalate, before_retry=self._pace, recorder=self.recorder, **kwargs
         )
-        self._pace()
-        return result
 
     def _pace(self) -> None:
         pacing = self.settings.LLM_REQUEST_PACING_SECONDS
@@ -840,7 +907,10 @@ class _Generator:
             objective_ids = [objective.id for objective in objectives]
             if len(objective_ids) != len(set(objective_ids)):
                 raise ValueError("Learning objective identifiers must be unique per topic.")
-            return snapshot_profile(profile, objectives)
+            fit = item.get("visual_fit")
+            if fit != "none" and not (isinstance(fit, str) and fit in PROFILE_VISUALS[profile.id]):
+                fit = None
+            return snapshot_profile(profile, objectives, fit)
         except (PydanticValidationError, TypeError, ValueError) as exc:
             raise LLMError(
                 "El proveedor de IA devolvió metadatos pedagógicos inválidos.",
@@ -945,11 +1015,12 @@ class _Generator:
         config,
         *,
         snapshot: PedagogySnapshot | None = None,
+        allow_visual: bool = False,
     ) -> None:
         """One merged call for study material + quiz (was two calls)."""
         if snapshot is not None:
             self._attach_adaptive_session_content(
-                session, topic_name, goal_text, chunks, config, snapshot
+                session, topic_name, goal_text, chunks, config, snapshot, allow_visual
             )
             return
 
@@ -989,16 +1060,16 @@ class _Generator:
         chunks: list[str],
         config,
         snapshot: PedagogySnapshot,
+        allow_visual: bool,
     ) -> None:
         """Build and atomically publish one validated v2 lesson and assessment."""
         sources = adaptive_session_content.index_source_chunks(chunks)
-        raw = self._llm_call(
-            kind="session_content",
-            system=adaptive_session_content.SYSTEM,
-            prompt=adaptive_session_content.build_adaptive_session_prompt(
-                topic_name, goal_text, sources, config, snapshot, rich_content=self.llm.rich_content
-            ),
-            context={
+
+        def request(visual: bool) -> tuple[str, dict]:
+            return adaptive_session_content.build_adaptive_session_prompt(
+                topic_name, goal_text, sources, config, snapshot,
+                rich_content=self.llm.rich_content, allow_visual=visual,
+            ), {
                 "content_version": 2,
                 "pedagogy_snapshot": snapshot.model_dump(mode="json"),
                 "sources": sources,
@@ -1006,10 +1077,19 @@ class _Generator:
                 "goal_title": goal_text,
                 "flashcards": config.flashcards,
                 "multiple_choice": config.multiple_choice,
-            },
+                "allow_visual": visual,
+            }
+
+        prompt, context = request(allow_visual)
+        raw = self._llm_call(
+            kind="session_content",
+            system=adaptive_session_content.SYSTEM,
+            prompt=prompt,
+            context=context,
+            retry=request(False) if allow_visual else None,
         )
         content = build_adaptive_session_content(
-            parse_llm_json(raw), config, snapshot, sources
+            parse_llm_json(raw), config, snapshot, sources, allow_visual=allow_visual
         )
 
         self.db.add(

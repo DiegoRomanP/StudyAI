@@ -19,6 +19,7 @@ import { FlowRiver } from "../components/brand/FlowRiver";
 import { Logo } from "../components/brand/Logo";
 import { APP_HOME_PATH } from "../components/AppShell";
 import { Reveal } from "../components/motion/Reveal";
+import { LegalLinks } from "../components/PublicLayout";
 import { ButtonLink, IconTile } from "../components/ui";
 
 const FEATURES: { icon: LucideIcon; title: string; detail: string }[] = [
@@ -68,12 +69,12 @@ const FAQ = [
   {
     question: "¿Necesito una API key?",
     answer:
-      "No. Sin clave, StudyAI funciona en modo demo con un LLM simulado. Si quieres resultados reales, conecta tu propia clave de un proveedor como OpenAI, Anthropic, Google Gemini u OpenRouter, o un modelo local con Ollama.",
+      "No. Sin clave, StudyInFlow funciona en modo demo con un LLM simulado. Si quieres resultados reales, conecta tu propia clave de un proveedor como OpenAI, Anthropic, Google Gemini u OpenRouter, o un modelo local con Ollama.",
   },
   {
     question: "¿Dónde se guarda mi clave?",
     answer:
-      "Se envía al servidor de StudyAI, que la guarda cifrada. Nunca vuelve a mostrarse en el navegador.",
+      "Se envía al servidor de StudyInFlow, que la guarda cifrada. Nunca vuelve a mostrarse en el navegador.",
   },
   {
     question: "¿El método Pareto garantiza el 80/20?",
@@ -88,7 +89,7 @@ const FAQ = [
 
 export function LandingPage() {
   useEffect(() => {
-    document.title = "StudyAI · Estudia de forma más inteligente";
+    document.title = "StudyInFlow · Estudia de forma más inteligente";
   }, []);
 
   return (
@@ -100,7 +101,7 @@ export function LandingPage() {
         Saltar al contenido
       </a>
       <header className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-5 md:px-8">
-        <Link to="/" aria-label="StudyAI, inicio" className="rounded-control">
+        <Link to="/" aria-label="StudyInFlow, inicio" className="rounded-control">
           <Logo />
         </Link>
         <nav aria-label="Secciones" className="hidden items-center gap-6 text-sm text-text-muted md:flex">
@@ -129,6 +130,9 @@ export function LandingPage() {
             className="space-y-6"
           >
             <h1 className="font-display text-4xl font-extrabold leading-tight tracking-tight text-text-primary sm:text-5xl">
+              <span className="mb-3 block font-ui text-sm font-semibold tracking-wide text-text-muted">
+                StudyInFlow
+              </span>{" "}
               Estudia de forma más <span className="text-flow">inteligente</span>, no más difícil.
             </h1>
             <div className="flex flex-wrap gap-3">
@@ -230,10 +234,11 @@ export function LandingPage() {
       </main>
 
       <footer className="flex flex-col items-center gap-2 border-t border-line px-4 py-6 text-center text-xs text-text-muted">
-        <p>StudyAI · Find your flow. Master what matters.</p>
+        <p>StudyInFlow · Find your flow. Master what matters.</p>
         <Link to="/demo" className="inline-flex min-h-11 items-center underline hover:text-text-primary">
           Ver demo
         </Link>
+        <LegalLinks />
       </footer>
     </div>
   );

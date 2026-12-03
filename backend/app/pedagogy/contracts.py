@@ -18,7 +18,7 @@ from pydantic import (
 from pydantic.json_schema import SkipJsonSchema
 
 from app.pedagogy.answer_normalization import normalize_exact_answer, parse_numeric_answer
-from app.pedagogy.stimuli import Stimulus
+from app.pedagogy.stimuli import ExplainerLayout, Identifier, Stimulus
 
 _STORED_CONTENT_CONTEXT = object()
 
@@ -43,6 +43,8 @@ ProfileId = Literal[
     "applied_practical",
     "general",
 ]
+VisualToken = ExplainerLayout | Literal["equation_steps", "function_plot"]
+VisualFit = Literal["none"] | VisualToken
 
 
 class MinuteRange(ContractModel):
@@ -122,6 +124,7 @@ class PedagogySnapshot(PedagogyConfiguration):
     profile_id: ProfileId
     profile_version: int = Field(ge=1)
     objectives: list[LearningObjective]
+    visual_fit: VisualFit | None = None
 
     @model_validator(mode="after")
     def objectives_use_configured_bloom_levels(self) -> PedagogySnapshot:
@@ -215,6 +218,7 @@ class StoredAssessmentQuestion(ContractModel):
     prompt: str = Field(min_length=1)
     objective_ids: list[str]
     stimulus_id: str | None = None
+    stimulus_hidden: list[Identifier] = Field(default_factory=list, max_length=20)
     feedback: list[GroundedAssessmentFeedback] = Field(default_factory=list, max_length=3)
     mode: Literal["single", "multiple"] = "single"
     options: list[str] = Field(default_factory=list)
@@ -405,7 +409,7 @@ class AdaptiveSessionDraft(ContractModel):
     lesson_blocks: list[LessonBlock]
     adaptive_assessment: AdaptiveAssessmentPayload
     assessment_revision: str | None = None
-    assessment_state: Literal["open", "submitted"] | None = None
+    assessment_state: Literal["open", "grading", "submitted"] | None = None
 
     @model_validator(mode="after")
     def aligned_stimulus_references(self) -> AdaptiveSessionDraft:

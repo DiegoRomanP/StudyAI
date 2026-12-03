@@ -38,6 +38,8 @@ class FreeAiStatus:
 
 def uses_free_ai(db: Session, user_id: int) -> bool:
     """Whether the next generation for this learner runs on the included free-tier AI."""
+    if get_settings().is_saas:  # saas bills credits (CreditService), never the daily free quota
+        return False
     resolution = resolve_llm_provider(db, user_id)
     resolution.provider.close()
     return resolution.runtime.bundled
@@ -51,6 +53,12 @@ _ASSISTANT_LIMIT_MESSAGE = (
     "Ya usaste tus {limit} mensajes gratis del asistente de hoy. Conecta tu propia IA en "
     "«Conectar IA» o vuelve mañana."
 )
+_SAAS_ASSISTANT_LIMIT_MESSAGE = "Ya usaste tus {limit} mensajes del asistente de hoy. Vuelve mañana."
+_GRADING_LIMIT_MESSAGE = (
+    "Ya usaste tus {limit} correcciones con IA gratis de hoy. Conecta tu propia IA en "
+    "«Conectar IA» o vuelve mañana."
+)
+_SAAS_GRADING_LIMIT_MESSAGE = "Ya usaste tus {limit} correcciones con IA de hoy. Vuelve mañana."
 
 
 class FreeAiQuota:
@@ -61,7 +69,8 @@ class FreeAiQuota:
         settings = get_settings()
         self.limit = settings.FREE_AI_ASSISTANT_DAILY_LIMIT if assistant else settings.FREE_AI_DAILY_LIMIT
         self._column = FreeAiUsage.assistant_uses if assistant else FreeAiUsage.uses
-        self._message = _ASSISTANT_LIMIT_MESSAGE if assistant else _LIMIT_MESSAGE
+        assistant_message = _SAAS_ASSISTANT_LIMIT_MESSAGE if settings.is_saas else _ASSISTANT_LIMIT_MESSAGE
+        self._message = assistant_message if assistant else _LIMIT_MESSAGE
         self._code = "FREE_AI_ASSISTANT_LIMIT" if assistant else "FREE_AI_DAILY_LIMIT"
 
     def _row(self, user_id: int) -> FreeAiUsage | None:
@@ -80,36 +89,53 @@ class FreeAiQuota:
 
         The increment is atomic in SQL. Keep the returned day to refund that same day.
         """
+        return self._consume_column(user_id, self._column, self.limit, self._message, self._code)
+
+    def refund(self, user_id: int, day: date | None = None) -> None:
+        """Give one use back on ``day`` (today by default), the day it was spent."""
+        self._refund_column(user_id, self._column, day)
+
+    def consume_grading(self, user_id: int) -> date:
+        settings = get_settings()
+        limit = getattr(settings, "FREE_AI_GRADING_DAILY_LIMIT", 30)
+        message = _SAAS_GRADING_LIMIT_MESSAGE if settings.is_saas else _GRADING_LIMIT_MESSAGE
+        return self._consume_column(
+            user_id, FreeAiUsage.grading_uses, limit, message, "FREE_AI_GRADING_LIMIT"
+        )
+
+    def refund_grading(self, user_id: int, day: date | None = None) -> None:
+        self._refund_column(user_id, FreeAiUsage.grading_uses, day)
+
+    def _consume_column(self, user_id: int, column, limit: int, message: str, code: str) -> date:
         today = utc_today()
         if self._row(user_id) is None:
             try:
                 self.db.add(FreeAiUsage(user_id=user_id, usage_date=today, uses=0))
                 self.db.commit()
-            except IntegrityError:  # a concurrent request created today's row first
+            except IntegrityError:
                 self.db.rollback()
         spent = self.db.execute(
             update(FreeAiUsage)
             .where(
                 FreeAiUsage.user_id == user_id,
                 FreeAiUsage.usage_date == today,
-                self._column < self.limit,
+                column < limit,
             )
-            .values({self._column: self._column + 1})
+            .values({column: column + 1})
         )
         self.db.commit()
         if spent.rowcount == 0:
-            raise DailyLimitError(self._message.format(limit=self.limit), code=self._code)
+            raise DailyLimitError(message.format(limit=limit), code=code)
         return today
 
-    def refund(self, user_id: int, day: date | None = None) -> None:
-        """Give one use back on ``day`` (today by default), the day it was spent."""
+    def _refund_column(self, user_id: int, column, day: date | None = None) -> None:
         self.db.execute(
             update(FreeAiUsage)
             .where(
                 FreeAiUsage.user_id == user_id,
                 FreeAiUsage.usage_date == (day or utc_today()),
-                self._column > 0,
+                column > 0,
             )
-            .values({self._column: self._column - 1})
+            .values({column: column - 1})
         )
         self.db.commit()

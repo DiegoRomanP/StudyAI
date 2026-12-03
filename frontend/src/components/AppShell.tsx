@@ -8,13 +8,17 @@ import {
   FolderOpen,
   House,
   KeyRound,
+  LogOut,
   MessageCircleQuestion,
+  ShieldCheck,
   Target,
+  UserRound,
   type LucideIcon,
 } from "lucide-react";
 import { Link, matchPath, useLocation } from "react-router-dom";
 
 import { LogoMark } from "./brand/Logo";
+import { Button } from "./ui";
 import { PageTransition } from "./motion/PageTransition";
 import { useEnterAnimation } from "./motion/useEnterAnimation";
 
@@ -31,6 +35,9 @@ interface NavigationItem {
   /** Extra routes that belong to this destination. */
   activePatterns?: string[];
   title: string;
+  /** Only in this deployment mode (saas = the shell got `hideAiSettings`). */
+  mode?: "saas" | "self_hosted";
+  adminOnly?: boolean;
 }
 
 // Order follows the mockup's sidebar; URLs are the existing routes.
@@ -50,8 +57,10 @@ export const NAVIGATION: NavigationItem[] = [
   { to: "/preguntas", label: "Mis preguntas", shortLabel: "Preguntas", icon: MessageCircleQuestion, title: "Mis preguntas" },
   { to: "/documents", label: "Recursos", icon: FolderOpen, title: "Recursos" },
   { to: "/goals", label: "Metas", icon: Target, title: "Metas" },
-  { to: "/settings", label: "Conectar IA", icon: KeyRound, title: "Conectar IA" },
+  { to: "/settings", label: "Conectar IA", icon: KeyRound, title: "Conectar IA", mode: "self_hosted" },
+  { to: "/cuenta", label: "Cuenta", icon: UserRound, activePatterns: ["/pago/resultado"], title: "Cuenta", mode: "saas" },
   { to: "/dashboard", label: "Estadísticas", icon: ChartColumn, primary: true, title: "Estadísticas" },
+  { to: "/admin", label: "Administración", icon: ShieldCheck, title: "Administración", adminOnly: true },
 ];
 
 
@@ -59,11 +68,13 @@ function matchesRoute(path: string, pathname: string) {
   return matchPath({ path, end: true }, pathname) !== null;
 }
 
-function pageTitle(pathname: string) {
-  if (matchesRoute("/plan/:planId", pathname)) return "Detalle del plan | StudyAI";
-  if (matchesRoute("/session/:sessionId", pathname)) return "Sesión de estudio | StudyAI";
+function pageTitle(pathname: string, showAdmin = false) {
+  if (matchesRoute("/plan/:planId", pathname)) return "Detalle del plan | StudyInFlow";
+  if (matchesRoute("/session/:sessionId", pathname)) return "Sesión de estudio | StudyInFlow";
+  if (matchesRoute("/pago/resultado", pathname)) return "Resultado del pago | StudyInFlow";
   const item = NAVIGATION.find((entry) => matchesRoute(entry.to, pathname));
-  return item ? `${item.title} | StudyAI` : "Página no encontrada | StudyAI";
+  if (!item || (item.adminOnly && !showAdmin)) return "Página no encontrada | StudyInFlow";
+  return `${item.title} | StudyInFlow`;
 }
 
 function isNavigationItemActive(item: NavigationItem, pathname: string) {
@@ -74,8 +85,17 @@ function BrandLink({ className }: { className: string }) {
   return (
     <Link to={APP_HOME_PATH} className={className}>
       <LogoMark className="h-9 w-9 shrink-0" />
-      <span className="font-display text-xl font-bold tracking-tight">StudyAI</span>
+      <span className="font-display text-xl font-bold tracking-tight">StudyInFlow</span>
     </Link>
+  );
+}
+
+function SignOutButton({ onClick, className = "" }: { onClick: () => void; className?: string }) {
+  return (
+    <Button type="button" variant="ghost" onClick={onClick} className={className}>
+      <LogOut aria-hidden="true" className="h-4 w-4" />
+      Cerrar sesión
+    </Button>
   );
 }
 
@@ -123,14 +143,28 @@ export function AppShell({
   sidebarFooter,
   chrome = "default",
   hideAiSettings = false,
+  onSignOut,
+  creditChip,
+  footer,
+  showAdmin = false,
 }: {
   children: ReactNode;
   sidebarFooter?: ReactNode;
   chrome?: "default" | "focus";
   /** SaaS: the learner does not choose or connect an AI, so "Conectar IA" does not exist. */
   hideAiSettings?: boolean;
+  /** Only with a Supabase session: shows «Cerrar sesión». */
+  onSignOut?: () => void;
+  /** SaaS only: credit balance chip (the shell stays free of data hooks). */
+  creditChip?: ReactNode;
+  /** SaaS only: legal links under the page content. */
+  footer?: ReactNode;
+  showAdmin?: boolean;
 }) {
-  const navigation = hideAiSettings ? NAVIGATION.filter((item) => item.to !== "/settings") : NAVIGATION;
+  const mode = hideAiSettings ? "saas" : "self_hosted";
+  const navigation = NAVIGATION.filter(
+    (item) => (!item.mode || item.mode === mode) && (!item.adminOnly || showAdmin),
+  );
   const primaryNavigation = navigation.filter((item) => item.primary);
   const overflowNavigation = navigation.filter((item) => !item.primary);
   const { pathname } = useLocation();
@@ -145,8 +179,8 @@ export function AppShell({
   );
 
   useEffect(() => {
-    document.title = pageTitle(pathname);
-  }, [pathname]);
+    document.title = pageTitle(pathname, showAdmin);
+  }, [pathname, showAdmin]);
 
   useEffect(() => {
     const pathChanged = previousPathname.current !== pathname;
@@ -174,7 +208,7 @@ export function AppShell({
   if (chrome === "focus") {
     return (
       <div className="min-h-screen">
-        <main ref={mainRef} id="main-content" tabIndex={-1} className="min-w-0 overflow-x-hidden">
+        <main ref={mainRef} id="main-content" tabIndex={-1} className="min-w-0 overflow-x-clip">
           <div className="mx-auto max-w-6xl px-4 pb-8 md:px-8">
             <PageTransition routeKey={pathname}>{children}</PageTransition>
           </div>
@@ -197,12 +231,20 @@ export function AppShell({
         <nav aria-label="Navegación principal" className="flex flex-col gap-1">
           <NavigationLinks pathname={pathname} items={navigation} />
         </nav>
-        {sidebarFooter && <div className="mt-auto pt-6">{sidebarFooter}</div>}
+        <div className="mt-auto space-y-3 pt-6">
+          {creditChip}
+          {sidebarFooter}
+          {onSignOut && <SignOutButton onClick={onSignOut} className="w-full justify-start" />}
+        </div>
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="border-b border-line bg-surface-paper/80 px-4 py-2 md:hidden">
+        <header className="flex items-center justify-between border-b border-line bg-surface-paper/80 px-4 py-2 md:hidden">
           <BrandLink className="flex items-center gap-2 rounded-control py-2 text-text-primary" />
+          <div className="flex items-center gap-1">
+            {creditChip}
+            {onSignOut && <SignOutButton onClick={onSignOut} />}
+          </div>
         </header>
 
         <main
@@ -213,6 +255,7 @@ export function AppShell({
         >
           <div className="mx-auto max-w-6xl px-4 pt-8 pb-[calc(6rem+env(safe-area-inset-bottom))] md:px-8 md:py-8">
             <PageTransition routeKey={pathname}>{children}</PageTransition>
+            {footer && <footer className="mt-12 border-t border-line pt-2">{footer}</footer>}
           </div>
         </main>
       </div>

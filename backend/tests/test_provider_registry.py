@@ -49,8 +49,10 @@ def test_each_provider_resolves_its_own_request_contract():
 def test_nvidia_contract_rejects_models_outside_its_own_registry():
     definition = get_provider_definition(LLMProviderName.NVIDIA)
 
-    with pytest.raises(ValidationError):
+    with pytest.raises(ValidationError, match="NVIDIA NIM en StudyInFlow"):
         definition.validate_model("nvidia/embedding-model")
+    with pytest.raises(ValidationError, match="NVIDIA NIM en StudyInFlow"):
+        definition.request_profile("nvidia/embedding-model")
 
 
 def test_fixed_endpoint_provider_never_derives_its_runtime_url_from_a_draft():
@@ -91,11 +93,11 @@ def test_gemini_owns_a_native_fixed_endpoint_contract():
     assert profile.token_limit_parameter == "maxOutputTokens"
     assert profile.requires_usage is False
     assert profile.json_response_kinds == frozenset(
-        {"topic_analysis", "session_plan", "session_content"}
+        {"topic_analysis", "session_plan", "session_content", "assessment_grading"}
     )
     assert profile.payload_parameters("topic_analysis", 80) == {
-        "thinkingConfig": {"thinkingLevel": "minimal"},
-        "maxOutputTokens": 80,
+        "thinkingConfig": {"thinkingLevel": "low"},
+        "maxOutputTokens": 1104,
         "response_format": {"type": "json_object"},
     }
     assert definition.request_profile("gemini-3.1-pro-preview").identifier == (

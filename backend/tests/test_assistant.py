@@ -111,6 +111,24 @@ def test_free_ai_messages_have_their_own_daily_limit(client, plan, monkeypatch):
         assert db.query(AssistantMessage).filter(AssistantMessage.content == "Segunda duda").count() == 0
 
 
+def test_saas_limits_assistant_messages_even_without_a_bundled_ai(client, plan, monkeypatch):
+    settings = Settings(FREE_AI_ASSISTANT_DAILY_LIMIT=1, DEPLOYMENT_MODE="saas", AUTH_MODE="supabase")
+    monkeypatch.setattr(free_ai_quota, "get_settings", lambda: settings)
+    monkeypatch.setattr(assistant_service, "get_settings", lambda: settings)
+    _use(monkeypatch, MockLLMProvider(), bundled=False)
+    session_id = plan["sessions"][0]["id"]
+    with SessionLocal() as db:
+        db.query(FreeAiUsage).delete()
+        db.commit()
+
+    first = client.post(f"/sessions/{session_id}/assistant", json={"message": "Duda uno"})
+    refused = client.post(f"/sessions/{session_id}/assistant", json={"message": "Duda dos"})
+
+    assert first.status_code == 200 and first.json()["remaining"] == 0
+    assert refused.status_code == 429 and refused.json()["code"] == "FREE_AI_ASSISTANT_LIMIT"
+    assert "Conectar IA" not in refused.json()["detail"]
+
+
 def test_failed_call_refunds_the_message_and_saves_nothing(client, plan, monkeypatch):
     class _Broken(MockLLMProvider):
         def complete(self, **kwargs):

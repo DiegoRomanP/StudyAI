@@ -108,7 +108,7 @@ describe("AppShell", () => {
   it("draws the supplied flowing mark as decorative imagery in both brand links to Inicio", () => {
     renderShell();
 
-    const brandLinks = screen.getAllByRole("link", { name: "StudyAI" });
+    const brandLinks = screen.getAllByRole("link", { name: "StudyInFlow" });
     expect(brandLinks).toHaveLength(2);
 
     for (const link of brandLinks) {
@@ -123,7 +123,7 @@ describe("AppShell", () => {
   it("treats an unmatched nested plan path as not found without an active navigation item", async () => {
     renderShell("/plan/27/extra");
 
-    await waitFor(() => expect(document.title).toBe("Página no encontrada | StudyAI"));
+    await waitFor(() => expect(document.title).toBe("Página no encontrada | StudyInFlow"));
     const desktopNavigation = screen.getByRole("navigation", { name: "Navegación principal" });
     expect(within(desktopNavigation).getByRole("link", { name: "Plan de estudio" })).not.toHaveAttribute(
       "aria-current",

@@ -14,6 +14,7 @@ from app.core.exceptions import LLMError
 
 _FENCE_RE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL | re.IGNORECASE)
 _TRAILING_COMMA_RE = re.compile(r",(\s*[}\]])")
+_INVALID_ESCAPE_RE = re.compile(r'\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4})|\\')
 
 
 def parse_llm_json(raw_text: str) -> dict:
@@ -30,12 +31,21 @@ def parse_llm_json(raw_text: str) -> dict:
     try:
         return _loads_object(candidate)
     except (json.JSONDecodeError, LLMError):
-        repaired = _TRAILING_COMMA_RE.sub(r"\1", candidate)
+        repaired = _repair_json(candidate)
         try:
             return _loads_object(repaired)
-        except json.JSONDecodeError:
+        except (json.JSONDecodeError, LLMError):
             pass
     raise LLMError("El proveedor de IA devolvió una respuesta inválida.", code="LLM_INVALID_RESPONSE")
+
+
+def _repair_escape(match: re.Match[str]) -> str:
+    token = match.group(0)
+    return r"\\" if token == "\\" else token
+
+
+def _repair_json(text: str) -> str:
+    return _TRAILING_COMMA_RE.sub(r"\1", _INVALID_ESCAPE_RE.sub(_repair_escape, text))
 
 
 def _extract_candidate(raw_text: str) -> str:

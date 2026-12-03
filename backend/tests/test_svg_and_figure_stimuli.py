@@ -97,7 +97,7 @@ def test_figure_stimulus_only_accepts_figures_present_in_its_fragment():
         validate_stimuli([figure_stimulus("siete")], SOURCES, OBJECTIVES)
 
 
-def test_rich_guide_is_only_offered_to_rich_providers_and_figures_only_when_present():
+def test_figure_guide_is_only_offered_to_rich_providers_when_figures_are_present():
     snapshot = snapshot_profile(resolve_profile("biology", None), [
         LearningObjective(id="ciclo", skill="ciclo", description="Explicar el ciclo", bloom_target="understand"),
     ])
@@ -108,7 +108,5 @@ def test_rich_guide_is_only_offered_to_rich_providers_and_figures_only_when_pres
         "Agua", "Entender", {"fragment-1": "Texto."}, config, snapshot, rich_content=True
     )
 
-    svg, figure = '"kind":"svg"', '"kind":"figure"'
-    assert svg not in plain and figure not in plain
-    assert svg in rich and figure in rich
-    assert svg in rich_without_figures and figure not in rich_without_figures
+    figure = '"kind":"figure"'
+    assert figure not in plain and figure in rich and figure not in rich_without_figures

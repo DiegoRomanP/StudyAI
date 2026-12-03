@@ -9,7 +9,8 @@ from __future__ import annotations
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.exceptions import LLMError
+from app.core.config import get_settings
+from app.core.exceptions import ConflictError, LLMError
 from app.llm.factory import resolve_llm_provider
 from app.llm.output_budget import complete_within_budget
 from app.llm.prompts import assistant as assistant_prompt
@@ -18,6 +19,7 @@ from app.models.plan import Plan
 from app.models.session import Session as StudySession
 from app.rag.retriever import Retriever
 from app.repositories.adaptive_content_repository import AdaptiveContentRepository
+from app.repositories.document_repository import DocumentRepository
 from app.schemas.assistant import (
     AssistantAskRequest,
     AssistantAskResponse,
@@ -50,6 +52,10 @@ class AssistantService:
 
     def ask(self, user_id: int, session_id: int, payload: AssistantAskRequest) -> AssistantAskResponse:
         session = SessionService(self.db).get_session(user_id, session_id)
+        if session.material is None:
+            raise ConflictError(
+                "El contenido de la sesión todavía no está disponible.", "CONTENT_NOT_READY"
+            )
         exam_question = (
             self._exam_question(session, payload.question_id) if payload.mode == AssistantMode.EXAM else None
         )
@@ -60,9 +66,10 @@ class AssistantService:
             .limit(assistant_prompt.MAX_HISTORY)
         ).all()
         plan = session.plan
+        document_ids = list(DocumentRepository(self.db).find_for_user(plan.user_id, plan.document_ids or []))
         chunks = (
-            Retriever().retrieve_texts(payload.message, top_k=_RETRIEVED_CHUNKS, document_ids=plan.document_ids)
-            if plan.document_ids
+            Retriever().retrieve_texts(payload.message, top_k=_RETRIEVED_CHUNKS, document_ids=document_ids)
+            if document_ids
             else []
         )
         prompt = assistant_prompt.build_assistant_prompt(
@@ -78,7 +85,7 @@ class AssistantService:
         resolution = resolve_llm_provider(self.db, user_id)
         llm, bundled = resolution.provider, resolution.runtime.bundled
         quota = FreeAiQuota(self.db, assistant=True)
-        spent_day = quota.consume(user_id) if bundled else None
+        spent_day = quota.consume(user_id) if _is_limited(bundled) else None
         try:
             reply = complete_within_budget(
                 llm,
@@ -162,7 +169,11 @@ class AssistantService:
         return resolution.runtime.bundled
 
     def _remaining(self, user_id: int, bundled: bool) -> int | None:
-        return FreeAiQuota(self.db, assistant=True).status(user_id).remaining if bundled else None
+        return FreeAiQuota(self.db, assistant=True).status(user_id).remaining if _is_limited(bundled) else None
+
+
+def _is_limited(bundled: bool) -> bool:
+    return bundled or get_settings().is_saas
 
 
 def _format_question(prompt: str, options: list[str]) -> str:

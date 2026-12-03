@@ -7,6 +7,15 @@ info:
     credenciales LLM y los errores normalizados de proveedores. El backend
     (FastAPI) sirve además el esquema OpenAPI completo y en vivo en /openapi.json
     y Swagger UI en /docs.
+
+    Autenticación: con AUTH_MODE=supabase toda ruta (salvo /health y /config)
+    exige `Authorization: Bearer <JWT de Supabase>` y puede responder 401
+    `AUTH_REQUIRED` (sin token), 401 `AUTH_INVALID_TOKEN` (token inválido o
+    vencido) y 409 `AUTH_EMAIL_CONFLICT` (el correo ya pertenece a otra
+    cuenta); ver `components.responses`. La primera petición autenticada de un
+    `sub` nuevo crea la cuenta y, en saas, puede responder 429 `RATE_LIMITED`
+    (más de 3 altas nuevas por IP y día; IPv6 agrupada por /64). Con
+    AUTH_MODE=demo no hay cabecera y el usuario es siempre el demo.
 servers:
   - url: http://localhost:8001
 
@@ -31,6 +40,8 @@ paths:
                 properties:
                   deployment_mode: { type: string, enum: [self_hosted, saas] }
                   auth_mode: { type: string, enum: [demo, supabase] }
+                  billing_enabled: { type: boolean }
+                  signup_bonus_credits: { type: integer }
 
   /documents/upload:
     post:
@@ -51,7 +62,9 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Document" }
-        "400": { description: Tipo o tamaño inválido }
+        "400": { description: "Tipo, tamaño, PDF corrupto, PDF protegido con contraseña o PDF con más de MAX_PDF_PAGES páginas" }
+        "403": { $ref: "#/components/responses/PlanLimitReached" }
+        "429": { $ref: "#/components/responses/RateLimited" }
 
   /documents:
     get:
@@ -110,6 +123,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Goal" }
+        "403": { $ref: "#/components/responses/PlanLimitReached" }
     get:
       summary: Lista metas
       responses:
@@ -158,6 +172,226 @@ paths:
       responses:
         "204": { description: Eliminada }
         "404": { description: Meta no encontrada }
+
+  /goals/{goal_id}/archive:
+    post:
+      summary: Archiva una meta (deja de contar como activa; conserva planes e historial)
+      description: Idempotente. Una meta archivada sigue en `GET /goals` con `archived_at` informado.
+      parameters:
+        - { name: goal_id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200":
+          description: La meta, con `archived_at`
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Goal" }
+        "404": { description: Meta no encontrada }
+
+  /goals/{goal_id}/unarchive:
+    post:
+      summary: Reactiva una meta archivada (cuenta de nuevo como activa)
+      description: Idempotente. Si el usuario ya está en su máximo de metas activas responde 403.
+      parameters:
+        - { name: goal_id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200":
+          description: La meta, con `archived_at` = null
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Goal" }
+        "403": { $ref: "#/components/responses/PlanLimitReached" }
+        "404": { description: Meta no encontrada }
+
+  /account/me:
+    get:
+      summary: Perfil básico de la cuenta autenticada (incluye flag is_admin)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AccountProfile" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /account/credits:
+    get:
+      summary: Saldo de créditos, nivel y límites del usuario
+      description: >-
+        En `saas` el nivel se calcula (pase vigente = pass; alguna compra = credits;
+        si no, free). En `self_hosted` no hay créditos: saldos en 0 y límites null.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CreditBalance" }
+
+  /account/credits/history:
+    get:
+      summary: Movimientos de créditos del usuario, del más reciente al más antiguo
+      parameters:
+        - { name: limit, in: query, required: false, schema: { type: integer, default: 50, minimum: 1, maximum: 200 } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/CreditLedgerEntry" }
+
+  /billing/products:
+    get:
+      summary: Paquetes y pase activos (para /precios)
+      description: >-
+        Solo existe en `DEPLOYMENT_MODE=saas`; en `self_hosted` todo `/billing/*` responde 404.
+        Montos en céntimos de sol (`price_cents`), nunca decimales.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Product" }
+        "404": { description: self_hosted (no hay cobros) }
+
+  /billing/checkout:
+    post:
+      summary: Crea una orden pendiente y devuelve la URL de pago de la pasarela
+      description: >-
+        El monto y la moneda salen siempre de `products` en el servidor; cualquier monto que
+        envíe el cliente se ignora. La misma `idempotency_key` del mismo usuario y producto
+        devuelve la misma orden (y la misma URL). Reusar la clave con otro producto o desde otra
+        cuenta → 409 `IDEMPOTENCY_CONFLICT`. Nunca se acredita desde la redirección del
+        navegador: solo el webhook verificado (o la consulta del backend a la pasarela) marca
+        la orden como pagada.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CheckoutRequest" }
+      responses:
+        "200":
+          description: Orden creada (o la existente para esa clave)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CheckoutResponse" }
+        "404": { description: Producto inexistente o inactivo; o self_hosted }
+        "409":
+          description: 409 IDEMPOTENCY_CONFLICT (clave reutilizada con otro producto o usuario)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "502":
+          description: 502 PAYMENT_GATEWAY_ERROR (la pasarela no creó el checkout; la orden queda pending y un reintento con la misma clave lo vuelve a intentar)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+
+  /billing/webhooks/{gateway}:
+    post:
+      summary: Notificación de la pasarela (sin usuario ni cookies; verificada por firma)
+      description: >-
+        `gateway` debe coincidir con `PAYMENT_GATEWAY`, si no → 404. Mercado Pago envía
+        `?data.id=<pago>&type=payment` (la `notification_url` lleva `?source_news=webhooks` para no recibir IPN antiguos, que no traen firma válida) y las cabeceras `x-signature: ts=<ts>,v1=<hmac>` y
+        `x-request-id`. El backend recalcula HMAC-SHA256(`MP_WEBHOOK_SECRET`,
+        `id:<data.id>;request-id:<x-request-id>;ts:<ts>;`) y lo compara en tiempo constante;
+        firma ausente o inválida → 400 `WEBHOOK_INVALID`. Después consulta el pago a la API de la
+        pasarela (`GET /v1/payments/{id}`) y lo aplica una sola vez (`payment_events.event_id`
+        único + `UPDATE orders ... WHERE status='pending'`). Monto o moneda distintos a los de la
+        orden → no acredita y la orden sigue pending. Notificaciones de otro tipo (no `payment`)
+        se aceptan con 200 y se ignoran.
+      security: []
+      parameters:
+        - { name: gateway, in: path, required: true, schema: { type: string, enum: [mercadopago, fake] } }
+        - { name: data.id, in: query, required: false, schema: { type: string } }
+        - { name: type, in: query, required: false, schema: { type: string } }
+      responses:
+        "200":
+          description: Recibido (procesado, duplicado o ignorado)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  received: { type: boolean, example: true }
+        "400":
+          description: 400 WEBHOOK_INVALID (firma ausente o inválida)
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiError"
+                  - type: object
+                    properties:
+                      code: { type: string, example: WEBHOOK_INVALID }
+        "404": { description: Pasarela distinta de PAYMENT_GATEWAY; o self_hosted }
+
+  /billing/orders:
+    get:
+      summary: Historial de compras del usuario, de la más reciente a la más antigua
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Order" }
+        "404": { description: self_hosted }
+
+  /billing/orders/{order_id}:
+    get:
+      summary: Estado de una orden (polling en /pago/resultado hasta paid)
+      parameters:
+        - { name: order_id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Order" }
+        "404": { description: No existe o no es del usuario (no se distingue); o self_hosted }
+
+  /billing/fake/complete/{order_id}:
+    post:
+      summary: "Desarrollo: simula el pago aprobado de una orden (D10)"
+      description: >-
+        Solo existe con `PAYMENT_GATEWAY=fake` y `APP_ENV` en `development`, `test` o `qa` (si no, 404).
+        Recorre el mismo `BillingService.apply_payment` que el webhook: dos llamadas acreditan una vez.
+      parameters:
+        - { name: order_id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200":
+          description: Orden tras aplicar el pago
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Order" }
+        "404": { description: Orden ajena o inexistente; gateway real; producción; o self_hosted }
+
+  /complaints:
+    post:
+      summary: Libro de Reclamaciones (Perú). Público, sin sesión
+      description: >-
+        Registra un reclamo o queja y devuelve su código correlativo por año
+        (`R-<año>-<6 dígitos>`). `amount_cents` es el monto reclamado en céntimos de sol (null si
+        no aplica). Límite: 5 por hora por IP en saas.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ComplaintCreate" }
+      responses:
+        "201":
+          description: Registrado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ComplaintCreated" }
+        "422": { description: Campos faltantes o inválidos }
+        "429": { $ref: "#/components/responses/RateLimited" }
 
   /plans/generate:
     post:
@@ -261,8 +495,9 @@ paths:
                   document_ids:
                     type: array
                     items: { type: integer }
+        "402": { $ref: "#/components/responses/InsufficientCredits" }
         "429":
-          description: Se agotó el cupo diario de la IA gratuita incluida (code FREE_AI_DAILY_LIMIT); no se crea el plan
+          description: Se agotó el cupo diario de la IA gratuita incluida (code FREE_AI_DAILY_LIMIT; solo self_hosted); no se crea el plan. En saas, RATE_LIMITED con Retry-After (10/hora, ver components/responses/RateLimited)
           content:
             application/json:
               schema:
@@ -291,6 +526,7 @@ paths:
         petición mientras está en PROCESSING devuelve el mismo estado sin lanzar
         otra tarea. Con la IA gratuita incluida gasta un uso, que se devuelve si
         vuelve a fallar; con la IA propia, Ollama o el modo demo no cuenta.
+        En `saas` reanudar un plan ya reembolsado cuesta 1 crédito.
         Repetir `/plans/generate` con la misma Idempotency-Key no reanuda.
       parameters:
         - { name: plan_id, in: path, required: true, schema: { type: integer } }
@@ -300,6 +536,8 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/PlanStatus" }
+        "402":
+          description: saas sin créditos (code INSUFFICIENT_CREDITS); el plan sigue FAILED
         "404":
           description: Plan no encontrado
         "409":
@@ -313,7 +551,7 @@ paths:
                   detail: { type: string }
                   code: { type: string, example: PLAN_NOT_RESUMABLE }
         "429":
-          description: Se agotó el cupo diario de la IA gratuita incluida (code FREE_AI_DAILY_LIMIT); el plan sigue FAILED con su mensaje
+          description: Se agotó el cupo diario de la IA gratuita incluida (code FREE_AI_DAILY_LIMIT); el plan sigue FAILED con su mensaje. En saas, RATE_LIMITED con Retry-After (comparte cubo con /plans/generate)
           content:
             application/json:
               schema:
@@ -335,6 +573,16 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/PlanStatus" }
 
+  /plans:
+    get:
+      summary: Planes del usuario
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Plan" } }
+
   /plans/{plan_id}:
     get:
       summary: Plan completo (temas + sesiones)
@@ -353,8 +601,9 @@ paths:
       parameters:
         - { name: plan_id, in: path, required: true, schema: { type: integer } }
       responses:
-        "204": { description: Eliminado }
+        "204": { description: "Eliminado. Si estaba generándose, lo gastado (uso gratis o crédito) no se devuelve." }
         "404": { description: Plan no encontrado }
+        "429": { description: "Solo saas: RATE_LIMITED con Retry-After (20/hora por usuario, ver components/responses/RateLimited)" }
 
   /sessions/{session_id}:
     get:
@@ -413,7 +662,7 @@ paths:
 
   /sessions/{session_id}/reinforcement:
     post:
-      summary: Refuerza un repaso con IA (1 llamada; gasta 1 uso gratis si la IA es la incluida)
+      summary: Refuerza un repaso con IA (1 llamada; gasta 1 uso gratis, o 1 crédito en saas; se devuelve si falla)
       description: En v2 conserva el perfil y el ID del quiz, y abre una revisión nueva al publicar.
       parameters:
         - { name: session_id, in: path, required: true, schema: { type: integer } }
@@ -426,7 +675,8 @@ paths:
         "404": { description: Sesión no encontrada }
         "409":
           description: REINFORCEMENT_NOT_AVAILABLE o CONTENT_NOT_READY para contenido v2 incompleto
-        "429": { description: FREE_AI_DAILY_LIMIT — sin usos gratis hoy; el estado vuelve a NONE }
+        "402": { $ref: "#/components/responses/InsufficientCredits" }
+        "429": { description: "FREE_AI_DAILY_LIMIT — sin usos gratis hoy (solo self_hosted); el estado vuelve a NONE. En saas, RATE_LIMITED con Retry-After (20/hora, ver components/responses/RateLimited)" }
 
   /sessions/{session_id}/assistant:
     get:
@@ -470,7 +720,8 @@ paths:
                   answer: { $ref: "#/components/schemas/AssistantMessage" }
                   remaining: { type: integer, nullable: true }
         "404": { description: Sesión no encontrada }
-        "429": { description: FREE_AI_ASSISTANT_LIMIT — sin mensajes gratis del asistente hoy }
+        "409": { description: CONTENT_NOT_READY — el contenido de la sesión aún se está generando }
+        "429": { description: "FREE_AI_ASSISTANT_LIMIT — sin mensajes del asistente hoy (IA incluida, y siempre en saas). En saas, además RATE_LIMITED con Retry-After (60/hora, ver components/responses/RateLimited)" }
 
   /assistant/questions:
     get:
@@ -500,7 +751,9 @@ paths:
   /sessions/{session_id}/reinforcement/cancel:
     post:
       summary: Cancela un refuerzo en PROCESSING
-      description: El worker devuelve el uso gratis de la ejecución cancelada al descartar su resultado.
+      description: >-
+        Si la IA ya respondió, el uso (gratis o crédito) se queda gastado; solo se devuelve si la tarea aún
+        no había llamado a la IA o si el proveedor falla.
       parameters:
         - { name: session_id, in: path, required: true, schema: { type: integer } }
       responses:
@@ -510,15 +763,30 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/SessionDetail" }
         "404": { description: Sesión no encontrada }
+        "429": { description: "Solo saas: RATE_LIMITED con Retry-After (20/hora por usuario, ver components/responses/RateLimited)" }
 
   /sessions/{session_id}/complete:
     post:
       summary: Marca una sesión como completada
       parameters:
         - { name: session_id, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                flashcard_qualities:
+                  type: object
+                  description: >-
+                    question_id → calidad SM-2 (0–5). Solo cuentan los ids de preguntas del quiz de esta
+                    sesión; los demás se ignoran.
+                  additionalProperties: { type: integer, minimum: 0, maximum: 5 }
       responses:
         "200": { description: OK }
-        "409": { description: CONTENT_VERSION_MISMATCH para contenido v2 }
+        "409": { description: CONTENT_NOT_READY (contenido aún en generación) o CONTENT_VERSION_MISMATCH (contenido v2) }
+        "422": { description: "flashcard_qualities con una calidad fuera de 0–5, no entera o con clave no numérica" }
 
   /quizzes/{session_id}:
     get:
@@ -837,7 +1105,148 @@ paths:
         "400": { description: El proveedor no admite descubrimiento de modelos }
         "502": { description: Ollama no está disponible o devolvió una respuesta inválida }
 
+  /admin/overview:
+    get:
+      summary: Métricas operativas agregadas (usuarios, planes, LLM, créditos y órdenes)
+      parameters:
+        - { name: days, in: query, required: false, schema: { type: integer, enum: [0, 7, 30, 90], default: 30 } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminOverview" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/AdminRequired" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /admin/users:
+    get:
+      summary: Lista paginada de usuarios con métricas agregadas
+      parameters:
+        - { name: q, in: query, required: false, schema: { type: string, default: "" } }
+        - { name: limit, in: query, required: false, schema: { type: integer, default: 50, minimum: 1, maximum: 200 } }
+        - { name: offset, in: query, required: false, schema: { type: integer, default: 0, minimum: 0 } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminUsersPage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/AdminRequired" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /admin/users/{user_id}:
+    get:
+      summary: Detalle operativo de un usuario (sin secretos ni contenido privado de estudio)
+      parameters:
+        - { name: user_id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminUserDetail" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/AdminRequired" }
+        "404": { description: Usuario no encontrado }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /admin/users/{user_id}/credits/adjust:
+    post:
+      summary: Abono o descuento manual atómico e idempotente de créditos
+      parameters:
+        - { name: user_id, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AdminCreditAdjustRequest" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminCreditAdjustResponse" }
+        "400": { description: Saldo insuficiente para el descuento o validación de negocio }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/AdminRequired" }
+        "404": { description: Usuario no encontrado }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
 components:
+  responses:
+    RateLimited:
+      description: >-
+        429 RATE_LIMITED (solo DEPLOYMENT_MODE=saas): demasiadas peticiones del mismo usuario (o IP en
+        rutas públicas y altas de cuenta) en la ventana del cubo (una hora; un día para altas). La cabecera `Retry-After` dice en cuántos segundos reintentar.
+      headers:
+        Retry-After: { schema: { type: integer }, description: Segundos hasta poder reintentar }
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/ApiError"
+              - type: object
+                properties:
+                  code: { type: string, enum: [RATE_LIMITED] }
+    Unauthorized:
+      description: >-
+        401 con AUTH_MODE=supabase. `code` = AUTH_REQUIRED (sin cabecera Authorization)
+        o AUTH_INVALID_TOKEN (token inválido, vencido o anónimo). Lleva `WWW-Authenticate: Bearer`.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/ApiError"
+              - type: object
+                properties:
+                  code: { type: string, enum: [AUTH_REQUIRED, AUTH_INVALID_TOKEN] }
+    AuthEmailConflict:
+      description: 409 AUTH_EMAIL_CONFLICT. El correo del token ya pertenece a otra cuenta.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/ApiError"
+              - type: object
+                properties:
+                  code: { type: string, example: AUTH_EMAIL_CONFLICT }
+    InsufficientCredits:
+      description: >-
+        402 INSUFFICIENT_CREDITS (solo saas). No quedan créditos; no se gastó nada
+        y no se creó el plan ni se inició el refuerzo.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/ApiError"
+              - type: object
+                properties:
+                  code: { type: string, example: INSUFFICIENT_CREDITS }
+    PlanLimitReached:
+      description: >-
+        403 PLAN_LIMIT_REACHED (solo saas). Se alcanzó el máximo de documentos o de
+        metas activas del nivel del usuario.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/ApiError"
+              - type: object
+                properties:
+                  code: { type: string, example: PLAN_LIMIT_REACHED }
+    AdminRequired:
+      description: 403 ADMIN_REQUIRED. El usuario autenticado no tiene rol administrador en BD.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/ApiError"
+              - type: object
+                properties:
+                  code: { type: string, example: ADMIN_REQUIRED }
   schemas:
     AssistantMessage:
       type: object
@@ -884,6 +1293,96 @@ components:
           properties:
             id: { type: integer }
             created_at: { type: string, format: date-time }
+            archived_at: { type: string, format: date-time, nullable: true }
+    CreditBalance:
+      type: object
+      required: [purchased, pass_credits, total, tier, documents_used, active_goals_used]
+      properties:
+        purchased: { type: integer, description: Créditos comprados o regalados (no vencen) }
+        pass_credits: { type: integer, description: Créditos del pase vigente (0 si no hay pase) }
+        pass_expires_at: { type: string, format: date-time, nullable: true }
+        total: { type: integer, description: "Gastable ahora: purchased + pass_credits vigentes" }
+        tier: { type: string, enum: [free, credits, pass] }
+        max_documents: { type: integer, nullable: true, description: null = sin límite }
+        max_active_goals: { type: integer, nullable: true, description: null = sin límite }
+        documents_used: { type: integer }
+        active_goals_used: { type: integer, description: Metas no archivadas ni eliminadas }
+    CreditLedgerEntry:
+      type: object
+      required: [id, delta, reason, source, balance_after, created_at]
+      properties:
+        id: { type: integer }
+        delta: { type: integer, description: "+ abonos, - cobros" }
+        reason: { type: string, enum: [signup_bonus, purchase, pass_grant, plan, reinforcement, refund, admin_adjustment, expiration] }
+        source: { type: string, enum: [purchased, pass] }
+        reference_type: { type: string, nullable: true, description: "plan | session | order" }
+        reference_id: { type: integer, nullable: true }
+        balance_after: { type: integer, description: Total gastable tras el movimiento }
+        created_at: { type: string, format: date-time }
+    Product:
+      type: object
+      required: [code, name, kind, credits, pass_days, price_cents, currency]
+      properties:
+        code: { type: string, example: pack_10 }
+        name: { type: string }
+        kind: { type: string, enum: [pack, pass], description: "pack = créditos que no vencen; pass = pase con vencimiento" }
+        credits: { type: integer, description: "pack: créditos que se suman; pass: créditos del pase (se reinician, no se acumulan)" }
+        pass_days: { type: integer, nullable: true, description: Solo en pass }
+        price_cents: { type: integer, description: "Céntimos de sol (490 = S/ 4,90)" }
+        currency: { type: string, enum: [PEN] }
+    CheckoutRequest:
+      type: object
+      required: [product_code, idempotency_key]
+      properties:
+        product_code: { type: string }
+        idempotency_key: { type: string, minLength: 1, maxLength: 255, description: Generada una vez por intención de compra y reutilizada en los reintentos }
+    CheckoutResponse:
+      type: object
+      required: [order_id, checkout_url]
+      properties:
+        order_id: { type: integer }
+        checkout_url: { type: string, description: "URL de la pasarela (con fake: {PUBLIC_APP_URL}/pago/resultado?order={id})" }
+    Order:
+      type: object
+      required: [id, product_code, status, amount_cents, currency, created_at, paid_at]
+      properties:
+        id: { type: integer }
+        product_code: { type: string }
+        status:
+          type: string
+          enum: [pending, paid, failed, refunded]
+          description: >-
+            refunded = Mercado Pago reembolsó o contracargó el pago de una orden pagada; los créditos (o el
+            pase) se retiraron una vez, sin dejar saldo negativo.
+        amount_cents: { type: integer }
+        currency: { type: string, enum: [PEN] }
+        created_at: { type: string, format: date-time }
+        paid_at: { type: string, format: date-time, nullable: true }
+    ComplaintCreate:
+      type: object
+      required: [name, document_id, address, phone, email, kind, detail, request]
+      properties:
+        name: { type: string }
+        document_id: { type: string, description: "DNI / CE / pasaporte" }
+        address: { type: string }
+        phone: { type: string }
+        email: { type: string, format: email }
+        kind: { type: string, enum: [reclamo, queja] }
+        amount_cents: { type: integer, nullable: true }
+        detail: { type: string, description: Detalle del reclamo o queja }
+        request: { type: string, description: Pedido del consumidor }
+    ComplaintCreated:
+      type: object
+      required: [code, created_at]
+      properties:
+        code: { type: string, example: R-2026-000001 }
+        created_at: { type: string, format: date-time }
+    ApiError:
+      type: object
+      required: [detail]
+      properties:
+        detail: { type: string }
+        code: { type: string }
     PlanStatus:
       type: object
       properties:
@@ -964,6 +1463,10 @@ components:
           nullable: true
           description: Fecha sugerida (UTC). Null en sesiones anteriores a la ruta adaptativa.
         reinforcement_status: { type: string, enum: [NONE, PROCESSING, READY, FAILED] }
+        content_ready:
+          type: boolean
+          default: true
+          description: false mientras el material y el quiz de la sesión aún se generan.
         last_result:
           description: >-
             Último test enviado (solo en `Plan.sessions`; null si nunca se envió).
@@ -1144,11 +1647,16 @@ components:
         - {$ref: '#/components/schemas/LongTextStimulus'}
         - {$ref: '#/components/schemas/SvgStimulus'}
         - {$ref: '#/components/schemas/FigureStimulus'}
+        - {$ref: '#/components/schemas/ExplainerStimulus'}
+        - {$ref: '#/components/schemas/EquationStepsStimulus'}
+        - {$ref: '#/components/schemas/FunctionPlotStimulus'}
       discriminator:
         propertyName: kind
         mapping: {case: '#/components/schemas/CaseStimulus', diagram: '#/components/schemas/DiagramStimulus', graph: '#/components/schemas/GraphStimulus',
           long_text: '#/components/schemas/LongTextStimulus', svg: '#/components/schemas/SvgStimulus',
-          figure: '#/components/schemas/FigureStimulus'}
+          figure: '#/components/schemas/FigureStimulus', explainer: '#/components/schemas/ExplainerStimulus',
+          equation_steps: '#/components/schemas/EquationStepsStimulus',
+          function_plot: '#/components/schemas/FunctionPlotStimulus'}
     FlashcardQuestionResponseV2:
       properties:
         question_id: {type: string}
@@ -1163,6 +1671,9 @@ components:
               nullable: true
               enum: [null]
         stimulus_id: {type: string, nullable: true}
+        stimulus_hidden:
+          type: array
+          items: {type: string}
         kind:
           type: string
           enum: [flashcard]
@@ -1184,6 +1695,9 @@ components:
               nullable: true
               enum: [null]
         stimulus_id: {type: string, nullable: true}
+        stimulus_hidden:
+          type: array
+          items: {type: string}
         kind:
           type: string
           enum: [multiple_choice]
@@ -1211,6 +1725,9 @@ components:
               nullable: true
               enum: [null]
         stimulus_id: {type: string, nullable: true}
+        stimulus_hidden:
+          type: array
+          items: {type: string}
         kind:
           type: string
           enum: [true_false]
@@ -1231,6 +1748,9 @@ components:
               nullable: true
               enum: [null]
         stimulus_id: {type: string, nullable: true}
+        stimulus_hidden:
+          type: array
+          items: {type: string}
         kind:
           type: string
           enum: [matching]
@@ -1257,6 +1777,9 @@ components:
               nullable: true
               enum: [null]
         stimulus_id: {type: string, nullable: true}
+        stimulus_hidden:
+          type: array
+          items: {type: string}
         kind:
           type: string
           enum: [numeric]
@@ -1278,6 +1801,9 @@ components:
               nullable: true
               enum: [null]
         stimulus_id: {type: string, nullable: true}
+        stimulus_hidden:
+          type: array
+          items: {type: string}
         kind:
           type: string
           enum: [sequence]
@@ -1301,6 +1827,9 @@ components:
               nullable: true
               enum: [null]
         stimulus_id: {type: string, nullable: true}
+        stimulus_hidden:
+          type: array
+          items: {type: string}
         kind:
           type: string
           enum: [rubric]
@@ -1324,6 +1853,9 @@ components:
               nullable: true
               enum: [null]
         stimulus_id: {type: string, nullable: true}
+        stimulus_hidden:
+          type: array
+          items: {type: string}
         kind:
           type: string
           enum: [short_answer]
@@ -1347,6 +1879,9 @@ components:
               nullable: true
               enum: [null]
         stimulus_id: {type: string, nullable: true}
+        stimulus_hidden:
+          type: array
+          items: {type: string}
         kind:
           type: string
           enum: [essay]
@@ -1367,6 +1902,9 @@ components:
               nullable: true
               enum: [null]
         stimulus_id: {type: string, nullable: true}
+        stimulus_hidden:
+          type: array
+          items: {type: string}
         kind:
           type: string
           enum: [step_by_step]
@@ -1382,10 +1920,11 @@ components:
           type: string
           enum: [flashcard]
         question_id: {type: string, minLength: 1}
-        quality: {type: integer, maximum: 5.0, minimum: 0.0}
+        quality: {type: integer, maximum: 5.0, minimum: 0.0, nullable: true}
+        text: {type: string, maxLength: 2000, minLength: 1, nullable: true}
       additionalProperties: false
       type: object
-      required: [kind, question_id, quality]
+      required: [kind, question_id]
     MultipleChoiceAnswerV2:
       properties:
         kind:
@@ -1460,7 +1999,7 @@ components:
           type: object
       additionalProperties: false
       type: object
-      required: [kind, question_id, text, criterion_ratings]
+      required: [kind, question_id, text]
     ShortAnswerAnswerV2:
       properties:
         kind:
@@ -1529,6 +2068,33 @@ components:
       additionalProperties: false
       type: object
       required: [question_id, kind]
+    RubricCriterionGradeV2:
+      properties:
+        criterion_id: {type: string, minLength: 1}
+        label: {type: string, nullable: true}
+        score: {type: number, maximum: 100.0, minimum: 0.0}
+        max_score: {type: number, maximum: 100.0, exclusiveMinimum: 0.0, default: 100}
+        met: {type: boolean, default: true}
+        comment: {type: string, maxLength: 1000, default: ''}
+      additionalProperties: false
+      type: object
+      required: [criterion_id, score]
+    OpenAnswerEvaluationV2:
+      properties:
+        score: {type: number, maximum: 100.0, minimum: 0.0}
+        passed: {type: boolean}
+        feedback: {type: string, maxLength: 4000}
+        weak_points:
+          items: {type: string}
+          type: array
+        criterion_grades:
+          items: {$ref: '#/components/schemas/RubricCriterionGradeV2'}
+          type: array
+        graded_by_ai: {type: boolean, default: true}
+        simulated: {type: boolean, default: false}
+      additionalProperties: false
+      type: object
+      required: [score, passed, feedback]
     FormativeFeedbackV2:
       properties:
         question_id: {type: string}
@@ -1551,6 +2117,12 @@ components:
         grounded_feedback:
           items: {$ref: '#/components/schemas/GroundedAssessmentFeedback'}
           type: array
+        ai_evaluation:
+          anyOf:
+            - {$ref: '#/components/schemas/OpenAnswerEvaluationV2'}
+            - type: string
+              nullable: true
+              enum: [null]
       additionalProperties: false
       type: object
       required: [question_id, message]
@@ -1691,6 +2263,117 @@ components:
       additionalProperties: false
       type: object
       required: [id, title, objective_ids, origin, kind, svg, text_alternative]
+    VisualStep:
+      description: Paso de un visual. focus es el id de un nodo (explainer), el id de una línea (equation_steps) o el índice de un valor como texto, "0" a "5" (function_plot). Puede repetirse como repaso.
+      properties:
+        focus: {type: string, maxLength: 80, minLength: 1, pattern: '^[A-Za-z0-9][A-Za-z0-9_.:-]*$'}
+        caption: {type: string, maxLength: 160, minLength: 1}
+      additionalProperties: false
+      type: object
+      required: [focus, caption]
+    ExplainerStimulus:
+      description: >-
+        Diagrama generado por la IA como datos; lo dibuja el cliente. Revelado: los nodos citados por algún paso
+        aparecen cuando llega su paso y los no citados están desde el inicio; una relación se ve cuando se ven sus
+        dos extremos; el nodo del paso actual se resalta. Un paso nunca oculta lo ya visto.
+      properties:
+        id: {type: string, maxLength: 80, minLength: 1, pattern: '^[A-Za-z0-9][A-Za-z0-9_.:-]*$'}
+        title: {type: string, maxLength: 160, minLength: 1}
+        objective_ids: {type: array, items: {type: string}, minItems: 1, maxItems: 12}
+        origin: {type: string, enum: [generated_example]}
+        source_id: {type: string, nullable: true, enum: [null]}
+        purpose: {type: string, maxLength: 160, minLength: 1}
+        steps: {type: array, items: {$ref: '#/components/schemas/VisualStep'}, minItems: 2, maxItems: 6}
+        text_alternative: {type: string, minLength: 1, maxLength: 24000}
+        kind: {type: string, enum: [explainer]}
+        layout: {type: string, enum: [process, cycle, parts, compare, timeline, hierarchy]}
+        nodes: {type: array, items: {$ref: '#/components/schemas/ExplainerNode'}, minItems: 2, maxItems: 8}
+        edges: {type: array, items: {$ref: '#/components/schemas/ExplainerEdge'}, maxItems: 10}
+      additionalProperties: false
+      type: object
+      required: [id, title, objective_ids, origin, kind, purpose, steps, text_alternative, layout, nodes]
+    ExplainerNode:
+      properties:
+        id: {type: string, maxLength: 80, minLength: 1, pattern: '^[A-Za-z0-9][A-Za-z0-9_.:-]*$'}
+        label: {type: string, maxLength: 60, minLength: 1}
+        icon:
+          type: string
+          nullable: true
+          description: Nombre de icono lucide.
+          enum: [activity, atom, book-open, brain, calculator, calendar, check, circle-alert, clock, cloud, cog,
+            cpu, database, dna, droplet, factory, file-text, flag, flame, flask-conical, globe, heart-pulse,
+            landmark, leaf, lightbulb, link, map-pin, microscope, refresh-cw, scale, search, shield, sun, target,
+            users, zap, null]
+      additionalProperties: false
+      type: object
+      required: [id, label]
+    ExplainerEdge:
+      description: Los extremos son ids de nodos del mismo visual; no se repiten relaciones.
+      properties:
+        from_id: {type: string, maxLength: 80, minLength: 1, pattern: '^[A-Za-z0-9][A-Za-z0-9_.:-]*$'}
+        to_id: {type: string, maxLength: 80, minLength: 1, pattern: '^[A-Za-z0-9][A-Za-z0-9_.:-]*$'}
+        label: {type: string, maxLength: 60, minLength: 1}
+      additionalProperties: false
+      type: object
+      required: [from_id, to_id, label]
+    EquationStepsStimulus:
+      description: >-
+        Derivación en LaTeX generada por la IA. Revelado: se ven las líneas hasta la más avanzada citada hasta
+        ahora y la actual se resalta. Un paso nunca oculta lo ya visto.
+      properties:
+        id: {type: string, maxLength: 80, minLength: 1, pattern: '^[A-Za-z0-9][A-Za-z0-9_.:-]*$'}
+        title: {type: string, maxLength: 160, minLength: 1}
+        objective_ids: {type: array, items: {type: string}, minItems: 1, maxItems: 12}
+        origin: {type: string, enum: [generated_example]}
+        source_id: {type: string, nullable: true, enum: [null]}
+        purpose: {type: string, maxLength: 160, minLength: 1}
+        steps: {type: array, items: {$ref: '#/components/schemas/VisualStep'}, minItems: 2, maxItems: 6}
+        text_alternative: {type: string, minLength: 1, maxLength: 24000}
+        kind: {type: string, enum: [equation_steps]}
+        lines: {type: array, items: {$ref: '#/components/schemas/EquationLine'}, minItems: 2, maxItems: 6}
+      additionalProperties: false
+      type: object
+      required: [id, title, objective_ids, origin, kind, purpose, steps, text_alternative, lines]
+    EquationLine:
+      description: Los ids de línea son únicos. latex lo valida el servidor contra comandos con enlaces, imágenes o HTML.
+      properties:
+        id: {type: string, maxLength: 80, minLength: 1, pattern: '^[A-Za-z0-9][A-Za-z0-9_.:-]*$'}
+        latex: {type: string, minLength: 1, maxLength: 200}
+        explanation: {type: string, maxLength: 160, minLength: 1}
+      additionalProperties: false
+      type: object
+      required: [id, latex, explanation]
+    FunctionPlotStimulus:
+      description: >-
+        Función de x con un parámetro; el servidor la evalúa y guarda los puntos en series (una por valor, mismo
+        orden; x numérica). Revelado: se ven las series de los valores citados hasta ahora, la actual resaltada y
+        las anteriores atenuadas. Un paso nunca oculta lo ya visto.
+      properties:
+        id: {type: string, maxLength: 80, minLength: 1, pattern: '^[A-Za-z0-9][A-Za-z0-9_.:-]*$'}
+        title: {type: string, maxLength: 160, minLength: 1}
+        objective_ids: {type: array, items: {type: string}, minItems: 1, maxItems: 12}
+        origin: {type: string, enum: [generated_example]}
+        source_id: {type: string, nullable: true, enum: [null]}
+        purpose: {type: string, maxLength: 160, minLength: 1}
+        steps: {type: array, items: {$ref: '#/components/schemas/VisualStep'}, minItems: 2, maxItems: 6}
+        text_alternative: {type: string, minLength: 1, maxLength: 24000}
+        kind: {type: string, enum: [function_plot]}
+        expression: {type: string, minLength: 1, maxLength: 80}
+        parameter: {type: string, pattern: '^[A-Za-z][A-Za-z0-9_]{0,15}$', description: Distinto de x.}
+        values: {type: array, items: {type: number}, minItems: 2, maxItems: 6, uniqueItems: true}
+        x_min: {type: number}
+        x_max: {type: number, description: Mayor que x_min; ancho máximo 1000.}
+        y_min: {type: number, nullable: true}
+        y_max: {type: number, nullable: true}
+        x_label: {type: string, maxLength: 160, minLength: 1}
+        y_label: {type: string, maxLength: 160, minLength: 1}
+        series:
+          type: array
+          maxItems: 6
+          items: {type: array, items: {$ref: '#/components/schemas/PlotPoint'}, minItems: 1, maxItems: 201}
+      additionalProperties: false
+      type: object
+      required: [id, title, objective_ids, origin, kind, purpose, steps, text_alternative, expression, parameter, values, x_min, x_max, x_label, y_label]
     FigureStimulus:
       description: Figura de un documento del estudiante; asset_id debe aparecer como [figura:N] en el fragmento citado. Se sirve en /documents/figures/{asset_id}.
       properties:
@@ -1789,6 +2472,13 @@ components:
       additionalProperties: false
       type: object
       required: [x, y]
+    PlotPoint:
+      properties:
+        x: {type: number}
+        y: {type: number, nullable: true}
+      additionalProperties: false
+      type: object
+      required: [x, y]
     PedagogySnapshot:
       type: object
       additionalProperties: false
@@ -1826,6 +2516,11 @@ components:
             result: { type: number }
             procedure: { type: number }
         objectives: { type: array, items: { $ref: "#/components/schemas/LearningObjective" } }
+        visual_fit:
+          type: string
+          nullable: true
+          description: Visual que mejor explica el tema. null = sin dato (planes anteriores).
+          enum: [none, process, cycle, parts, compare, timeline, hierarchy, equation_steps, function_plot, null]
     LegacyPedagogySnapshot:
       type: object
       additionalProperties: false
@@ -1928,7 +2623,7 @@ components:
           type: string
           enum: [ANTHROPIC, OPENAI, DEEPSEEK, OPENROUTER, NVIDIA, OLLAMA, GEMINI, CLAUDE_CODE, OPENCODE, PI, CODEX]
           nullable: true
-          description: Nulo solo si source es MOCK; USER requiere un proveedor real y ENV requiere ANTHROPIC, salvo bundled=true (NVIDIA o GEMINI).
+          description: Nulo solo si source es MOCK; USER requiere un proveedor real y ENV requiere ANTHROPIC (self_hosted, o saas con SAAS_LLM_PROVIDER=anthropic) o GEMINI (saas por defecto), salvo bundled=true (DEEPSEEK).
         models:
           type: object
           required: [topic_analysis, session_plan, session_content]
@@ -1937,7 +2632,7 @@ components:
             topic_analysis: { type: string, minLength: 1 }
             session_plan: { type: string, minLength: 1 }
             session_content: { type: string, minLength: 1 }
-          description: Modelo efectivo por tipo de llamada de generación; para Anthropic de .env, topic_analysis y session_plan usan LLM_MODEL_PLAN y session_content usa LLM_MODEL_QUIZ. MOCK usa "simulado" para las tres claves.
+          description: Modelo efectivo por tipo de llamada de generación; para Anthropic del servidor, topic_analysis y session_plan usan LLM_MODEL_PLAN y session_content usa LLM_MODEL_QUIZ; Gemini del servidor usa SAAS_LLM_MODEL en las tres. MOCK usa "simulado" para las tres claves.
         fallback_reason:
           type: string
           nullable: true
@@ -1969,3 +2664,187 @@ components:
         upstream_status: { type: integer, nullable: true }
         retryable: { type: boolean }
         retry_after_seconds: { type: number, nullable: true }
+    AccountProfile:
+      type: object
+      required: [id, email, is_admin, created_at]
+      properties:
+        id: { type: integer }
+        email: { type: string }
+        is_admin: { type: boolean }
+        created_at: { type: string, format: date-time }
+    AdminOverviewUsers:
+      type: object
+      required: [total, new, verified, active_pass, paid_users]
+      properties:
+        total: { type: integer }
+        new: { type: integer }
+        verified: { type: integer }
+        active_pass: { type: integer }
+        paid_users: { type: integer }
+    AdminOverviewPlans:
+      type: object
+      required: [total, processing, ready, failed, failure_rate]
+      properties:
+        total: { type: integer }
+        processing: { type: integer }
+        ready: { type: integer }
+        failed: { type: integer }
+        failure_rate: { type: number }
+    AdminOverviewLLMModelRow:
+      type: object
+      required: [provider, model, calls, failed_calls, input_tokens, output_tokens, cached_input_tokens, cost_usd]
+      properties:
+        provider: { type: string }
+        model: { type: string }
+        calls: { type: integer }
+        failed_calls: { type: integer }
+        input_tokens: { type: integer }
+        output_tokens: { type: integer }
+        cached_input_tokens: { type: integer }
+        cost_usd: { type: number }
+    AdminOverviewDailyPoint:
+      type: object
+      required: [date, calls, failed_calls, cost_usd, new_users, plans_created]
+      properties:
+        date: { type: string, format: date }
+        calls: { type: integer }
+        failed_calls: { type: integer }
+        cost_usd: { type: number }
+        new_users: { type: integer }
+        plans_created: { type: integer }
+    AdminOverviewLLM:
+      type: object
+      required: [calls, failed_calls, input_tokens, output_tokens, cached_input_tokens, cost_usd, avg_cost_per_plan_usd, avg_cost_per_reinforcement_usd, by_model, daily]
+      properties:
+        calls: { type: integer }
+        failed_calls: { type: integer }
+        input_tokens: { type: integer }
+        output_tokens: { type: integer }
+        cached_input_tokens: { type: integer }
+        cost_usd: { type: number }
+        avg_cost_per_plan_usd: { type: number }
+        avg_cost_per_reinforcement_usd: { type: number }
+        by_model: { type: array, items: { $ref: "#/components/schemas/AdminOverviewLLMModelRow" } }
+        daily: { type: array, items: { $ref: "#/components/schemas/AdminOverviewDailyPoint" } }
+    AdminOverviewCredits:
+      type: object
+      required: [total_purchased_balance, total_pass_balance, granted_in_period, spent_in_period, admin_adjusted_in_period]
+      properties:
+        total_purchased_balance: { type: integer }
+        total_pass_balance: { type: integer }
+        granted_in_period: { type: integer }
+        spent_in_period: { type: integer }
+        admin_adjusted_in_period: { type: integer }
+    AdminOverviewOrders:
+      type: object
+      required: [paid_count, pending_count, failed_count, revenue_cents, currency]
+      properties:
+        paid_count: { type: integer }
+        pending_count: { type: integer }
+        failed_count: { type: integer }
+        revenue_cents: { type: integer }
+        currency: { type: string }
+    AdminOverview:
+      type: object
+      required: [days, users, plans, llm_usage, credits, orders]
+      properties:
+        days: { type: integer }
+        users: { $ref: "#/components/schemas/AdminOverviewUsers" }
+        plans: { $ref: "#/components/schemas/AdminOverviewPlans" }
+        llm_usage: { $ref: "#/components/schemas/AdminOverviewLLM" }
+        credits: { $ref: "#/components/schemas/AdminOverviewCredits" }
+        orders: { $ref: "#/components/schemas/AdminOverviewOrders" }
+    AdminUserRow:
+      type: object
+      required: [id, email, is_admin, email_verified_at, created_at, credit_balance, pass_credits, pass_expires_at, tier, plans_ready, plans_failed, llm_cost_usd, paid_orders_count, total_spent_cents]
+      properties:
+        id: { type: integer }
+        email: { type: string }
+        is_admin: { type: boolean }
+        email_verified_at: { type: string, format: date-time, nullable: true }
+        created_at: { type: string, format: date-time }
+        credit_balance: { type: integer }
+        pass_credits: { type: integer }
+        pass_expires_at: { type: string, format: date-time, nullable: true }
+        tier: { type: string, enum: [free, credits, pass] }
+        plans_ready: { type: integer }
+        plans_failed: { type: integer }
+        llm_cost_usd: { type: number }
+        paid_orders_count: { type: integer }
+        total_spent_cents: { type: integer }
+    AdminUsersPage:
+      type: object
+      required: [items, total, limit, offset]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/AdminUserRow" } }
+        total: { type: integer }
+        limit: { type: integer }
+        offset: { type: integer }
+    AdminCreditLedgerEntry:
+      type: object
+      required: [id, delta, reason, source, balance_after, actor_user_id, note, created_at]
+      properties:
+        id: { type: integer }
+        delta: { type: integer }
+        reason: { type: string, enum: [signup_bonus, purchase, pass_grant, plan, reinforcement, refund, admin_adjustment, expiration] }
+        source: { type: string, enum: [purchased, pass] }
+        reference_type: { type: string, nullable: true }
+        reference_id: { type: integer, nullable: true }
+        balance_after: { type: integer }
+        actor_user_id: { type: integer, nullable: true }
+        note: { type: string, nullable: true }
+        created_at: { type: string, format: date-time }
+    AdminUserOrderSummary:
+      type: object
+      required: [id, product_code, status, amount_cents, currency, gateway, created_at, paid_at]
+      properties:
+        id: { type: integer }
+        product_code: { type: string }
+        status: { type: string, enum: [pending, paid, failed, refunded] }
+        amount_cents: { type: integer }
+        currency: { type: string }
+        gateway: { type: string, enum: [mercadopago, culqi, fake] }
+        created_at: { type: string, format: date-time }
+        paid_at: { type: string, format: date-time, nullable: true }
+    AdminUserPlanSummary:
+      type: object
+      required: [id, title, status, created_at]
+      properties:
+        id: { type: integer }
+        title: { type: string }
+        status: { type: string, enum: [PROCESSING, READY, FAILED] }
+        created_at: { type: string, format: date-time }
+    AdminUserLLMTotals:
+      type: object
+      required: [calls, failed_calls, input_tokens, output_tokens, cached_input_tokens, cost_usd]
+      properties:
+        calls: { type: integer }
+        failed_calls: { type: integer }
+        input_tokens: { type: integer }
+        output_tokens: { type: integer }
+        cached_input_tokens: { type: integer }
+        cost_usd: { type: number }
+    AdminUserDetail:
+      type: object
+      required: [user, ledger, orders, plans, llm_totals]
+      properties:
+        user: { $ref: "#/components/schemas/AdminUserRow" }
+        ledger: { type: array, items: { $ref: "#/components/schemas/AdminCreditLedgerEntry" } }
+        orders: { type: array, items: { $ref: "#/components/schemas/AdminUserOrderSummary" } }
+        plans: { type: array, items: { $ref: "#/components/schemas/AdminUserPlanSummary" } }
+        llm_totals: { $ref: "#/components/schemas/AdminUserLLMTotals" }
+    AdminCreditAdjustRequest:
+      type: object
+      required: [delta, note, idempotency_key]
+      properties:
+        delta: { type: integer, description: "Entero distinto de cero (+ abono, - descuento)" }
+        note: { type: string, minLength: 3, maxLength: 255 }
+        idempotency_key: { type: string, minLength: 1, maxLength: 200 }
+    AdminCreditAdjustResponse:
+      type: object
+      required: [ledger_entry, credit_balance, pass_credits, total_credits]
+      properties:
+        ledger_entry: { $ref: "#/components/schemas/AdminCreditLedgerEntry" }
+        credit_balance: { type: integer }
+        pass_credits: { type: integer }
+        total_credits: { type: integer }

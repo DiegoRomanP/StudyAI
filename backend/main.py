@@ -12,21 +12,29 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api.v1.router import api_router
-from app.core.config import get_settings
+from app.core.config import DEFAULT_SECRET_KEY, get_settings
 from app.core.exceptions import (
+    AuthenticationError,
     ConflictError,
     DailyLimitError,
+    ForbiddenError,
+    InsufficientCreditsError,
     LLMError,
     NotFoundError,
+    PaymentGatewayError,
     PlanDocumentsUnavailableError,
+    PlanLimitError,
+    RateLimitError,
     StudyAIError,
     UnsupportedFileTypeError,
     ValidationError,
+    WebhookError,
 )
 from app.core.logging import configure_logging, get_logger
 from app.db.init_db import init_db
 from app.db.session import SessionLocal
 from app.llm.async_runner import shutdown_async_runner
+from app.repositories.quiz_repository import QuizRepository
 from app.services.adaptive_route_service import register_handlers as register_route_handlers
 from app.services.plan_service import recover_interrupted_plans
 from app.services.progress_service import register_handlers
@@ -38,11 +46,14 @@ logger = get_logger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     configure_logging()
+    if get_settings().SECRET_KEY == DEFAULT_SECRET_KEY:
+        logger.warning("SECRET_KEY is the default value: stored API keys are encrypted with a public key; set a random SECRET_KEY.")
     init_db()
     # Background tasks die with the process (reload, crash): nothing would ever finish them.
     with SessionLocal() as db:
         recover_interrupted_plans(db)
         recover_interrupted_reinforcements(db)
+        QuizRepository(db).recover_interrupted_grading()
     register_handlers()  # wire SM-2 updates to the session.completed event
     register_route_handlers()  # exams adjust the adaptive route
     logger.info("StudyAI backend ready.")
@@ -59,7 +70,21 @@ def create_app() -> FastAPI:
         version="0.1.0",
         description="AI study-planning backend (MVP).",
         lifespan=lifespan,
+        # The public API is not a browsable catalogue in production.
+        docs_url=None if settings.is_saas_production else "/docs",
+        redoc_url=None if settings.is_saas_production else "/redoc",
+        openapi_url=None if settings.is_saas_production else "/openapi.json",
     )
+
+    @app.middleware("http")
+    async def _security_headers(request: Request, call_next):
+        response = await call_next(request)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "no-referrer")
+        if settings.is_saas_production:
+            response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+        return response
 
     app.add_middleware(
         CORSMiddleware,
@@ -94,9 +119,43 @@ def _register_exception_handlers(app: FastAPI) -> None:
     async def _conflict(_: Request, exc: ConflictError) -> JSONResponse:
         return JSONResponse(status_code=409, content={"detail": str(exc), "code": exc.code})
 
+    @app.exception_handler(AuthenticationError)
+    async def _auth(_: Request, exc: AuthenticationError) -> JSONResponse:
+        return JSONResponse(
+            status_code=401, content={"detail": str(exc), "code": exc.code}, headers={"WWW-Authenticate": "Bearer"}
+        )
+
     @app.exception_handler(DailyLimitError)
     async def _daily_limit(_: Request, exc: DailyLimitError) -> JSONResponse:
         return JSONResponse(status_code=429, content={"detail": str(exc), "code": exc.code})
+
+    @app.exception_handler(RateLimitError)
+    async def _rate_limited(_: Request, exc: RateLimitError) -> JSONResponse:
+        return JSONResponse(
+            status_code=429,
+            content={"detail": str(exc), "code": exc.code},
+            headers={"Retry-After": str(exc.retry_after_seconds)},
+        )
+
+    @app.exception_handler(InsufficientCreditsError)
+    async def _no_credits(_: Request, exc: InsufficientCreditsError) -> JSONResponse:
+        return JSONResponse(status_code=402, content={"detail": str(exc), "code": exc.code})
+
+    @app.exception_handler(PlanLimitError)
+    async def _plan_limit(_: Request, exc: PlanLimitError) -> JSONResponse:
+        return JSONResponse(status_code=403, content={"detail": str(exc), "code": exc.code})
+
+    @app.exception_handler(ForbiddenError)
+    async def _forbidden(_: Request, exc: ForbiddenError) -> JSONResponse:
+        return JSONResponse(status_code=403, content={"detail": str(exc), "code": exc.code})
+
+    @app.exception_handler(WebhookError)
+    async def _webhook(_: Request, exc: WebhookError) -> JSONResponse:
+        return JSONResponse(status_code=400, content={"detail": str(exc), "code": exc.code})
+
+    @app.exception_handler(PaymentGatewayError)
+    async def _gateway(_: Request, exc: PaymentGatewayError) -> JSONResponse:
+        return JSONResponse(status_code=502, content={"detail": str(exc), "code": exc.code})
 
     @app.exception_handler(PlanDocumentsUnavailableError)
     async def _plan_documents(_: Request, exc: PlanDocumentsUnavailableError) -> JSONResponse:

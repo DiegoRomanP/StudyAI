@@ -310,7 +310,7 @@ def test_long_error_is_truncated_to_1000(client, created_plans, monkeypatch, tas
     assert len(_detail(client, review_id)["reinforcement_error"]) == 1000
 
 
-def test_cancel_then_late_task_write_is_discarded_and_refunded_once(client, created_plans, monkeypatch, tasks):
+def test_cancel_then_late_task_write_is_discarded_and_not_refunded(client, created_plans, monkeypatch, tasks):
     _, review_id = _review(client, created_plans, "Refuerzo cancelado")
     original = client.get(f"/quizzes/{review_id}").json()
     _reset_usage()
@@ -327,7 +327,7 @@ def test_cancel_then_late_task_write_is_discarded_and_refunded_once(client, crea
 
     assert _detail(client, review_id)["reinforcement_status"] == "NONE"
     assert client.get(f"/quizzes/{review_id}").json() == original
-    assert _uses() == 0
+    assert _uses() == 1  # the LLM already ran: a user cancel keeps the use spent
     # Cancelling when nothing is processing is a no-op.
     assert client.post(f"/sessions/{review_id}/reinforcement/cancel").json()["reinforcement_status"] == "NONE"
 

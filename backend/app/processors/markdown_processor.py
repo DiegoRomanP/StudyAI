@@ -12,8 +12,8 @@ class MarkdownProcessor(BaseProcessor):
     def extract_text(self, file_path: str) -> str:
         try:
             raw = Path(file_path).read_text(encoding="utf-8", errors="replace")
-        except OSError as exc:
-            raise ProcessingError(f"Failed to read Markdown file: {exc}") from exc
+        except OSError:
+            raise ProcessingError("No se pudo leer el archivo Markdown.") from None
 
         return self._strip_frontmatter(raw).strip()
 

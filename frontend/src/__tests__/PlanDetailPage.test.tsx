@@ -83,6 +83,34 @@ describe("PlanDetailPage", () => {
     expect(screen.getAllByRole("progressbar")).toHaveLength(1);
   });
 
+  it("unlocks ready sessions with live banner and disables pending sessions while PROCESSING", async () => {
+    vi.spyOn(api, "getPlan").mockResolvedValue({
+      ...readyPlan,
+      status: "PROCESSING",
+      progress_stage: "CONTENT",
+      progress_done: 1,
+      progress_total: 3,
+      sessions: [
+        makeSessionSummary({ id: 70, order_index: 0, topic_name: "Grafos", content_ready: true }),
+        makeSessionSummary({ id: 71, order_index: 1, topic_name: "Árboles", content_ready: false }),
+        makeSessionSummary({ id: 72, order_index: 2, topic_name: "Heaps", content_ready: false }),
+      ],
+    });
+    renderPlan();
+
+    expect(await screen.findByRole("status", { name: "Generando sesiones: 1 de 3" })).toBeInTheDocument();
+    expect(screen.getByText("1 de 3 sesiones listas")).toBeInTheDocument();
+    expect(screen.getByRole("progressbar")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Comenzar sesión 1/ })).toHaveAttribute("href", "/session/70");
+
+    const sessions = screen.getByRole("region", { name: "Sesiones" });
+    const readyBtn = within(sessions).getByRole("button", { name: /Grafos.*Pendiente/ });
+    expect(readyBtn).toBeEnabled();
+    const pendingBtn = within(sessions).getByRole("button", { name: /Árboles.*Generando…/ });
+    expect(pendingBtn).toBeDisabled();
+    expect(screen.getByRole("heading", { name: "Temas prioritarios" })).toBeInTheDocument();
+  });
+
   it("explains that a deleted plan no longer exists", async () => {
     vi.spyOn(api, "getPlan").mockRejectedValue({
       isAxiosError: true,
@@ -241,6 +269,23 @@ describe("PlanDetailPage", () => {
       renderPlan();
 
       expect(await screen.findByText("Se conservaron 4 temas.")).toBeInTheDocument();
+    });
+
+    it("shows SessionTimeline below IncompletePlan when ready sessions exist, with pending ones disabled", async () => {
+      mockRuntime(null);
+      vi.spyOn(api, "getPlan").mockResolvedValue({
+        ...failedPlan,
+        sessions: [
+          makeSessionSummary({ id: 70, order_index: 0, topic_name: "Grafos", content_ready: true }),
+          makeSessionSummary({ id: 71, order_index: 1, topic_name: "Árboles", content_ready: false }),
+        ],
+      });
+      renderPlan();
+
+      expect(await screen.findByRole("button", { name: "Continuar generación" })).toBeInTheDocument();
+      const sessions = screen.getByRole("region", { name: "Sesiones" });
+      expect(within(sessions).getByRole("button", { name: /Grafos.*Pendiente/ })).toBeEnabled();
+      expect(within(sessions).getByRole("button", { name: /Árboles.*Pendiente/ })).toBeDisabled();
     });
   });
 

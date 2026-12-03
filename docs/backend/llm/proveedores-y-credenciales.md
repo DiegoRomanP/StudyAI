@@ -16,9 +16,15 @@ or verification fingerprint**. Adding a provider requires its own definition, re
 - `OpenAICompatibleProvider` (`app/llm/openai_compatible_provider.py`, raw `httpx`, no `openai` SDK)
   serves OpenAI and DeepSeek (`https://api.deepseek.com`). OpenRouter uses its direct adapter, NVIDIA NIM
   uses `NvidiaNimProvider` and Anthropic its native SDK adapter. Agentes CLI: [agentes-cli.md](agentes-cli.md).
-- Unlike the `.env` path (which splits Opus-for-plan / Haiku-for-quiz via `AnthropicProvider._model_for`),
-  a user-configured credential always uses **one fixed model for every call kind** — deliberate product
-  decision, not an oversight.
+- Unlike the `.env` path (which splits Opus-for-plan / Haiku-for-quiz via `AnthropicProvider._model_for`,
+  con `"assessment_grading"` incluido en `AnthropicProvider._QUIZ_KINDS`), a user-configured credential
+  always uses **one fixed model for every call kind** — deliberate product decision, not an oversight. En
+  `saas`, `GeminiDefinition.build_server_provider()` enruta `"assessment_grading"` al modelo rápido
+  `SAAS_LLM_FAST_MODEL` (`gemini-3.8-flash` por defecto, vía `model_overrides` y `profile_overrides`
+  cuando difiere de `SAAS_LLM_MODEL`) usando `interactive_grading_policy`. `OLLAMA_CHAT_PROFILE`
+  (`providers/ollama.py`) y los perfiles Gemini incluyen `"assessment_grading"` en `json_response_kinds`.
+  En modo demo, `MockLLMProvider._grade_assessment` devuelve una evaluación determinista por solapamiento
+  de palabras clave con `simulated=True`.
 - `PROVIDER_CATALOG.common_models` is `ModelOption(id, free)` tuples ordered free-tier first, then
   cheapest-to-priciest — preserve that order (`common_models[0].free`).
 - `ProviderMeta.key_placeholder` (default `"sk-..."`, e.g. `"nvapi-..."`, `"AIza..."`) is UI-only.
@@ -45,7 +51,9 @@ Reasoning models spend hidden tokens that eat each call's sized `max_tokens` bud
 | Ollama | `providers/ollama.py` | `"reasoning_effort": "none"` |
 | NVIDIA NIM | `nvidia_models.py` | `"reasoning_effort": "none"` |
 | Gemini 3.x Flash / Pro | `providers/gemini.py` (`gemini-3*` profiles) | `thinkingConfig.thinkingLevel` `"minimal"` / `"low"` |
+| Gemini 3.8 (`gemini-3.8-flash`) | `providers/gemini.py` (`GEMINI_3_8_REQUEST_PROFILE`) | `thinkingLevel` `"low"` (nunca `"minimal"`) + `thinking_headroom_tokens` (1024) |
 | DeepSeek | `providers/deepseek.py` | `"thinking": {"type": "disabled"}` |
+| Gemini 4 | `providers/gemini.py` (`gemini-4*` profile) | `thinkingLevel` `"low"` (`"minimal"` is rejected) plus `thinking_headroom_tokens` (4096) added to `maxOutputTokens` |
 | Gemma, Gemini 2.x, OpenRouter, OpenAI, Anthropic | — | unchanged |
 
 Changing a profile's identity (`identifier`/`version`, NVIDIA `contract_version`) invalidates every
@@ -73,11 +81,16 @@ entries remain suggestions for generic providers; NVIDIA's curated registry is e
 an override for them. Anthropic historical overrides must fail with `LLM_UNSUPPORTED_CONFIGURATION` before
 the SDK is constructed, so the user can explicitly clear the stored value. For supported OpenAI-compatible
 providers it is a free-text override that ends up as the `base_url` of a real outbound `httpx.Client`.
-`app/core/url_safety.py::assert_safe_outbound_url` resolves the hostname and rejects
-private/loopback/link-local/reserved ranges (covers `169.254.169.254`) — called both at save time
+`app/core/url_safety.py::assert_safe_outbound_url` resolves the hostname and requires every address to
+pass `is_public_ip`: only `ip.is_global`, minus CGNAT `100.64.0.0/10` and NAT64 (`64:ff9b::/96`,
+`64:ff9b:1::/48`); an IPv6 with an embedded IPv4 (IPv4-mapped, 6to4, Teredo) fails if that IPv4 is not
+public. This covers RFC1918, loopback, link-local and `169.254.169.254`. It is called both at save time
 (`LLMSettingsService.upsert_credential`) and again right before use
-(`factory.build_provider_from_credential`), since DNS can resolve differently between the two. Never
-reintroduce a bare `startswith("http")` check.
+(`factory.build_provider_from_credential`), since DNS can resolve differently between the two. Because DNS
+can still change between that check and the connection, `OpenAICompatibleProvider` adds an httpx `response`
+event hook that reads the peer address of the socket actually used and raises `LLMError` if it is not
+public. Ollama passes `allow_private_peers=True` (it is local by design and has no custom `base_url`).
+Never reintroduce a bare `startswith("http")` check.
 
 ## Seguridad de claves
 

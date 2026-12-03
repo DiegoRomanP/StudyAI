@@ -310,7 +310,7 @@ export function AiStep() {
       {path === "terminal" && (
         <div className="space-y-3 rounded-surface border border-line bg-surface-subtle/50 p-3">
           <p className="text-sm text-text-muted">
-            StudyAI usa la herramienta que ya tienes en este equipo con tu sesión iniciada: tu suscripción
+            StudyInFlow usa la herramienta que ya tienes en este equipo con tu sesión iniciada: tu suscripción
             (Claude, ChatGPT, OpenCode Go) o sus modelos gratuitos.
           </p>
           <SegmentedControl

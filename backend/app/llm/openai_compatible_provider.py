@@ -20,6 +20,7 @@ import httpx
 from app.core.config import LLMCallPolicy
 from app.core.exceptions import LLMError
 from app.core.logging import get_logger, safe_model_identifier
+from app.core.url_safety import PRIVATE_ADDRESS_MESSAGE, is_public_ip
 from app.llm.async_runner import get_async_runner
 from app.llm.base import LLMProvider
 from app.llm.error_mapping import (
@@ -63,6 +64,7 @@ class OpenAICompatibleProvider(LLMProvider):
         ]
         | None = None,
         retries_post_transient_errors: bool = True,
+        allow_private_peers: bool = False,
     ) -> None:
         self._provider = provider
         self._model = model
@@ -91,8 +93,16 @@ class OpenAICompatibleProvider(LLMProvider):
             # that wasn't itself validated. This is httpx's default already;
             # kept explicit so it can't silently change under us.
             follow_redirects=False,
+            event_hooks={} if allow_private_peers else {"response": [self._reject_non_public_peer]},
         )
         self._runner = get_async_runner()
+
+    async def _reject_non_public_peer(self, response: httpx.Response) -> None:
+        # DNS can change between validation and connect; check the socket actually used.
+        stream = response.extensions.get("network_stream")
+        peer = stream.get_extra_info("server_addr") if stream is not None else None
+        if peer and not is_public_ip(str(peer[0])):
+            raise LLMError(PRIVATE_ADDRESS_MESSAGE, provider=self._provider)
 
     def complete(
         self,

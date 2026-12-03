@@ -7,18 +7,21 @@ directly (Twelve-Factor config). Values are validated once at import time.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from functools import lru_cache
 import math
 from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import Field, field_validator
+from pydantic import AliasChoices, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 # Repository layout anchors so paths in .env can stay relative and portable.
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 REPO_DIR = BACKEND_DIR.parent
 STORAGE_DIR = BACKEND_DIR / "storage"
+DEFAULT_SECRET_KEY = "change-me-in-production"
+DEV_APP_ENVS = frozenset({"development", "test", "qa"})
 
 
 @dataclass(frozen=True)
@@ -57,16 +60,23 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         case_sensitive=False,
         extra="ignore",
+        # A boot error must not echo the env (keys, tokens) into the container logs.
+        hide_input_in_errors=True,
     )
 
     # --- LLM -----------------------------------------------------------------
     # When empty, and no verified user credential is active, the app falls back
     # to the deterministic MockLLMProvider so the MVP remains runnable offline.
-    ANTHROPIC_API_KEY: str = ""
+    # CLAUDE_API_KEY is accepted as an alias (ANTHROPIC_API_KEY wins when both are set).
+    ANTHROPIC_API_KEY: str = Field(default="", validation_alias=AliasChoices("ANTHROPIC_API_KEY", "CLAUDE_API_KEY"))
     # Defaults follow Anthropic's guidance (Opus 4.8 is the current flagship).
     # Cheaper alternatives you may set here: claude-sonnet-5, claude-haiku-4-5.
     LLM_MODEL_PLAN: str = "claude-opus-4-8"
     LLM_MODEL_QUIZ: str = "claude-haiku-4-5"
+    SAAS_LLM_PROVIDER: Literal["gemini", "anthropic"] = "gemini"
+    SAAS_LLM_MODEL: str = "gemini-4-hydrogen"
+    SAAS_LLM_FAST_MODEL: str = "gemini-3.8-flash"
+    GEMINI_API_KEY: str = ""
     # USD per million tokens, JSON: {"<model>": [input, output, cached_input]}. Unlisted models have no cost.
     LLM_PRICES_USD_PER_MTOK: dict[str, list[float]] = {}
     LLM_MAX_RETRIES: int = Field(default=3, ge=1)
@@ -102,6 +112,7 @@ class Settings(BaseSettings):
     FREE_AI_DAILY_LIMIT: int = Field(default=3, ge=1)
     # Study assistant messages per user and UTC day on the free AI (separate from plan uses).
     FREE_AI_ASSISTANT_DAILY_LIMIT: int = Field(default=20, ge=1)
+    FREE_AI_GRADING_DAILY_LIMIT: int = Field(default=30, ge=0)
     # The free tier gets a short leash so a stalled provider fails fast.
     DEFAULT_AI_READ_TIMEOUT_SECONDS: float = Field(default=60.0, gt=0, allow_inf_nan=False)
     DEFAULT_AI_TOTAL_BUDGET_SECONDS: float = Field(default=120.0, gt=0, allow_inf_nan=False)
@@ -134,13 +145,20 @@ class Settings(BaseSettings):
     MAX_UPLOAD_MB: int = 25
     # Figures kept (and described by a vision-capable AI) per PDF; the rest are dropped.
     PDF_MAX_IMAGES: int = Field(default=20, ge=0)
+    # Uploads with more pages are refused (parsing and embedding cost grow with every page).
+    MAX_PDF_PAGES: int = Field(default=200, ge=1)
+    PDF_PARSE_TIMEOUT_SECONDS: float = Field(default=120, gt=0)
+    VISUALS_PER_PLAN: int = Field(default=4, ge=0, le=12)
 
     # --- App -----------------------------------------------------------------
-    APP_ENV: str = "development"
+    # Free-form label; in saas only DEV_APP_ENVS skip the production checks, so a missing or mistyped value fails closed.
+    APP_ENV: str = "production"
+    PUBLIC_APP_URL: str = "http://localhost:5173"
+    PUBLIC_API_URL: str = "http://localhost:8001"
     # self_hosted: today's behaviour (demo user, own key, Ollama, mock allowed).
-    # saas: server-side Anthropic key only; never the mock, never a learner's own key.
+    # saas: server-side SAAS_LLM_PROVIDER key only; never the mock, never a learner's own key.
     DEPLOYMENT_MODE: Literal["self_hosted", "saas"] = "self_hosted"
-    SECRET_KEY: str = "change-me-in-production"
+    SECRET_KEY: str = DEFAULT_SECRET_KEY
     # NoDecode: pydantic-settings otherwise tries to json.loads() env values for
     # list-typed fields *before* the CSV validator below runs, so a plain
     # comma-separated ".env" value (our documented format) would crash on boot.
@@ -148,12 +166,43 @@ class Settings(BaseSettings):
         default_factory=lambda: ["http://localhost:5173"]
     )
 
+    # --- Auth (demo = single demo user; supabase = verify Supabase JWTs) -------
+    AUTH_MODE: Literal["demo", "supabase"] = "demo"
+    SUPABASE_URL: str = ""
+    SUPABASE_JWKS_URL: str = ""
+    SUPABASE_JWT_AUDIENCE: str = "authenticated"
+    SUPABASE_PUBLISHABLE_KEY: str = ""
+
+    # --- File storage (local = UPLOAD_DIR; s3 = S3-compatible, e.g. Cloudflare R2) ---
+    STORAGE_BACKEND: Literal["local", "s3"] = "local"
+    S3_ENDPOINT_URL: str = ""
+    S3_BUCKET: str = ""
+    S3_ACCESS_KEY_ID: str = ""
+    S3_SECRET_ACCESS_KEY: str = ""
+    S3_REGION: str = "auto"
+
+    # --- Payments (fake = no charges; mercadopago = real) ----------------------
+    PAYMENT_GATEWAY: Literal["none", "fake", "mercadopago"] = "fake"
+    MP_ACCESS_TOKEN: str = ""
+    MP_WEBHOOK_SECRET: str = ""
+    SIGNUP_BONUS_CREDITS: int = Field(default=5, ge=0)
+    # Naive UTC: orders created before it may still be paid with a bare numeric reference. Set it to the deploy time.
+    MP_LEGACY_REFERENCE_CUTOFF: datetime = datetime(2026, 12, 3)
+
     # --- Study session tuning ------------------------------------------------
     # Ebbinghaus-inspired review offsets (days) used when scheduling sessions.
     REVIEW_INTERVALS_DAYS: Annotated[list[int], NoDecode] = Field(
         default_factory=lambda: [1, 3, 7, 14, 30]
     )
     SESSION_DURATION_MINUTES: int = 25
+
+    # --- Abuse limits (saas only; see app/core/rate_limit.py) ------------------
+    # Off in tests (conftest) so suites that loop over expensive endpoints are not throttled.
+    RATE_LIMIT_ENABLED: bool = True
+    NEW_ACCOUNTS_PER_IP_PER_DAY: int = Field(default=20, ge=0)
+    # Background tasks (indexing, plan, reinforcement) wait for a slot; see app/core/task_slots.py.
+    BACKGROUND_TASK_SLOTS: int = Field(default=8, ge=1)
+    BACKGROUND_TASK_SLOTS_PER_USER: int = Field(default=2, ge=1)
 
     @field_validator("CORS_ORIGINS", "REVIEW_INTERVALS_DAYS", mode="before")
     @classmethod
@@ -164,21 +213,90 @@ class Settings(BaseSettings):
             return items
         return value
 
-    @field_validator("LLM_MODEL_PLAN", "LLM_MODEL_QUIZ")
+    @field_validator("APP_ENV")
+    @classmethod
+    def _normalize_app_env(cls, value: str) -> str:
+        return value.strip().lower()
+
+    @field_validator("LLM_MODEL_PLAN", "LLM_MODEL_QUIZ", "SAAS_LLM_MODEL")
     @classmethod
     def _require_nonempty_llm_model(cls, value: str) -> str:
         model = value.strip()
         if not model:
-            raise ValueError("Los modelos de Anthropic no pueden estar vacíos.")
+            raise ValueError("Los modelos de IA del servidor no pueden estar vacíos.")
         return model
+
+    @model_validator(mode="after")
+    def _saas_requires_supabase_auth(self) -> "Settings":
+        if self.DEPLOYMENT_MODE == "saas" and self.AUTH_MODE != "supabase":
+            raise ValueError("DEPLOYMENT_MODE=saas exige AUTH_MODE=supabase.")
+        return self
+
+    @model_validator(mode="after")
+    def _saas_production_is_fully_configured(self) -> "Settings":
+        """Refuse to boot a public deployment that would silently run on demo/dev fallbacks."""
+        if self.allows_dev_fallbacks:
+            return self
+        problems = []
+        if self.PAYMENT_GATEWAY == "fake":
+            problems.append("PAYMENT_GATEWAY=fake regala créditos: usa mercadopago o none")
+        elif self.PAYMENT_GATEWAY == "mercadopago" and not (
+            self.MP_ACCESS_TOKEN.strip() and self.MP_WEBHOOK_SECRET.strip()
+        ):
+            problems.append("PAYMENT_GATEWAY=mercadopago exige MP_ACCESS_TOKEN y MP_WEBHOOK_SECRET")
+        if not (self.SUPABASE_URL.strip() and self.SUPABASE_JWKS_URL.strip()):
+            problems.append("AUTH_MODE=supabase exige SUPABASE_URL y SUPABASE_JWKS_URL")
+        if self.STORAGE_BACKEND != "s3":
+            problems.append("STORAGE_BACKEND debe ser s3 (el disco del contenedor no persiste)")
+        elif not all(
+            v.strip() for v in (self.S3_ENDPOINT_URL, self.S3_BUCKET, self.S3_ACCESS_KEY_ID, self.S3_SECRET_ACCESS_KEY)
+        ):
+            problems.append("STORAGE_BACKEND=s3 exige S3_ENDPOINT_URL, S3_BUCKET, S3_ACCESS_KEY_ID y S3_SECRET_ACCESS_KEY")
+        if self.DATABASE_URL.strip().lower().startswith("sqlite"):
+            problems.append("DATABASE_URL no puede ser SQLite en producción (usa Postgres)")
+        if self.SECRET_KEY == DEFAULT_SECRET_KEY or len(self.SECRET_KEY.strip()) < 32:
+            problems.append("SECRET_KEY debe ser un valor aleatorio propio de al menos 32 caracteres")
+        if not self.saas_llm_key:
+            variable = f"{self.SAAS_LLM_PROVIDER.upper()}_API_KEY"
+            problems.append(f"SAAS_LLM_PROVIDER={self.SAAS_LLM_PROVIDER} exige {variable}")
+        if any(o == "*" or "localhost" in o or "127.0.0.1" in o for o in self.CORS_ORIGINS):
+            problems.append("CORS_ORIGINS no admite '*' ni localhost en producción")
+        for variable in ("PUBLIC_APP_URL", "PUBLIC_API_URL"):
+            url = getattr(self, variable).strip().lower()
+            if not url.startswith("https://") or "localhost" in url or "127.0.0.1" in url:
+                problems.append(f"{variable} debe ser la URL pública https")
+        if problems:
+            raise ValueError("Configuración de producción incompleta: " + "; ".join(problems) + ".")
+        return self
 
     @property
     def is_saas(self) -> bool:
         return self.DEPLOYMENT_MODE == "saas"
 
     @property
+    def billing_enabled(self) -> bool:
+        return self.is_saas and self.PAYMENT_GATEWAY != "none"
+
+    @property
+    def allows_dev_fallbacks(self) -> bool:
+        return not self.is_saas or self.APP_ENV in DEV_APP_ENVS
+
+    @property
+    def is_saas_production(self) -> bool:
+        return self.is_saas and not self.allows_dev_fallbacks
+
+    @property
     def has_llm_key(self) -> bool:
         return bool(self.ANTHROPIC_API_KEY.strip())
+
+    @property
+    def saas_llm_key(self) -> str:
+        keys = {"gemini": self.GEMINI_API_KEY, "anthropic": self.ANTHROPIC_API_KEY}
+        return keys[self.SAAS_LLM_PROVIDER].strip()
+
+    @property
+    def saas_llm_fast_model(self) -> str:
+        return self.SAAS_LLM_FAST_MODEL.strip() or self.SAAS_LLM_MODEL
 
     @property
     def has_free_ai(self) -> bool:
@@ -226,6 +344,16 @@ class Settings(BaseSettings):
             total_budget_seconds=self.OLLAMA_TOTAL_BUDGET_SECONDS,
             max_attempts=self.OLLAMA_MAX_RETRIES,
             max_rate_limit_retries=0,
+        )
+
+    @property
+    def interactive_grading_policy(self) -> LLMCallPolicy:
+        return LLMCallPolicy(
+            connect_timeout_seconds=5.0,
+            read_timeout_seconds=25.0,
+            total_budget_seconds=40.0,
+            max_attempts=2,
+            max_rate_limit_retries=1,
         )
 
 

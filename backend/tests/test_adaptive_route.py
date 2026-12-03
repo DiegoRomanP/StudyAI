@@ -100,6 +100,30 @@ def test_shuffled_options_is_deterministic_and_keeps_the_set():
     assert options == ["a", "b", "c", "d"]
 
 
+def test_adaptive_v2_exam_score_and_failed_keys_include_ai_graded_items():
+    from app.algorithms.adaptive_route import failed_adaptive_keys
+    from app.models.quiz import QuizResult
+
+    detail = {
+        "_meta": {"type": "_meta", "schema_version": 2},
+        "q_obj": {"type": "multiple_choice", "objective": True, "correct": True},
+        "q_open": {"type": "essay", "objective": False, "ai_graded": True, "score": 0.5, "passed": False},
+        "q_step": {
+            "type": "step_by_step",
+            "objective": True,
+            "correct": True,
+            "ai_graded": True,
+            "score": 0.88,
+            "passed": True,
+        },
+    }
+    assert exam_score(detail) == pytest.approx((1.0 + 0.5 + 0.88) / 3)
+    assert failed_adaptive_keys(detail) == {"q_open"}
+    result = QuizResult(detail=detail)
+    assert result.total == 3
+    assert result.correct == 2
+
+
 def test_normalize_collapses_whitespace_and_case():
     assert normalize("  Álgebra   Lineal ") == normalize("álgebra lineal")
 

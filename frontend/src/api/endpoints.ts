@@ -1,11 +1,22 @@
 import { apiClient } from "./client";
 import type {
+  AccountProfileDTO,
   AdaptivePlanOptions,
+  AdminCreditAdjustRequest,
+  AdminCreditAdjustResponse,
+  AdminOverviewDTO,
+  AdminUserDetailDTO,
+  AdminUsersPageDTO,
   AppConfigDTO,
   AssistantAskDTO,
   AssistantAskInput,
   AssistantHistoryDTO,
   AssistantQuestionDTO,
+  CheckoutDTO,
+  ComplaintCreate,
+  ComplaintReceiptDTO,
+  CreditBalanceDTO,
+  CreditLedgerEntryDTO,
   DashboardDTO,
   DocumentDTO,
   GoalCreate,
@@ -19,8 +30,10 @@ import type {
   LLMProviderKey,
   LLMRuntimeDTO,
   OllamaModel,
+  OrderDTO,
   PlanDTO,
   PlanStatusDTO,
+  ProductDTO,
   ProviderCatalogEntry,
   QuizAnswer,
   QuizDTO,
@@ -47,6 +60,8 @@ export const api = {
   },
   deleteDocument: (id: number) =>
     apiClient.delete<void>(`/documents/${id}`).then(() => undefined),
+  getDocumentFigure: (assetId: number) =>
+    apiClient.get<Blob>(`/documents/figures/${assetId}`, { responseType: "blob" }).then((r) => r.data),
 
   // Goals
   listGoals: () => apiClient.get<GoalDTO[]>("/goals").then((r) => r.data),
@@ -56,6 +71,27 @@ export const api = {
     apiClient.put<GoalDTO>(`/goals/${id}`, payload).then((r) => r.data),
   deleteGoal: (id: number) =>
     apiClient.delete<void>(`/goals/${id}`).then(() => undefined),
+  archiveGoal: (id: number) => apiClient.post<GoalDTO>(`/goals/${id}/archive`).then((r) => r.data),
+  unarchiveGoal: (id: number) => apiClient.post<GoalDTO>(`/goals/${id}/unarchive`).then((r) => r.data),
+
+  // Credits (saas only)
+  getCredits: () => apiClient.get<CreditBalanceDTO>("/account/credits").then((r) => r.data),
+  getCreditHistory: (limit = 20) =>
+    apiClient.get<CreditLedgerEntryDTO[]>("/account/credits/history", { params: { limit } }).then((r) => r.data),
+
+  // Billing (saas only)
+  listProducts: () => apiClient.get<ProductDTO[]>("/billing/products").then((r) => r.data),
+  createCheckout: (product_code: string, idempotency_key: string) =>
+    apiClient.post<CheckoutDTO>("/billing/checkout", { product_code, idempotency_key }).then((r) => r.data),
+  listOrders: () => apiClient.get<OrderDTO[]>("/billing/orders").then((r) => r.data),
+  getOrder: (id: number) => apiClient.get<OrderDTO>(`/billing/orders/${id}`).then((r) => r.data),
+  /** Development only, with the fake gateway (the backend answers 404 otherwise). */
+  fakeCompleteOrder: (id: number) =>
+    apiClient.post<OrderDTO>(`/billing/fake/complete/${id}`).then((r) => r.data),
+
+  // Libro de Reclamaciones (public)
+  submitComplaint: (payload: ComplaintCreate) =>
+    apiClient.post<ComplaintReceiptDTO>("/complaints", payload).then((r) => r.data),
 
   // Plans
   listPlans: () => apiClient.get<PlanDTO[]>("/plans").then((r) => r.data),
@@ -155,4 +191,18 @@ export const api = {
       .then((r) => r.data),
   listProviderModels: (provider: LLMProviderKey) =>
     apiClient.get<OllamaModel[]>(`/llm-settings/${provider}/models`).then((r) => r.data),
+
+  getAccountMe: () => apiClient.get<AccountProfileDTO>("/account/me").then((r) => r.data),
+  getAdminOverview: (days: number) =>
+    apiClient.get<AdminOverviewDTO>("/admin/overview", { params: { days } }).then((r) => r.data),
+  getAdminUsers: (q: string, limit: number, offset: number) =>
+    apiClient
+      .get<AdminUsersPageDTO>("/admin/users", { params: { q, limit, offset } })
+      .then((r) => r.data),
+  getAdminUserDetail: (userId: number) =>
+    apiClient.get<AdminUserDetailDTO>(`/admin/users/${userId}`).then((r) => r.data),
+  adjustAdminUserCredits: (userId: number, body: AdminCreditAdjustRequest) =>
+    apiClient
+      .post<AdminCreditAdjustResponse>(`/admin/users/${userId}/credits/adjust`, body)
+      .then((r) => r.data),
 };

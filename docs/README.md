@@ -8,7 +8,8 @@ Organizada por **lado** (backend / frontend) y dentro por **funcionalidad**. Cad
 | Código | Documento |
 |---|---|
 | `backend/app/api/`, `services/`, `repositories/`, `models/`, `schemas/` (estructura, capas, patrones) | [backend/arquitectura/capas-y-patrones.md](backend/arquitectura/capas-y-patrones.md) |
-| `backend/app/core/config.py`, `.env*`, `DEPLOYMENT_MODE` | [backend/arquitectura/configuracion-y-despliegue.md](backend/arquitectura/configuracion-y-despliegue.md) |
+| `backend/app/core/config.py`, `.env*`, `DEPLOYMENT_MODE`, `core/rate_limit.py` | [backend/arquitectura/configuracion-y-despliegue.md](backend/arquitectura/configuracion-y-despliegue.md) |
+| `backend/app/services/credit_service.py`, `ai_charge.py`, `routes/account.py`, `models/credit_ledger.py`, `core/disposable_domains.py`, `services/billing/`, `routes/billing.py`, `models/billing.py` | [backend/pagos/creditos-y-cobros.md](backend/pagos/creditos-y-cobros.md) |
 | `backend/app/db/`, modelos nuevos/columnas, SQL crudo, borrados | [backend/arquitectura/base-de-datos.md](backend/arquitectura/base-de-datos.md) |
 | `backend/app/llm/factory.py`, `default_free_provider.py`, `services/free_ai_quota.py` | [backend/llm/resolucion-y-cuota-gratuita.md](backend/llm/resolucion-y-cuota-gratuita.md) |
 | `backend/app/llm/providers/`, `provider_registry.py`, `nvidia_models.py`, `llm_settings_service.py`, `core/url_safety.py`, `core/security.py` | [backend/llm/proveedores-y-credenciales.md](backend/llm/proveedores-y-credenciales.md) |
@@ -28,8 +29,9 @@ Organizada por **lado** (backend / frontend) y dentro por **funcionalidad**. Cad
 | Pintar salida del LLM (Markdown, SVG, enlaces, figuras) | [frontend/seguridad.md](frontend/seguridad.md) |
 | `SettingsPage`, `components/llm/`, `useAppConfig`, paso «Elige tu IA» | [frontend/funcionalidades/conectar-ia.md](frontend/funcionalidades/conectar-ia.md) |
 | `usePlan`, `GenerationProgress`, `PlanDetailPage`, `useStudyStart` | [frontend/funcionalidades/generacion-y-plan.md](frontend/funcionalidades/generacion-y-plan.md) |
-| `SessionPage`, `QuizPhase`, `SessionTimeline`, `AssistantPanel` | [frontend/funcionalidades/sesion-y-test.md](frontend/funcionalidades/sesion-y-test.md) |
+| `SessionPage`, `QuizPhase`, `SessionTimeline`, `AssistantPanel`, `VisualPlayer`, `components/session/explainers/` | [frontend/funcionalidades/sesion-y-test.md](frontend/funcionalidades/sesion-y-test.md) |
 | `components/help/`, `EmptyState`, `StudySetup` | [frontend/funcionalidades/ayuda-y-onboarding.md](frontend/funcionalidades/ayuda-y-onboarding.md) |
+| `PricingPage`, `PaymentResultPage`, `AccountPage`, `useBilling`, `pages/legal/`, `PublicLayout` | [frontend/funcionalidades/precios-pagos-y-legal.md](frontend/funcionalidades/precios-pagos-y-legal.md) |
 
 ## Comandos
 
@@ -42,6 +44,9 @@ Organizada por **lado** (backend / frontend) y dentro por **funcionalidad**. Cad
 - [backend/historial.md](backend/historial.md) · [frontend/historial.md](frontend/historial.md) — lo ya
   ejecutado (contexto histórico; el código actual manda).
 - [backend/despliegue/saas-produccion.md](backend/despliegue/saas-produccion.md) — hoja de ruta a SaaS de pago.
+- [backend/despliegue/operacion.md](backend/despliegue/operacion.md) — Docker, deploy a la VM y CI.
+- [backend/despliegue/dominio-y-autenticacion.md](backend/despliegue/dominio-y-autenticacion.md) — dominio
+  `studyinflow.app`, SMTP (Resend), Google OAuth y URLs de Supabase; checklist de estado.
 - [backend/generacion-planes/piloto-perfiles.md](backend/generacion-planes/piloto-perfiles.md) — piloto de
   perfiles académicos.
 - `../studyai_multiagent_plan.md` — documento histórico de planificación (no es el flujo actual).

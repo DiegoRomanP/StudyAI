@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+from typing import Annotated
+
 from fastapi import APIRouter, BackgroundTasks, Depends, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
+from app.core import task_slots
+from app.core.rate_limit import rate_limit
 from app.db.session import get_db
 from app.models.user import User
 from app.schemas.quiz import QuizResultResponse
@@ -20,7 +24,7 @@ router = APIRouter(prefix="/sessions", tags=["sessions"])
 
 class SessionCompleteRequest(BaseModel):
     # question_id -> SM-2 quality (0..5) for any flashcards rated during study.
-    flashcard_qualities: dict[int, int] = Field(default_factory=dict)
+    flashcard_qualities: dict[int, Annotated[int, Field(ge=0, le=5)]] = Field(default_factory=dict)
 
 
 @router.get("/{session_id}", response_model=SessionDetailResponse)
@@ -60,6 +64,7 @@ def complete_session(
     "/{session_id}/reinforcement",
     response_model=SessionDetailResponse,
     status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(rate_limit("reinforce", limit=20, window_seconds=3600))],
 )
 def start_reinforcement(
     session_id: int,
@@ -72,11 +77,15 @@ def start_reinforcement(
         arguments = (session.id, user.id, spent)
         if run_token is not None:
             arguments = (*arguments, run_token)
-        background_tasks.add_task(generate_reinforcement_task, *arguments)
+        background_tasks.add_task(task_slots.run, user.id, generate_reinforcement_task, *arguments)
     return SessionService.detail_response(session)
 
 
-@router.post("/{session_id}/reinforcement/cancel", response_model=SessionDetailResponse)
+@router.post(
+    "/{session_id}/reinforcement/cancel",
+    response_model=SessionDetailResponse,
+    dependencies=[Depends(rate_limit("reinforce_cancel", limit=20, window_seconds=3600))],
+)
 def cancel_reinforcement(
     session_id: int,
     db: Session = Depends(get_db),

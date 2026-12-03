@@ -14,6 +14,7 @@ import unicodedata
 from app.core.config import get_settings
 from app.llm.base import LLMProvider
 from app.llm.prompts.adaptive_session_content import PROFILE_LESSON_KINDS
+from app.pedagogy.registry import PROFILE_VISUALS, resolve_profile
 
 _LESSON_KIND_COPY = {
     "worked_example": (
@@ -61,8 +62,60 @@ _LESSON_KIND_COPY = {
 }
 
 
+_VISUAL_ROTATION = (
+    "process", "equation_steps", "function_plot", "cycle", "parts", "compare", "timeline", "hierarchy",
+)
+
+
+def _demo_tokens(profile_id: str) -> list[str]:
+    return [token for token in _VISUAL_ROTATION if token in PROFILE_VISUALS[profile_id]]
+
+
+def _demo_visual(token: str, objective_ids: list[str]) -> dict:
+    visual = {
+        "id": "visual-demo",
+        "kind": token,
+        "title": "Visual simulado",
+        "objective_ids": objective_ids,
+        "origin": "generated_example",
+        "purpose": "Recorrer la idea paso a paso en modo demo.",
+        "text_alternative": "Ejemplo simulado de tres pasos relacionados.",
+    }
+    focus = ("1", "2", "3")
+    if token == "equation_steps":
+        visual["lines"] = [
+            {"id": "1", "latex": r"\frac{2 \times x}{\sqrt{4}} = 3 \quad (x \neq 0)", "explanation": "Planteamiento"},
+            {"id": "2", "latex": r"\frac{2x}{2} = 3", "explanation": "Se evalúa la raíz del denominador"},
+            {"id": "3", "latex": "x = 3", "explanation": "Resultado final"},
+        ]
+    elif token == "function_plot":
+        focus = ("0", "1", "2")
+        visual.update(
+            expression="tan(a*x)", parameter="a", values=[1, 2, 3], x_min=-3, x_max=3, x_label="x", y_label="y"
+        )
+    else:
+        links = {
+            "cycle": (("1", "2"), ("2", "3"), ("3", "1")),
+            "parts": (("1", "2"), ("1", "3")),
+            "hierarchy": (("1", "2"), ("1", "3")),
+        }.get(token, (("1", "2"), ("2", "3")))
+        visual.update(
+            kind="explainer",
+            layout=token,
+            nodes=[
+                {"id": "1", "label": "Planteamiento", "icon": "lightbulb"},
+                {"id": "2", "label": "Retroalimentación", "icon": "link"},
+                {"id": "3", "label": "Conclusión", "icon": "target"},
+            ],
+            edges=[{"from_id": start, "to_id": end, "label": "se relaciona con"} for start, end in links],
+        )
+    visual["steps"] = [{"focus": item, "caption": f"Observa el paso {i}."} for i, item in enumerate(focus, 1)]
+    return visual
+
+
 class MockLLMProvider(LLMProvider):
     requires_request_pacing = False
+    _visual_turn = 0
 
     def complete(
         self,
@@ -80,6 +133,7 @@ class MockLLMProvider(LLMProvider):
             "topic_analysis": self._topics,
             "session_plan": self._sessions,
             "session_content": self._session_content,
+            "assessment_grading": self._grade_assessment,
         }.get(kind)
         if handler is None:
             return json.dumps({"note": "mock", "kind": kind})
@@ -110,9 +164,14 @@ class MockLLMProvider(LLMProvider):
                 "relevance": relevance,
             }
             if ctx.get("content_version") == 2:
+                topic_profile = self._topic_profile(str(name))
+                hints = (ctx.get("profile_hint"), ctx.get("subject_hint"))
+                hint = next((item for item in hints if item and item != "auto"), None)
+                tokens = _demo_tokens(resolve_profile(hint, topic_profile).id)
                 topic.update(
                     {
-                        "topic_profile": self._topic_profile(str(name)),
+                        "topic_profile": topic_profile,
+                        "visual_fit": tokens[i % len(tokens)],
                         "objectives": [
                             {
                                 "id": f"topic-{i + 1}-objective-1",
@@ -166,8 +225,11 @@ class MockLLMProvider(LLMProvider):
         num_flashcards = int(ctx.get("flashcards", 5) or 0)
         num_multiple_choice = int(ctx.get("multiple_choice", 5) or 0)
         if ctx.get("content_version") == 2:
+            turn = self._visual_turn
+            if ctx.get("allow_visual"):
+                self._visual_turn += 1
             return self._adaptive_session_content(
-                ctx, topic, num_flashcards, num_multiple_choice
+                ctx, topic, num_flashcards, num_multiple_choice, turn
             )
         if ctx.get("reinforcement") and ctx.get("failed_points"):
             return self._reinforcement(topic, ctx["failed_points"], num_flashcards, num_multiple_choice)
@@ -221,6 +283,7 @@ class MockLLMProvider(LLMProvider):
         topic: str,
         num_flashcards: int,
         num_questions: int,
+        visual_turn: int = 0,
     ) -> dict:
         snapshot = ctx.get("pedagogy_snapshot") or {}
         objectives = [
@@ -258,14 +321,7 @@ class MockLLMProvider(LLMProvider):
                     ),
                 }
             )
-        flashcards = [
-            {
-                "prompt": f"¿Qué idea clave explica {topic_text}? ({index + 1})",
-                "answer": f"Respuesta simulada: la idea central de {topic_text}.",
-                "objective_ids": objective_ids,
-            }
-            for index in range(num_flashcards)
-        ]
+        flashcards: list[dict] = []
 
         rubric_criteria = [
             {
@@ -372,12 +428,62 @@ class MockLLMProvider(LLMProvider):
                         "expected_answer": True,
                     }
                 )
+        allowed_types = set(snapshot.get("allowed_question_types") or ["short_answer"])
+        for index in range(num_flashcards):
+            if index % 2 == 1 and "essay" in allowed_types:
+                questions.append(
+                    {
+                        "kind": "essay",
+                        "prompt": (
+                            f"Explica con tus palabras la idea central de {topic_text} "
+                            f"y su relación con el objetivo. ({index + 1})"
+                        ),
+                        "objective_ids": objective_ids,
+                        "rubric_criteria": rubric_criteria,
+                        "exemplar": f"Respuesta simulada: la idea central de {topic_text} conecta sus pasos con el objetivo.",
+                    }
+                )
+            elif index % 2 == 1 and "step_by_step" in allowed_types:
+                questions.append(
+                    {
+                        "kind": "step_by_step",
+                        "prompt": (
+                            f"Desarrolla paso a paso cómo aplicar {topic_text} "
+                            f"para cumplir el objetivo. ({index + 1})"
+                        ),
+                        "objective_ids": objective_ids,
+                        "grading_mode": "formative",
+                        "rubric_criteria": rubric_criteria,
+                        "exemplar": f"Respuesta simulada: aplica {topic_text} conectando cada paso con el objetivo.",
+                    }
+                )
+            else:
+                questions.append(
+                    {
+                        "kind": "short_answer",
+                        "prompt": f"¿Qué idea clave explica {topic_text} y cómo se aplica? ({index + 1})",
+                        "objective_ids": objective_ids,
+                        "grading_mode": "formative",
+                        "rubric_criteria": rubric_criteria,
+                        "exemplar": f"Respuesta simulada: la idea central de {topic_text}.",
+                    }
+                )
+        stimuli = []
+        if ctx.get("allow_visual"):
+            tokens = _demo_tokens(profile_id)
+            fit = snapshot.get("visual_fit")
+            token = fit if fit in tokens else tokens[visual_turn % len(tokens)]
+            stimuli.append(_demo_visual(token, objective_ids))
+            lesson_blocks[0]["stimulus_id"] = "visual-demo"
+            if questions:
+                questions[0]["stimulus_id"] = "visual-demo"
+                questions[0]["stimulus_hidden"] = ["2" if token == "function_plot" else "3"]
         return {
             "lesson_blocks": lesson_blocks,
             "youtube_keywords": [f"{topic_text} explicación", f"{topic_text} práctica"],
             "flashcards": flashcards,
             "questions": questions,
-            "stimuli": [],
+            "stimuli": stimuli,
         }
 
     def _reinforcement(self, topic: str, points: list[dict], num_flashcards: int, num_multiple_choice: int) -> dict:
@@ -412,6 +518,114 @@ class MockLLMProvider(LLMProvider):
             "flashcards": flashcards,
             "multiple_choice": multiple_choice,
         }
+
+    def _grade_assessment(self, ctx: dict) -> dict:
+        evaluations = []
+        for item in ctx.get("items") or []:
+            answer = str(item.get("student_answer") or "")
+            exemplar = str(item.get("exemplar") or "")
+            criteria = item.get("rubric_criteria") or []
+            answer_tokens = _keyword_tokens(answer)
+            exemplar_tokens = _keyword_tokens(exemplar)
+
+            criterion_grades = []
+            weak_points = []
+            criterion_scores = []
+            for criterion in criteria:
+                cid = str(criterion.get("criterion_id") or "")
+                desc = str(criterion.get("description") or "")
+                descriptors = " ".join(str(d) for d in (criterion.get("descriptors") or []))
+                ref_tokens = _keyword_tokens(f"{desc} {descriptors}") | exemplar_tokens
+                if ref_tokens:
+                    overlap = len(answer_tokens & ref_tokens)
+                    c_score = round(min(100.0, (overlap / max(1, min(len(ref_tokens), 4))) * 100.0), 1)
+                else:
+                    c_score = 75.0 if len(answer.strip()) >= 20 else 35.0
+                met = c_score >= 60.0
+                criterion_scores.append(c_score)
+                if not met and desc:
+                    weak_points.append(f"Reforzar: {desc}")
+                criterion_grades.append(
+                    {
+                        "criterion_id": cid,
+                        "score": c_score,
+                        "met": met,
+                        "comment": (
+                            "Criterio cubierto en la respuesta simulada."
+                            if met
+                            else f"Falta desarrollar mejor: {desc or cid}."
+                        ),
+                    }
+                )
+
+            if criterion_scores:
+                score = round(sum(criterion_scores) / len(criterion_scores), 1)
+            elif exemplar_tokens:
+                overlap = len(answer_tokens & exemplar_tokens)
+                score = round(min(100.0, (overlap / max(1, min(len(exemplar_tokens), 5))) * 100.0), 1)
+            else:
+                score = 75.0 if len(answer.strip()) >= 20 else 35.0
+
+            if score < 60.0 and not weak_points:
+                weak_points.append("Ampliar la explicación con los conceptos clave del tema.")
+
+            feedback = (
+                "Evaluación simulada (modo demo): buen manejo de los conceptos clave."
+                if score >= 60.0
+                else "Evaluación simulada (modo demo): tu respuesta es un buen punto de partida, "
+                "pero conviene reforzar los puntos señalados."
+            )
+            evaluations.append(
+                {
+                    "question_id": str(item.get("question_id") or ""),
+                    "score": score,
+                    "feedback": feedback,
+                    "weak_points": weak_points,
+                    "criterion_grades": criterion_grades,
+                    "simulated": True,
+                }
+            )
+        return {"evaluations": evaluations}
+
+
+_STOPWORDS = frozenset(
+    {
+        "para",
+        "como",
+        "sobre",
+        "entre",
+        "desde",
+        "hasta",
+        "donde",
+        "cuando",
+        "esta",
+        "este",
+        "estos",
+        "estas",
+        "unos",
+        "unas",
+        "cada",
+        "todo",
+        "toda",
+        "todos",
+        "todas",
+        "pero",
+        "porque",
+        "pues",
+        "cual",
+        "cuales",
+        "algo",
+        "otra",
+        "otro",
+    }
+)
+
+
+def _keyword_tokens(text: str) -> set[str]:
+    normalized = unicodedata.normalize("NFKD", text).casefold()
+    ascii_text = "".join(ch for ch in normalized if not unicodedata.combining(ch))
+    words = ["".join(ch for ch in part if ch.isalnum()) for part in ascii_text.split()]
+    return {w for w in words if len(w) >= 4 and w not in _STOPWORDS}
 
 
 def _assistant_reply(ctx: dict) -> str:

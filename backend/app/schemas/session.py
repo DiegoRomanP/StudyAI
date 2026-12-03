@@ -35,6 +35,7 @@ class SessionDetailResponse(BaseModel):
     topic_id: int | None = None
     scheduled_date: date | None = None
     review_points: list[ReviewPointResponse] = Field(default_factory=list)
+    content_ready: bool = True
     reinforcement_status: str = "NONE"
     reinforcement_error: str = ""
 

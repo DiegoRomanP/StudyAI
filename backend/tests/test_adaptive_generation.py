@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 import main
+from app.core.config import get_settings
 from app.core.exceptions import LLMError
 from app.db.session import SessionLocal
 from app.llm.mock_provider import MockLLMProvider
@@ -172,9 +173,9 @@ def test_v2_plan_publishes_adaptive_sessions_with_one_call_per_session_and_strat
         assert lesson.json()["lesson_blocks"]
         questions = assessment.json()["questions"]
         flashcards = [question for question in questions if question["kind"] == "flashcard"]
-        assert len(flashcards) == expected_flashcards
-        assert all(question["objective_ids"] for question in flashcards)
-        assert len(questions) - expected_flashcards == expected_assessment
+        assert flashcards == []
+        assert len(questions) == expected_flashcards + expected_assessment
+        assert all(question["objective_ids"] for question in questions)
 
     with SessionLocal() as db:
         stored_plan = db.get(Plan, plan_id)
@@ -185,8 +186,8 @@ def test_v2_plan_publishes_adaptive_sessions_with_one_call_per_session_and_strat
             assert session.material.pedagogy_snapshot["profile_id"] == "logical_deductive"
             assert session.material.lesson_blocks
             assert session.quiz.adaptive_assessment["schema_version"] == 2
-            assert len(session.quiz.questions) == expected_flashcards
-            assert all(question.question_type.value == "FLASHCARD" for question in session.quiz.questions)
+            assert session.quiz.questions == []
+            assert len(session.quiz.adaptive_assessment["questions"]) == expected_flashcards + expected_assessment
 
 
 def test_invalid_v2_session_payload_publishes_no_material_quiz_or_flashcards(
@@ -285,7 +286,8 @@ def test_v2_resume_skips_fully_published_sessions_and_generates_only_missing_con
         for session_id in (item["id"] for item in ready["sessions"]):
             session = db.get(StudySession, session_id)
             assert session.material is not None and session.quiz is not None
-            assert len(session.quiz.questions) == 5
+            assert session.quiz.questions == []
+            assert len(session.quiz.adaptive_assessment["questions"]) == 10
 
 
 def test_v2_resume_fails_closed_on_partial_historical_publication(
@@ -455,3 +457,19 @@ def test_v2_mock_does_not_interpolate_markup_or_urls_from_goal_title():
         and "https://example.test" not in block.content_markdown
         for block in built.draft.lesson_blocks
     )
+
+
+def test_v2_plan_offers_a_visual_only_to_its_first_sessions_without_extra_calls(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+):
+    provider = _CountingMock()
+    monkeypatch.setattr("app.services.plan_service.get_llm_provider", lambda *_args: provider)
+    monkeypatch.setattr("app.services.plan_service.Retriever.retrieve_texts", lambda *_args, **_kwargs: [])
+    monkeypatch.setattr(get_settings(), "VISUALS_PER_PLAN", 1)
+
+    _, plan = _generate(client, _goal(client, "LEARNING"))
+
+    flags = [context["allow_visual"] for kind, context in provider.contexts if kind == "session_content"]
+    assert plan["status"] == PlanStatus.READY.value
+    assert len(flags) > 1 and flags == [True] + [False] * (len(flags) - 1)
+    assert len(provider.calls) == 2 + len(flags)

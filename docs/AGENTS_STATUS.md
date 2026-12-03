@@ -67,10 +67,27 @@ no es la cola de trabajo actual ni una fuente de verdad sobre los proveedores.
 - [x] La verificación no equivale a tener un modelo no vacío; requiere evidencia de la revisión actual.
 - [x] No se renderizan URLs entregadas por el LLM.
 
+### Endurecimiento de seguridad (`plans/Seguridad_Hardening.md`, rama `fix/security-hardening`)
+
+- [x] Ingesta: figuras confinadas al scratch dir y a `assets/{document_id}/`; almacén local solo dentro de
+  `UPLOAD_DIR`; PDF parseado en subproceso con timeout y límite de memoria; `error_message` sin detalles internos.
+- [x] Config fail-closed: `APP_ENV` por defecto `production`, validación en saas salvo `development`/`test`/`qa`,
+  `SECRET_KEY` ≥ 32; imágenes por digest, `requirements.lock` con hashes y `pip-audit` bloqueante.
+- [x] Pagos: reembolso/contracargo de Mercado Pago revierte créditos (`order:{id}:reversal`); referencias
+  `studyai-order-{id}`.
+- [x] Auth: JWKS con timeout y refetch acotado; 3 altas/día por IP (IPv6 `/64`); desechables con subdominios.
+- [x] Cobros: cancelar refuerzo o borrar plan a mitad no reembolsa; rate limit de cancel/delete; RAG nunca
+  sin filtro de documentos del dueño; `flashcard_qualities` validadas.
+- [x] SSRF: `is_public_ip` (CGNAT, NAT64, IPv4 embebidas) y comprobación de la IP del peer tras conectar;
+  `safeNext` resuelto contra el origin.
+- [x] Tareas de fondo con límite de concurrencia (`core/task_slots.py`, 8 global / 2 por usuario, en cola).
+- [ ] Fuera del código: Supabase «Confirm email» + CAPTCHA y revisar el `.env` de producción
+  (checklist en `deploy/README.md`).
+
 ## Pendiente fuera del MVP
 
 - Autenticación real y multiusuario.
-- Rate limiting propio de la aplicación.
+- Rate limiting en almacén compartido (hoy en memoria, válido con un solo worker).
 - Ocultar las respuestas del quiz v1 hasta el envío. La evaluación v2 ya aplica la proyección pública y el revelado posterior.
 - Integración de suscripciones ChatGPT Plus/Pro mediante Local Codex.
 - Integración de Claude Pro/Max, pendiente de autorización y contrato oficial.

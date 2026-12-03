@@ -44,6 +44,7 @@ class _AssessmentQuestionBase(_StrictDTO):
     objective_ids: list[str]
     estimated_minutes_per_question: MinuteRange | None = None
     stimulus_id: str | None = None
+    stimulus_hidden: list[str] = Field(default_factory=list)
 
 
 class FlashcardQuestionResponseV2(_AssessmentQuestionBase):
@@ -124,7 +125,16 @@ class AssessmentResponseV2(_StrictDTO):
 class FlashcardAnswerV2(_StrictDTO):
     kind: Literal["flashcard"]
     question_id: str = Field(min_length=1)
-    quality: int = Field(ge=0, le=5)
+    quality: int | None = Field(default=None, ge=0, le=5)
+    text: StrictStr | None = Field(default=None, min_length=1, max_length=2000)
+
+    @model_validator(mode="after")
+    def quality_or_text_present(self) -> FlashcardAnswerV2:
+        if self.text is not None and not self.text.strip():
+            raise ValueError("Answer text cannot be blank.")
+        if self.quality is None and self.text is None:
+            raise ValueError("Provide either quality or text.")
+        return self
 
 
 class MultipleChoiceAnswerV2(_StrictDTO):
@@ -182,7 +192,7 @@ class RubricAnswerV2(_StrictDTO):
     kind: Literal["rubric"]
     question_id: str = Field(min_length=1)
     text: str = Field(min_length=1, max_length=2000)
-    criterion_ratings: dict[str, Annotated[int, Field(ge=0, le=2)]]
+    criterion_ratings: dict[str, Annotated[int, Field(ge=0, le=2)]] = Field(default_factory=dict)
 
 
 class ShortAnswerAnswerV2(_StrictDTO):
@@ -269,6 +279,25 @@ class AssessmentResultItemV2(_StrictDTO):
     grounded_feedback: list[GroundedAssessmentFeedback] = Field(default_factory=list)
 
 
+class RubricCriterionGradeV2(_StrictDTO):
+    criterion_id: str = Field(min_length=1)
+    label: str | None = None
+    score: float = Field(ge=0, le=100)
+    max_score: float = Field(default=100, gt=0, le=100)
+    met: bool = True
+    comment: str = Field(default="", max_length=1000)
+
+
+class OpenAnswerEvaluationV2(_StrictDTO):
+    score: float = Field(ge=0, le=100)
+    passed: bool
+    feedback: str = Field(max_length=4000)
+    weak_points: list[str] = Field(default_factory=list)
+    criterion_grades: list[RubricCriterionGradeV2] = Field(default_factory=list)
+    graded_by_ai: bool = True
+    simulated: bool = False
+
+
 class FormativeFeedbackV2(_StrictDTO):
     question_id: str
     criterion_ratings: dict[str, int] = Field(default_factory=dict)
@@ -279,6 +308,7 @@ class FormativeFeedbackV2(_StrictDTO):
     submitted_final_answer: StrictStr | None = Field(default=None, max_length=2000)
     procedure_rubric_weights: ProcedureRubricWeights | None = None
     grounded_feedback: list[GroundedAssessmentFeedback] = Field(default_factory=list)
+    ai_evaluation: OpenAnswerEvaluationV2 | None = None
 
 
 class ObjectiveResultV2(_StrictDTO):

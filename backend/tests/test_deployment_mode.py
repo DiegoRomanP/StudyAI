@@ -4,15 +4,19 @@ from __future__ import annotations
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import update
 
 import main
 from app.core.config import get_settings
 from app.db.session import SessionLocal
 from app.llm.anthropic_provider import AnthropicProvider
 from app.llm.factory import get_llm_provider
+from app.llm.gemini_provider import GeminiProvider
 from app.llm.mock_provider import MockLLMProvider
 from app.llm.openai_compatible_provider import OpenAICompatibleProvider
 from app.llm.unavailable_provider import UnavailableLLMProvider
+from app.models.user import User
+from app.services.credit_service import TIER_LIMITS
 from tests.helpers import indexed_doc
 
 
@@ -26,6 +30,8 @@ def client():
 def saas(monkeypatch):
     settings = get_settings()
     monkeypatch.setattr(settings, "DEPLOYMENT_MODE", "saas")
+    monkeypatch.setattr(settings, "SAAS_LLM_PROVIDER", "gemini")
+    monkeypatch.setattr(settings, "GEMINI_API_KEY", "")
     monkeypatch.setattr(settings, "ANTHROPIC_API_KEY", "")
     monkeypatch.setattr(settings, "DEEPSEEK_API_KEY", "")
     return settings
@@ -62,20 +68,38 @@ def test_saas_ignores_user_credential(client, monkeypatch):
     with monkeypatch.context() as m:
         settings = get_settings()
         m.setattr(settings, "DEPLOYMENT_MODE", "saas")
-        m.setattr(settings, "ANTHROPIC_API_KEY", "")
+        m.setattr(settings, "GEMINI_API_KEY", "")
         runtime = client.get("/llm-settings/runtime").json()
     client.post("/llm-settings/deactivate-all")
 
     assert runtime["source"] == "UNAVAILABLE"
 
 
-def test_saas_uses_the_server_anthropic_key(client, saas, monkeypatch):
+def test_saas_uses_the_server_gemini_key_by_default(client, saas, monkeypatch):
+    monkeypatch.setattr(saas, "GEMINI_API_KEY", "server-key")
+
+    runtime = client.get("/llm-settings/runtime").json()
+
+    assert (runtime["source"], runtime["provider"], runtime["bundled"]) == ("ENV", "GEMINI", False)
+    assert set(runtime["models"].values()) == {"gemini-4-hydrogen"}
+    assert isinstance(_provider(), GeminiProvider)
+
+
+def test_saas_can_still_use_the_server_anthropic_key(client, saas, monkeypatch):
+    monkeypatch.setattr(saas, "SAAS_LLM_PROVIDER", "anthropic")
     monkeypatch.setattr(saas, "ANTHROPIC_API_KEY", "server-key")
 
     runtime = client.get("/llm-settings/runtime").json()
 
     assert (runtime["source"], runtime["provider"], runtime["bundled"]) == ("ENV", "ANTHROPIC", False)
+    assert runtime["models"]["session_content"] == saas.LLM_MODEL_QUIZ
     assert isinstance(_provider(), AnthropicProvider)
+
+
+def test_saas_ignores_the_key_of_the_provider_not_selected(client, saas, monkeypatch):
+    monkeypatch.setattr(saas, "ANTHROPIC_API_KEY", "server-key")
+
+    assert isinstance(_provider(), UnavailableLLMProvider)
 
 
 def test_saas_without_key_never_uses_mock_or_free_tier(client, saas, monkeypatch):
@@ -86,7 +110,11 @@ def test_saas_without_key_never_uses_mock_or_free_tier(client, saas, monkeypatch
     assert runtime["source"] == "UNAVAILABLE" and runtime["free_ai"] is None
 
 
-def test_saas_plan_without_key_fails_with_llm_unavailable(client, saas):
+def test_saas_plan_without_key_fails_with_llm_unavailable(client, saas, monkeypatch):
+    monkeypatch.setitem(TIER_LIMITS, "free", (None, None))  # not about tier limits
+    with SessionLocal() as db:  # saas charges a credit before generating
+        db.execute(update(User).where(User.id == 1).values(credit_balance=1))
+        db.commit()
     goal_id = client.post("/goals", json={"goal_type": "EXAM", "title": "Saas", "description": ""}).json()["id"]
     plan_id = client.post(
         "/plans/generate", json={"goal_id": goal_id, "document_ids": [indexed_doc(client)]}
@@ -137,8 +165,29 @@ def test_saas_keeps_catalog_and_runtime_open(client, saas):
 
 
 def test_config_endpoint_reports_mode(client, saas):
-    assert client.get("/config").json() == {"deployment_mode": "saas", "auth_mode": "demo"}
+    assert client.get("/config").json() == {
+        "deployment_mode": "saas",
+        "auth_mode": "demo",
+        "billing_enabled": True,
+        "signup_bonus_credits": 5,
+    }
 
 
 def test_config_endpoint_default_is_self_hosted(client):
-    assert client.get("/config").json() == {"deployment_mode": "self_hosted", "auth_mode": "demo"}
+    assert client.get("/config").json() == {
+        "deployment_mode": "self_hosted",
+        "auth_mode": "demo",
+        "billing_enabled": False,
+        "signup_bonus_credits": 5,
+    }
+
+
+def test_config_endpoint_free_beta_saas_reports_billing_disabled_and_custom_bonus(client, saas, monkeypatch):
+    monkeypatch.setattr(saas, "PAYMENT_GATEWAY", "none")
+    monkeypatch.setattr(saas, "SIGNUP_BONUS_CREDITS", 10)
+    assert client.get("/config").json() == {
+        "deployment_mode": "saas",
+        "auth_mode": "demo",
+        "billing_enabled": False,
+        "signup_bonus_credits": 10,
+    }
