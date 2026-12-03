@@ -525,7 +525,7 @@ describe("HomePage", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "Estudiar" })).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: "Estudiar" }));
 
-    expect(await screen.findByText("¡Tu plan está listo!")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("/plan/9"));
     expect(createGoal).toHaveBeenCalledOnce();
     expect(createGoal).toHaveBeenCalledWith({
       goal_type: "EXAM",
@@ -534,18 +534,60 @@ describe("HomePage", () => {
     });
     expect(generatePlan).toHaveBeenCalledOnce();
     expect(generatePlan).toHaveBeenCalledWith(3, [4], expect.any(String));
-    expect(screen.getByRole("link", { name: "Comenzar la siguiente sesión" })).toHaveAttribute(
-      "href",
-      "/session/71",
-    );
-    expect(screen.getByRole("link", { name: "Ver todas las sesiones" })).toHaveAttribute("href", "/plan/9");
-    expect(screen.getByTestId("location")).toHaveTextContent("/inicio");
-    // A ready plan is a finished request: the wizard steps away until "Preparar otro plan".
-    expect(screen.queryByRole("button", { name: "Estudiar" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Preparar otro plan" }));
-    expect(screen.queryByText("¡Tu plan está listo!")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Estudiar" })).toBeEnabled();
-    expect(generatePlan).toHaveBeenCalledOnce();
+    expect(window.sessionStorage.getItem("studyai.study-start")).toBeNull();
+  });
+
+  it("redirects early to the plan as soon as the first session is content_ready while PROCESSING", async () => {
+    mockApi({ documents: [indexedDocument] });
+    vi.spyOn(api, "createGoal").mockResolvedValue({
+      id: 3,
+      goal_type: "EXAM",
+      title: "Aprobar el examen del curso",
+      description: "",
+      exam_date: null,
+      created_at: "2026-10-16T09:00:00Z",
+    });
+    vi.spyOn(api, "generatePlan").mockResolvedValue({ id: 9, status: "PROCESSING", error_message: "" });
+    vi.spyOn(api, "getPlan").mockResolvedValue({
+      ...readyPlan,
+      status: "PROCESSING",
+      progress_stage: "CONTENT",
+      progress_done: 1,
+      progress_total: 2,
+      sessions: [
+        makeSessionSummary({ id: 70, order_index: 0, topic_name: "Grafos", content_ready: true }),
+        makeSessionSummary({ id: 71, order_index: 1, topic_name: "Árboles", content_ready: false }),
+      ],
+    });
+    renderHome();
+
+    await reachLastStep();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Estudiar" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "Estudiar" }));
+
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("/plan/9"));
+    expect(window.sessionStorage.getItem("studyai.study-start")).toBeNull();
+  });
+
+  it("shows partial session readiness count in RecentPlans for PROCESSING plans", async () => {
+    mockApi({
+      plans: [
+        {
+          ...readyPlan,
+          status: "PROCESSING",
+          progress_stage: "CONTENT",
+          progress_done: 1,
+          progress_total: 3,
+          sessions: [
+            makeSessionSummary({ id: 70, order_index: 0, topic_name: "Grafos", content_ready: true }),
+          ],
+        },
+      ],
+    });
+    renderHome();
+
+    const recent = await screen.findByRole("region", { name: "Tus planes" });
+    expect(within(recent).getByText("1 de 3 sesiones listas · Generando…")).toBeInTheDocument();
   });
 
   it("keeps the academic profile opt-in on Inicio and forwards the chosen goal type", async () => {
@@ -654,7 +696,10 @@ describe("HomePage", () => {
     });
 
     it("is continued from Inicio and followed again with its stage", async () => {
-      followFailedPlan();
+      window.sessionStorage.setItem("studyai.study-start", JSON.stringify({ v: 1, planId: 9 }));
+      const pendingFailedPlan: PlanDTO = { ...failedPlan, sessions: [] };
+      mockApi({ plans: [pendingFailedPlan], runtime: userRuntime });
+      vi.spyOn(api, "getPlan").mockResolvedValue(pendingFailedPlan);
       vi.spyOn(api, "resumePlan").mockResolvedValue({
         id: 9,
         status: "PROCESSING",

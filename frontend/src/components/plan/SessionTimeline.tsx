@@ -5,7 +5,7 @@ import { useNavigate } from "react-router-dom";
 import type { PlanDTO, SessionSummaryDTO } from "../../api/types";
 import { clearQuizDraft, useQuizDraftCount } from "../../lib/quizDraft";
 import { sessionState, type SessionState } from "../../lib/sessionState";
-import { parseApiDate, suggestedSessionDate, toDateKey } from "../../lib/studyProgress";
+import { isSessionReady, parseApiDate, suggestedSessionDate, toDateKey } from "../../lib/studyProgress";
 import { formatTimeAgo } from "../../lib/timeAgo";
 import { HelpTip } from "../help/HelpTip";
 import { Dialog } from "../Dialog";
@@ -72,7 +72,11 @@ export function SessionTimeline({ plan }: { plan: PlanDTO }) {
               <ul className="space-y-2">
                 {group.sessions.map((session) => (
                   <li key={session.id}>
-                    <SessionRow session={session} />
+                    <SessionRow
+                      session={session}
+                      ready={isSessionReady(plan, session)}
+                      planFailed={plan.status === "FAILED"}
+                    />
                   </li>
                 ))}
               </ul>
@@ -83,7 +87,12 @@ export function SessionTimeline({ plan }: { plan: PlanDTO }) {
         <ol className="space-y-2">
           {sessions.map((session) => (
             <li key={session.id}>
-              <SessionRow session={session} showOrder />
+              <SessionRow
+                session={session}
+                showOrder
+                ready={isSessionReady(plan, session)}
+                planFailed={plan.status === "FAILED"}
+              />
             </li>
           ))}
         </ol>
@@ -98,7 +107,17 @@ const DIALOG_TITLES: Record<SessionState, string> = {
   COMPLETED: "Sesión completada",
 };
 
-function SessionRow({ session, showOrder = false }: { session: SessionSummaryDTO; showOrder?: boolean }) {
+function SessionRow({
+  session,
+  showOrder = false,
+  ready = true,
+  planFailed = false,
+}: {
+  session: SessionSummaryDTO;
+  showOrder?: boolean;
+  ready?: boolean;
+  planFailed?: boolean;
+}) {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const draftAnswers = useQuizDraftCount(session.id);
@@ -119,9 +138,16 @@ function SessionRow({ session, showOrder = false }: { session: SessionSummaryDTO
     <>
       <button
         type="button"
-        aria-haspopup="dialog"
-        onClick={() => setOpen(true)}
-        className="block w-full rounded-surface border border-line bg-surface-paper text-left hover:border-line-strong hover:bg-surface-subtle transition-interactive duration-micro ease-flow motion-safe:active:scale-press active:duration-press"
+        disabled={!ready}
+        aria-haspopup={ready ? "dialog" : undefined}
+        onClick={() => {
+          if (ready) setOpen(true);
+        }}
+        className={`block w-full rounded-surface border border-line bg-surface-paper text-left transition-interactive duration-micro ease-flow ${
+          ready
+            ? "hover:border-line-strong hover:bg-surface-subtle motion-safe:active:scale-press active:duration-press"
+            : "cursor-not-allowed opacity-70"
+        }`}
       >
         <span className="flex min-h-14 items-center gap-3 px-4 py-3">
           {showOrder ? (
@@ -141,14 +167,16 @@ function SessionRow({ session, showOrder = false }: { session: SessionSummaryDTO
             </span>
           </span>
           {session.kind === "REVIEW" && <Badge color="brand">Repaso</Badge>}
-          {done ? (
+          {!ready ? (
+            <Badge color="amber">{planFailed ? "Pendiente" : "Generando…"}</Badge>
+          ) : done ? (
             <Badge color="green">Completada</Badge>
           ) : state === "IN_PROGRESS" ? (
             <Badge color="amber">En curso</Badge>
           ) : (
             <Badge>Pendiente</Badge>
           )}
-          <ChevronRight aria-hidden="true" className="h-4 w-4 shrink-0 text-text-muted" />
+          {ready && <ChevronRight aria-hidden="true" className="h-4 w-4 shrink-0 text-text-muted" />}
         </span>
         {done && result && (
           <span className="flex flex-wrap gap-x-3 gap-y-1 border-t border-line px-4 py-2 text-xs text-text-muted">
@@ -166,34 +194,36 @@ function SessionRow({ session, showOrder = false }: { session: SessionSummaryDTO
         )}
       </button>
 
-      <Dialog open={open} onClose={() => setOpen(false)} title={DIALOG_TITLES[state]} description={session.topic_name}>
-        {state === "NOT_STARTED" && (
-          <>
-            <Button type="button" onClick={() => go(path)}>Ver sesión</Button>
-            <Button type="button" variant="secondary" onClick={() => go(`${path}?fase=test`)}>
-              Ir al test
-            </Button>
-          </>
-        )}
-        {state === "IN_PROGRESS" && (
-          <>
-            <Button type="button" onClick={() => go(`${path}?fase=test`)}>
-              Seguir desde la última pregunta no terminada
-            </Button>
-            <Button type="button" variant="secondary" onClick={() => go(`${path}?fase=test`, { clearDraft: true })}>
-              Empezar test desde 0
-            </Button>
-          </>
-        )}
-        {state === "COMPLETED" && (
-          <>
-            <Button type="button" onClick={() => go(`${path}?fase=resultado`)}>Ver estadísticas</Button>
-            <Button type="button" variant="secondary" onClick={() => go(`${path}?reintento=1`, { clearDraft: true })}>
-              Empezar sesión de nuevo
-            </Button>
-          </>
-        )}
-      </Dialog>
+      {ready && (
+        <Dialog open={open} onClose={() => setOpen(false)} title={DIALOG_TITLES[state]} description={session.topic_name}>
+          {state === "NOT_STARTED" && (
+            <>
+              <Button type="button" onClick={() => go(path)}>Ver sesión</Button>
+              <Button type="button" variant="secondary" onClick={() => go(`${path}?fase=test`)}>
+                Ir al test
+              </Button>
+            </>
+          )}
+          {state === "IN_PROGRESS" && (
+            <>
+              <Button type="button" onClick={() => go(`${path}?fase=test`)}>
+                Seguir desde la última pregunta no terminada
+              </Button>
+              <Button type="button" variant="secondary" onClick={() => go(`${path}?fase=test`, { clearDraft: true })}>
+                Empezar test desde 0
+              </Button>
+            </>
+          )}
+          {state === "COMPLETED" && (
+            <>
+              <Button type="button" onClick={() => go(`${path}?fase=resultado`)}>Ver estadísticas</Button>
+              <Button type="button" variant="secondary" onClick={() => go(`${path}?reintento=1`, { clearDraft: true })}>
+                Empezar sesión de nuevo
+              </Button>
+            </>
+          )}
+        </Dialog>
+      )}
     </>
   );
 }

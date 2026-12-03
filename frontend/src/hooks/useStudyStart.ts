@@ -266,6 +266,11 @@ export function useStudyStart() {
 
   let phase: StudyStartPhase = step.phase;
   let error: string | null = step.phase === "error" || step.phase === "uncertain" ? step.message : null;
+  const firstSessionReady = Boolean(
+    plan &&
+      ((plan.status === "READY" && plan.sessions.length > 0) ||
+        (plan.status === "PROCESSING" && plan.sessions.some((s) => s.content_ready === true))),
+  );
   if (step.phase === "idle" && planId !== null && !planMissing) {
     if (planLoadFailed) {
       phase = "error";
@@ -285,6 +290,7 @@ export function useStudyStart() {
 
   return {
     phase,
+    firstSessionReady: step.phase === "idle" && planId !== null && !planMissing && !planLoadFailed && firstSessionReady,
     error,
     goalId,
     planId: planMissing ? null : planId,

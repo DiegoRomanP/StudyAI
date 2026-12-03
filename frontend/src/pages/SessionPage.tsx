@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import axios from "axios";
 import { ArrowRight, BarChart3, X } from "lucide-react";
 import { useParams, useSearchParams } from "react-router-dom";
@@ -17,7 +17,7 @@ import { SafeMarkdown } from "../components/session/SafeMarkdown";
 import { PhaseEnter, SessionSkeleton } from "../components/session/SessionSkeleton";
 import { SessionResult } from "../components/session/SessionResult";
 import { BreakPhase, StudyPhase } from "../components/session/StudyPhase";
-import { Alert, Badge, Button, ButtonLink, Card } from "../components/ui";
+import { ActivityIndicator, Alert, Badge, Button, ButtonLink, Card } from "../components/ui";
 import {
   useAdaptiveAssessment,
   useAdaptiveAssessmentResult,
@@ -27,7 +27,7 @@ import {
 import { usePlan, useQuiz, useSession, useSessionResult } from "../hooks/queries";
 import { clearQuizDraft } from "../lib/quizDraft";
 import { parsePositiveSafeRouteId } from "../lib/routeIds";
-import { routeOrder, toDateKey } from "../lib/studyProgress";
+import { isSessionReady, routeOrder, toDateKey } from "../lib/studyProgress";
 
 type Phase = "study" | "break" | "test" | "done" | "stats";
 
@@ -118,8 +118,57 @@ export function SessionPage() {
     </Alert>
   ) : null;
 
+  if (session.content_ready === false) {
+    return (
+      <SessionPreparing
+        session={session}
+        updateError={updateError}
+        onReady={() => void refetch()}
+      />
+    );
+  }
+
   // Keyed by session: phase, timers and answers never leak into another session.
   return <SessionFlow key={session.id} session={session} updateError={updateError} />;
+}
+
+function SessionPreparing({
+  session,
+  updateError,
+  onReady,
+}: {
+  session: SessionDetailDTO;
+  updateError: ReactNode;
+  onReady: () => void;
+}) {
+  const planQuery = usePlan(session.plan_id);
+  const planSession = planQuery.data?.sessions.find((item) => item.id === session.id);
+  const becameReady = planSession?.content_ready === true || planQuery.data?.status === "READY";
+  const triggered = useRef(false);
+
+  useEffect(() => {
+    if (!becameReady || triggered.current) return;
+    triggered.current = true;
+    onReady();
+  }, [becameReady, onReady]);
+
+  return (
+    <section className="space-y-4" aria-labelledby="session-preparing-title">
+      <h1 id="session-preparing-title" className="text-2xl font-bold text-text-primary">{session.topic_name}</h1>
+      {updateError}
+      <Card className="space-y-4">
+        <ActivityIndicator label="Preparando esta sesión…" />
+        <p className="text-sm text-text-muted">
+          El contenido de esta sesión se está generando en segundo plano. Se abrirá en cuanto esté listo.
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <ButtonLink to={getPlanPath(session.plan_id)} variant="secondary">
+            Volver al plan
+          </ButtonLink>
+        </div>
+      </Card>
+    </section>
+  );
 }
 
 function SessionFlow({ session, updateError }: { session: SessionDetailDTO; updateError: ReactNode }) {
@@ -196,27 +245,53 @@ function AdaptiveContentNotReady({
 }) {
   const planQuery = usePlan(session.plan_id);
   const planReady = planQuery.data?.status === "READY";
+  const planProcessing = planQuery.data?.status === "PROCESSING";
+  const planSession = planQuery.data?.sessions.find((item) => item.id === session.id);
+  const sawProcessing = useRef(false);
+  const triggered = useRef(false);
+
+  if (planProcessing) sawProcessing.current = true;
+
+  useEffect(() => {
+    if (!sawProcessing.current || triggered.current) return;
+    if (planSession?.content_ready === true || planReady) {
+      triggered.current = true;
+      onRetry();
+    }
+  }, [planSession?.content_ready, planReady, onRetry]);
 
   return (
     <section className="space-y-4" aria-labelledby="adaptive-content-title">
       <h1 id="adaptive-content-title" className="text-2xl font-bold">{session.topic_name}</h1>
       {updateError}
-      <Alert tone="warning" title="Contenido adaptativo en preparación">
-        <p>El contenido de la sesión todavía no está disponible.</p>
-        {planReady ? (
-          <p>Este plan ya figura listo. Crea un plan nuevo para generar contenido adaptativo para sus sesiones.</p>
-        ) : (
-          <p>Si el plan sigue generándose, vuelve al plan para consultar su progreso.</p>
-        )}
-        <div className="flex flex-wrap gap-2">
-          <Button type="button" variant="secondary" onClick={onRetry}>Reintentar</Button>
+      {planProcessing ? (
+        <Card className="space-y-4">
+          <ActivityIndicator label="Preparando esta sesión…" />
+          <p className="text-sm text-text-muted">
+            El contenido de esta sesión se está generando en segundo plano. Se abrirá en cuanto esté listo.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <ButtonLink to={getPlanPath(session.plan_id)} variant="secondary">Volver al plan</ButtonLink>
+          </div>
+        </Card>
+      ) : (
+        <Alert tone="warning" title="Contenido adaptativo en preparación">
+          <p>El contenido de la sesión todavía no está disponible.</p>
           {planReady ? (
-            <ButtonLink to="/plan" variant="ghost">Crear un plan nuevo</ButtonLink>
+            <p>Este plan ya figura listo. Crea un plan nuevo para generar contenido adaptativo para sus sesiones.</p>
           ) : (
-            <ButtonLink to={`/plan/${session.plan_id}`} variant="ghost">Volver al plan</ButtonLink>
+            <p>Si el plan sigue generándose, vuelve al plan para consultar su progreso.</p>
           )}
-        </div>
-      </Alert>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="secondary" onClick={onRetry}>Reintentar</Button>
+            {planReady ? (
+              <ButtonLink to="/plan" variant="ghost">Crear un plan nuevo</ButtonLink>
+            ) : (
+              <ButtonLink to={`/plan/${session.plan_id}`} variant="ghost">Volver al plan</ButtonLink>
+            )}
+          </div>
+        </Alert>
+      )}
     </section>
   );
 }
@@ -246,6 +321,7 @@ function LegacySessionFlow({
   const nextSession = plan ? routeOrder(plan).find((item) => item.id !== session.id) ?? null : null;
   const nextIsAvailable =
     nextSession !== null &&
+    isSessionReady(plan!, nextSession) &&
     (nextSession.kind === "NEW" ||
       nextSession.scheduled_date === null ||
       nextSession.scheduled_date <= toDateKey(new Date()));

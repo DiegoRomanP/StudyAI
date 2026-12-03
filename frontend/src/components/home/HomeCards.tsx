@@ -19,6 +19,7 @@ import { useDashboard } from "../../hooks/queries";
 import {
   dueReviewCount,
   parseApiDate,
+  processingPlanLabel,
   quizStreakDays,
   rankTopics,
   sessionProgress,
@@ -236,7 +237,7 @@ export function RecentPlans({ plans, limit = 3 }: { plans: PlanDTO[]; limit?: nu
                     {plan.status === "FAILED"
                       ? "Continuar generación →"
                       : plan.status === "PROCESSING"
-                        ? "Generando…"
+                        ? processingPlanLabel(plan)
                         : `${progress.completed} de ${progress.total} sesiones`}
                   </span>
                   <Badge color={status.color}>{status.label}</Badge>
