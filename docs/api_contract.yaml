@@ -774,8 +774,7 @@ paths:
                   additionalProperties: { type: integer, minimum: 0, maximum: 5 }
       responses:
         "200": { description: OK }
-        "409": { description: CONTENT_NOT_READY — el contenido de la sesión aún se está generando }
-        "409": { description: CONTENT_VERSION_MISMATCH para contenido v2 }
+        "409": { description: CONTENT_NOT_READY (contenido aún en generación) o CONTENT_VERSION_MISMATCH (contenido v2) }
         "422": { description: "flashcard_qualities con una calidad fuera de 0–5, no entera o con clave no numérica" }
 
   /quizzes/{session_id}:
