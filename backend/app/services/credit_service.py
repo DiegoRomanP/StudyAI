@@ -16,7 +16,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.core.exceptions import InsufficientCreditsError, PlanLimitError
+from app.core.exceptions import InsufficientCreditsError, NotFoundError, PlanLimitError, ValidationError
 from app.models.credit_ledger import CreditLedger, CreditReason, CreditSource
 from app.models.user import User
 from app.repositories.credit_repository import CreditRepository
@@ -130,6 +130,7 @@ class CreditService:
     def grant(
         self, user_id: int, *, delta: int, reason: CreditReason, source: CreditSource,
         idempotency_key: str, reference_type: str | None = None, reference_id: int | None = None,
+        actor_user_id: int | None = None, note: str | None = None,
     ) -> int:
         existing = self.repo.find_id_by_key(idempotency_key)
         if existing is not None:
@@ -139,11 +140,15 @@ class CreditService:
             update(User).where(User.id == user_id).values({column: column + delta})
             .execution_options(synchronize_session=False)
         )
-        return self._record(user_id, delta, reason, source, reference_type, reference_id, idempotency_key)
+        return self._record(
+            user_id, delta, reason, source, reference_type, reference_id, idempotency_key,
+            actor_user_id=actor_user_id, note=note,
+        )
 
     def revoke(
         self, user_id: int, *, credits: int, source: CreditSource, idempotency_key: str,
         pass_days: int | None = None, reference_type: str | None = None, reference_id: int | None = None,
+        actor_user_id: int | None = None, note: str | None = None,
     ) -> int:
         """Take back a refunded purchase, once per key. The pot never goes below 0 (no debt) and a pass
         loses ``pass_days`` of validity without ending before now."""
@@ -164,8 +169,67 @@ class CreditService:
             update(User).where(User.id == user_id).values(values).execution_options(synchronize_session=False)
         )
         return self._record(
-            user_id, -taken, CreditReason.ADMIN_ADJUSTMENT, source, reference_type, reference_id, idempotency_key
+            user_id, -taken, CreditReason.ADMIN_ADJUSTMENT, source, reference_type, reference_id, idempotency_key,
+            actor_user_id=actor_user_id, note=note,
         )
+
+    def adjust_credits(
+        self,
+        user_id: int,
+        *,
+        delta: int,
+        note: str,
+        idempotency_key: str,
+        actor_user_id: int,
+    ) -> tuple[CreditLedger, CreditBalance]:
+        if delta == 0:
+            raise ValidationError("delta debe ser distinto de cero.")
+        clean_note = note.strip()
+        if not (3 <= len(clean_note) <= 255):
+            raise ValidationError("La nota debe tener entre 3 y 255 caracteres.")
+        clean_key = idempotency_key.strip()
+        if not clean_key:
+            raise ValidationError("idempotency_key es obligatorio.")
+        if self.db.scalar(select(User.id).where(User.id == user_id)) is None:
+            raise NotFoundError("Usuario no encontrado.")
+        full_key = f"admin:{clean_key}"
+        existing = self.repo.find_id_by_key(full_key)
+        if existing is not None:
+            entry = self.db.get(CreditLedger, existing)
+            assert entry is not None
+            return entry, self.balance(user_id)
+        if delta > 0:
+            self.db.execute(
+                update(User)
+                .where(User.id == user_id)
+                .values(credit_balance=User.credit_balance + delta)
+                .execution_options(synchronize_session=False)
+            )
+        else:
+            needed = -delta
+            result = self.db.execute(
+                update(User)
+                .where(User.id == user_id, User.credit_balance >= needed)
+                .values(credit_balance=User.credit_balance - needed)
+                .execution_options(synchronize_session=False)
+            )
+            if not result.rowcount:
+                self.db.rollback()
+                raise ValidationError("Saldo insuficiente para realizar el descuento.")
+        ledger_id = self._record(
+            user_id,
+            delta,
+            CreditReason.ADMIN_ADJUSTMENT,
+            CreditSource.PURCHASED,
+            None,
+            None,
+            full_key,
+            actor_user_id=actor_user_id,
+            note=clean_note,
+        )
+        entry = self.db.get(CreditLedger, ledger_id)
+        assert entry is not None
+        return entry, self.balance(user_id)
 
     def grant_pass(
         self, user_id: int, *, credits: int, days: int, idempotency_key: str,
@@ -190,6 +254,7 @@ class CreditService:
     def _record(
         self, user_id: int, delta: int, reason: CreditReason, source: CreditSource,
         reference_type: str | None, reference_id: int | None, idempotency_key: str,
+        actor_user_id: int | None = None, note: str | None = None,
     ) -> int:
         """Insert the ledger row in the same transaction as the balance change, then commit both."""
         row = self._columns(user_id)
@@ -198,6 +263,8 @@ class CreditService:
             user_id=user_id, delta=delta, reason=reason, source=source, reference_type=reference_type,
             reference_id=reference_id, idempotency_key=idempotency_key,
             balance_after=row.credit_balance + (row.pass_credits if pass_valid else 0),
+            actor_user_id=actor_user_id,
+            note=note,
         )
         self.db.add(entry)
         try:

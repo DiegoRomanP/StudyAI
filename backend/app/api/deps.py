@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.core.auth import SupabaseTokenVerifier
 from app.core.config import get_settings
-from app.core.exceptions import AuthenticationError, NotFoundError
+from app.core.exceptions import AuthenticationError, ForbiddenError, NotFoundError
 from app.db.session import get_db
 from app.models.user import User
 from app.services.user_service import get_or_create_supabase_user
@@ -67,3 +67,9 @@ def require_self_hosted() -> None:
     """404 in SaaS: bring-your-own-key and Ollama do not exist there (the UI hides them too)."""
     if get_settings().is_saas:
         raise NotFoundError("No encontrado.")
+
+
+def require_admin(user: User = Depends(get_current_user)) -> User:
+    if not user.is_admin:
+        raise ForbiddenError()
+    return user

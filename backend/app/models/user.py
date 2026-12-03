@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import Integer, String
+from sqlalchemy import Boolean, Integer, String, false
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -24,3 +24,4 @@ class User(TimestampMixin, Base):
     credit_balance: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     pass_credits: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     pass_expires_at: Mapped[datetime | None] = mapped_column(nullable=True)
+    is_admin: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=false())

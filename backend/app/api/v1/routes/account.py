@@ -8,10 +8,15 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user
 from app.db.session import get_db
 from app.models.user import User
-from app.schemas.account import CreditBalanceResponse, CreditLedgerEntryResponse
+from app.schemas.account import AccountProfileResponse, CreditBalanceResponse, CreditLedgerEntryResponse
 from app.services.credit_service import CreditService
 
 router = APIRouter(prefix="/account", tags=["account"])
+
+
+@router.get("/me", response_model=AccountProfileResponse)
+def get_me(user: User = Depends(get_current_user)) -> AccountProfileResponse:
+    return AccountProfileResponse.model_validate(user)
 
 
 @router.get("/credits", response_model=CreditBalanceResponse)

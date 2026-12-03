@@ -574,7 +574,12 @@ No enviar contenido de documentos ni nombres de temas a PostHog (privacidad).
 
 ### 8.4 Panel de negocio (admin)
 
-**Metabase** conectado a Postgres con un usuario de solo lectura (lo más rápido de montar):
+> **Decisión (2026-12-03):** para la beta y el lanzamiento inicial se despliega el panel interno ligero
+> `/admin` dentro del mismo backend y frontend (~0 MB de RAM adicional en la VM Lightsail de 1 GB y 0
+> nuevos procesadores de terceros que declarar en `PrivacyPage.tsx`). **Metabase** se difiere para cuando
+> exista tracción y se justifique infraestructura analítica separada.
+
+**Metabase** (diferido post-tracción) conectado a Postgres con un usuario de solo lectura:
 
 | Tarjeta | Fuente |
 |---|---|
@@ -755,7 +760,7 @@ Marcado = hecho en código (rama `feat/deploy-ola1`, verificado en la Ola 6, 202
 
 ### P1
 - [ ] PostHog con los eventos de §8.2
-- [ ] Metabase con el panel de §8.4 y alertas de §8.5
+- [ ] Metabase con el panel de §8.4 y alertas de §8.5 (diferido post-tracción; cubierto en beta por el panel interno `/admin`)
 - [ ] Correos transaccionales
 - [ ] Eliminar cuenta y exportar datos
 - [ ] Registro del banco de datos personales

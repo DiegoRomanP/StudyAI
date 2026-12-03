@@ -134,6 +134,22 @@ Jobs:
 
 Reversión y migraciones: ver «Reversión manual» arriba; las migraciones de Alembic deben ser aditivas.
 
+## Administración y RBAC (`/admin`)
+
+- **Bootstrap / revocación por CLI:** no existe endpoint HTTP de autopromoción. Para otorgar o revocar el rol
+  administrador (`users.is_admin`) sobre un usuario existente, ejecutar desde `backend/`:
+  ```bash
+  python scripts/set_admin.py --email <email> --grant
+  python scripts/set_admin.py --email <email> --revoke
+  ```
+  Normaliza el correo (`strip().lower()`), actualiza `users.is_admin` en la base de datos y sale con código
+  `1` si el usuario no existe.
+- **RBAC (`require_admin`):** todas las rutas `/admin/*` dependen de `require_admin` (`app/api/deps.py`), que
+  exige `user.is_admin == True` tras `get_current_user`; en caso contrario responde **403 `ADMIN_REQUIRED`**.
+- **Rate limits (`app/api/v1/routes/admin.py`):**
+  - `admin_read`: **60/min** en `GET /admin/overview`, `GET /admin/users` y `GET /admin/users/{user_id}`.
+  - `admin_credit_adjust`: **30/min** en `POST /admin/users/{user_id}/credits/adjust`.
+
 ## Pendiente
 
 Pruebas de humo en producción (checklist de la fase X) y runbook de reversión: se anotan aquí al ejecutarlas.

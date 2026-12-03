@@ -20,7 +20,8 @@ En `saas`, `uses_free_ai()` devuelve `False`: la cuota diaria no interviene nunc
 
 - `credit_ledger` (`CreditLedger`): libro **solo de altas**. `delta`, `reason`, `source` (`purchased`|`pass`),
   `reference_type/id` (enlace blando, sin FK: sobrevive al borrado del plan), `balance_after` (total gastable
-  tras el movimiento) e `idempotency_key` UNIQUE. Los enums se guardan como `VARCHAR` (`native_enum=False`).
+  tras el movimiento), `idempotency_key` UNIQUE, `actor_user_id` (nullable, FK a `users.id` para auditoría)
+  y `note` (`VARCHAR(255)` nullable). Los enums se guardan como `VARCHAR` (`native_enum=False`).
 - `users.credit_balance` (comprados/regalados, no vencen), `users.pass_credits`, `users.pass_expires_at`: cachés
   coherentes con el ledger. El **nivel no es columna** (D8): pase vigente → `pass`; alguna compra en el ledger →
   `credits`; si no → `free`.
@@ -37,6 +38,11 @@ Cada método hace commit propio, como `FreeAiQuota`.
   una gana, la otra 402; nunca saldo negativo (probado con hilos en SQLite y Postgres).
 - `refund(charge_id)`: clave `refund:{charge_id}` → exactamente una vez; vuelve a la misma `source`.
 - `grant(...)`: abono idempotente por clave.
+- `adjust_credits(user_id, *, delta, note, idempotency_key, actor_user_id)`: ajuste manual de soporte sobre
+  `credit_balance` (`reason=admin_adjustment`, `source=purchased`), idempotente con clave
+  `admin:{idempotency_key}`. Exige `delta != 0`, `note` obligatoria (3–255 caracteres) y `actor_user_id` como
+  rastro de auditoría. Si `delta < 0`, aplica `UPDATE` condicional (`credit_balance >= -delta`) para
+  garantizar saldo no negativo; si no alcanza, hace rollback y lanza `ValidationError`.
 - `grant_pass(...)`: inicia o extiende el pase: `pass_credits` se **reinicia** a los del producto (no se acumulan)
   y `pass_expires_at = max(ahora, vencimiento actual) + días`; asiento `pass_grant`, idempotente por clave.
 - `balance(user_id)` → `CreditBalance` (con `total`, límites y usos). `ensure_document_slot` /
@@ -101,7 +107,7 @@ Los límites se comprueban antes de guardar (blandos ante subidas simultáneas).
 ## Endpoints
 
 Compras: ver «Compras» arriba. `GET /account/credits` → saldo, nivel, límites y usos. `GET /account/credits/history?limit=50` → movimientos del
-usuario, recientes primero. Contrato: `docs/api_contract.yaml`. En `self_hosted` el saldo es 0 y los límites `null`.
+usuario, recientes primero (`CreditLedgerEntryResponse`: **no** expone `actor_user_id` ni `note` al alumno; esos campos solo se devuelven en `/admin/*`). Contrato: `docs/api_contract.yaml`. En `self_hosted` el saldo es 0 y los límites `null`.
 
 ## Compras (`app/services/billing/`, `/billing/*`)
 

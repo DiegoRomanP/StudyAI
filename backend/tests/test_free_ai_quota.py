@@ -144,7 +144,5 @@ def test_alembic_0003_grading_quota_chains_from_0002():
     alembic_ini = init_db_module.__file__.replace("app/db/init_db.py", "alembic.ini")
     cfg = Config(alembic_ini)
     script = ScriptDirectory.from_config(cfg)
-    head = script.get_current_head()
-    assert head == "0003_grading_quota"
     revision = script.get_revision("0003_grading_quota")
     assert revision.down_revision == "0002_reinforcement_charge"

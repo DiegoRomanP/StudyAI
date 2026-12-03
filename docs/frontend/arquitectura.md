@@ -19,13 +19,13 @@ API**), `/precios` (solo saas), `/terminos`, `/privacidad` y `/reclamaciones` (m
 `useStudyStart`), `/plan`, `/plan/:planId`, `/session/:sessionId` (`?fase=test` abre el test; se renderiza
 con `AppShell chrome="focus"`: solo `<main>`, sin navegación), `/practica` (práctica de solo lectura; nunca
 escribe), `/temas` («Temas clave»), `/documents` («Recursos»), `/goals`, `/dashboard` («Estadísticas»),
-`/preguntas` («Mis preguntas»), `/settings` («Conectar IA», solo self_hosted), `/cuenta` y `/pago/resultado?order=` (solo saas; en self_hosted `SaasOnly` pinta `NotFoundPage`).
+`/preguntas` («Mis preguntas»), `/settings` («Conectar IA», solo self_hosted), `/cuenta`, `/pago/resultado?order=` (solo saas; en self_hosted `SaasOnly` pinta `NotFoundPage`) y `/admin` (carga perezosa `AdminPage` protegida por `RequireAdmin`; para usuarios no administradores o en modo demo pinta `NotFoundPage`).
 
 ## SEO estático y marca (`index.html` y `public/`)
 
 - `frontend/index.html` declara de forma estática (sin depender de JS y compatible con la CSP actual) los metadatos de la marca **StudyInFlow**: `<title>` (`StudyInFlow · Planificador y tutor de estudio con IA`), `<meta name="description">` encabezada por «StudyInFlow», `<link rel="canonical" href="https://studyinflow.app/">` y las etiquetas Open Graph (`og:title`, `og:description`, `og:url`, `og:type`, `og:site_name`, `og:locale`).
 - `frontend/public/robots.txt` permite el rastreo (`Allow: /`) y declara `Sitemap: https://studyinflow.app/sitemap.xml`.
-- `frontend/public/sitemap.xml` lista únicamente las rutas públicas indexables (`/`, `/demo`, `/precios`, `/terminos`, `/privacidad`, `/reclamaciones`). **Regla:** `sitemap.xml` = solo rutas públicas (nunca `/login`, `/registro`, `/recuperar`, `/restablecer` ni rutas autenticadas).
+- `frontend/public/sitemap.xml` lista únicamente las rutas públicas indexables (`/`, `/demo`, `/precios`, `/terminos`, `/privacidad`, `/reclamaciones`). **Regla:** `sitemap.xml` = solo rutas públicas (nunca `/login`, `/registro`, `/recuperar`, `/restablecer`, `/admin` ni rutas autenticadas).
 - Cloudflare Pages sirve los archivos estáticos de `public/` antes del fallback de `_redirects` (`/* /index.html 200`), de modo que `/sitemap.xml` y `/robots.txt` devuelven XML/texto plano y no la SPA.
 
 ## Capa de autenticación (Supabase)
@@ -62,6 +62,8 @@ app se comporta como siempre (demo / autoalojado): `RequireAuth` renderiza al in
 | Barajar con orden estable | `seededShuffle` (`lib/shuffle.ts`) |
 | Persistir algo por navegador | `localStorage` **siempre en try/catch** (patrón de `lib/onboardingStorage.ts`, `lib/quizDraft.ts`, `lib/reinforcePreference.ts`) |
 | Modo de despliegue | `useAppConfig` (`GET /config`) |
+| Perfil y rol admin | `hooks/useAccountProfile.ts` (`useAccountProfile`, clave `["account-me"]`, `enabled: hasLogin && Boolean(session)`, expone `isAdmin`); `AppShell` recibe `showAdmin` para mostrar «Administración» y resolver el título de `/admin` |
+| Panel de administración | `hooks/useAdmin.ts` (`useAdminOverview`, `useAdminUsers`, `useAdminUserDetail`, `useAdjustAdminCredits`; invalida `["admin"]` y `["account-credits"]`) |
 | Créditos (solo `saas`) | `hooks/useCredits.ts` (`useCredits`, clave `["account-credits"]`, deshabilitado fuera de saas: no llama a `/account/credits`), `components/credits/` (`CreditChip` en `AppShell` vía prop `creditChip`, `CreditNotice` aviso gris, `NoCreditsReason`, `OutOfCreditsDialog`). Se invalida al generar/reanudar plan, al pedir refuerzo, al asentarse un plan o refuerzo y al archivar metas; el cierre de sesión limpia toda la caché |
 | Compras (solo `saas`) | `hooks/useBilling.ts` (`useProducts`, `useCheckout`, `useOrder` con polling, `useOrders`, `formatPrice` en soles); clave `["billing-orders"]` |
 | Enlaces legales en pies | `LegalLinks` (`components/PublicLayout.tsx`): landing, páginas públicas y `AppShell` (prop `footer`, solo saas) |

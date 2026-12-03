@@ -27,6 +27,14 @@ class ConflictError(StudyAIError):
         self.code = code
 
 
+class ForbiddenError(StudyAIError):
+    """Authenticated user lacks required privileges (HTTP 403)."""
+
+    def __init__(self, message: str = "Acceso restringido a administradores.", code: str = "ADMIN_REQUIRED") -> None:
+        super().__init__(message)
+        self.code = code
+
+
 class AuthenticationError(StudyAIError):
     """Missing or invalid credentials (HTTP 401) with a stable ``code``."""
 
