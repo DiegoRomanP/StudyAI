@@ -1,6 +1,7 @@
 services:
   api:
     build: ../backend
+    image: studyai-api:latest
     restart: unless-stopped
     env_file: /opt/studyai/.env
     environment:

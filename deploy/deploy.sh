@@ -31,7 +31,7 @@ rsync -az --delete \
 ssh "$HOST" bash -s <<'REMOTE'
 set -euo pipefail
 cd /opt/studyai
-DC="docker compose -p studyai -f deploy/docker-compose.yml"
+DC="docker compose -f deploy/docker-compose.yml"
 
 if docker image inspect studyai-api:latest >/dev/null 2>&1; then
   docker tag studyai-api:latest studyai-api:rollback
