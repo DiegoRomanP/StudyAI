@@ -485,6 +485,49 @@ describe("SessionPage", () => {
     expect(getQuiz).not.toHaveBeenCalled();
   });
 
+  it("renders the sticky result action bar with plan link and material return in v2 ?fase=resultado", async () => {
+    renderSession({
+      contentVersion: 2,
+      session: { ...session, status: "COMPLETED" },
+      path: "/session/5?fase=resultado",
+    });
+
+    const nav = await screen.findByRole("navigation", { name: "Acciones del resultado" });
+    expect(nav).toHaveClass("sticky", "top-0");
+    expect(within(nav).getByRole("link", { name: "Salir de la sesión" })).toHaveAttribute("href", "/plan/9");
+    const continueLink = within(nav).getByRole("link", { name: "Continuar en el plan" });
+    expect(continueLink).toHaveAttribute("href", "/plan/9");
+    expect(continueLink).toHaveClass("bg-flow");
+    const backToMaterial = within(nav).getByRole("button", { name: "Volver al material" });
+    expect(backToMaterial).toBeInTheDocument();
+
+    fireEvent.click(backToMaterial);
+    expect(await screen.findByRole("button", { name: "Empezar" })).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Acciones del resultado" })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    { contentVersion: 2 as const, planId: 0, actionName: "Continuar en el plan" },
+    { contentVersion: 2 as const, planId: -1, actionName: "Continuar en el plan" },
+    { contentVersion: 2 as const, planId: Number.NaN, actionName: "Continuar en el plan" },
+    { contentVersion: 1 as const, planId: 0, actionName: "Volver al plan" },
+  ])("falls back to /plan in the result action bar when plan_id is $planId (v$contentVersion)", async ({
+    contentVersion,
+    planId,
+    actionName,
+  }) => {
+    vi.spyOn(api, "getSessionResult").mockResolvedValue(result);
+    renderSession({
+      contentVersion,
+      session: { ...session, plan_id: planId, status: "COMPLETED" },
+      path: "/session/5?fase=resultado",
+    });
+
+    const nav = await screen.findByRole("navigation", { name: "Acciones del resultado" });
+    expect(within(nav).getByRole("link", { name: "Salir de la sesión" })).toHaveAttribute("href", "/plan");
+    expect(within(nav).getByRole("link", { name: actionName })).toHaveAttribute("href", "/plan");
+  });
+
   it("material headings never add a second h1", async () => {
     renderSession();
 
@@ -928,6 +971,24 @@ describe("SessionPage", () => {
 
       fireEvent.click(screen.getByRole("button", { name: "Empezar sesión de nuevo" }));
       expect(await screen.findByRole("button", { name: "Empezar" })).toBeInTheDocument();
+    });
+
+    it("renders the sticky result action bar with secondary plan link in v1 ?fase=resultado", async () => {
+      vi.spyOn(api, "getSessionResult").mockResolvedValue(result);
+      renderSession({
+        contentVersion: 1,
+        session: { ...session, status: "COMPLETED" },
+        path: "/session/5?fase=resultado",
+      });
+
+      const nav = await screen.findByRole("navigation", { name: "Acciones del resultado" });
+      expect(nav).toHaveClass("sticky", "top-0");
+      expect(within(nav).getByRole("link", { name: "Salir de la sesión" })).toHaveAttribute("href", "/plan/9");
+      const backToPlan = within(nav).getByRole("link", { name: "Volver al plan" });
+      expect(backToPlan).toHaveAttribute("href", "/plan/9");
+      expect(backToPlan).toHaveClass("border-control");
+      expect(backToPlan).not.toHaveClass("bg-flow");
+      expect(within(nav).queryByRole("button", { name: "Volver al material" })).not.toBeInTheDocument();
     });
 
     it("explains a session with no result yet", async () => {

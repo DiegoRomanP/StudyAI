@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import axios from "axios";
-import { BarChart3, X } from "lucide-react";
+import { ArrowRight, BarChart3, X } from "lucide-react";
 import { useParams, useSearchParams } from "react-router-dom";
 
 import { getApiErrorMessage } from "../api/errors";
@@ -30,6 +30,39 @@ import { parsePositiveSafeRouteId } from "../lib/routeIds";
 import { routeOrder, toDateKey } from "../lib/studyProgress";
 
 type Phase = "study" | "break" | "test" | "done" | "stats";
+
+function getPlanPath(planId: number): string {
+  return Number.isSafeInteger(planId) && planId > 0 ? `/plan/${planId}` : "/plan";
+}
+
+function ResultActionBar({
+  planId,
+  onBackToMaterial,
+  planAction,
+}: {
+  planId: number;
+  onBackToMaterial?: () => void;
+  planAction: ReactNode;
+}) {
+  return (
+    <nav
+      aria-label="Acciones del resultado"
+      className="sticky top-0 z-20 -mx-4 flex flex-wrap items-center justify-between gap-2 border-b border-glass-line bg-glass px-4 py-2 backdrop-blur-sm md:-mx-8 md:px-8"
+    >
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <ButtonLink to={getPlanPath(planId)} variant="ghost" aria-label="Salir de la sesión">
+          <X aria-hidden="true" className="h-5 w-5" />
+        </ButtonLink>
+        {onBackToMaterial && (
+          <Button type="button" variant="ghost" onClick={onBackToMaterial}>
+            Volver al material
+          </Button>
+        )}
+      </div>
+      {planAction}
+    </nav>
+  );
+}
 
 function initialPhase(fase: string | null): Phase {
   if (fase === "test") return "test";
@@ -251,7 +284,7 @@ function LegacySessionFlow({
     </>
   ) : undefined;
   const exit = (
-    <ButtonLink to={`/plan/${session.plan_id}`} variant="ghost" aria-label="Salir de la sesión">
+    <ButtonLink to={getPlanPath(session.plan_id)} variant="ghost" aria-label="Salir de la sesión">
       <X aria-hidden="true" className="h-5 w-5" />
     </ButtonLink>
   );
@@ -260,6 +293,16 @@ function LegacySessionFlow({
     <AssistantQuestionContext.Provider value={setQuestionId}>
       <div className="space-y-4">
         {updateError}
+        {phase === "stats" && (
+          <ResultActionBar
+            planId={session.plan_id}
+            planAction={
+              <ButtonLink to={getPlanPath(session.plan_id)} variant="secondary" className="shrink-0">
+                Volver al plan
+              </ButtonLink>
+            }
+          />
+        )}
 
         <PhaseEnter phase={phase}>
           {phase === "study" ? (
@@ -280,14 +323,16 @@ function LegacySessionFlow({
             </StudyPhase>
           ) : (
             <>
-              <div className="flex items-center gap-2 pt-2">
-                {exit}
-                {phase === "test" && fromPractice && (
-                  <Button type="button" variant="ghost" aria-pressed={reviewing} onClick={() => setReviewing((current) => !current)}>
-                    {reviewing ? "Volver al test" : "Repasar el material"}
-                  </Button>
-                )}
-              </div>
+              {phase !== "stats" && (
+                <div className="flex items-center gap-2 pt-2">
+                  {exit}
+                  {phase === "test" && fromPractice && (
+                    <Button type="button" variant="ghost" aria-pressed={reviewing} onClick={() => setReviewing((current) => !current)}>
+                      {reviewing ? "Volver al test" : "Repasar el material"}
+                    </Button>
+                  )}
+                </div>
+              )}
               <h1 className="sr-only">{session.topic_name}</h1>
             </>
           )}
@@ -367,10 +412,11 @@ function AdaptiveSessionFlow({
     </>
   ) : undefined;
   const exit = (
-    <ButtonLink to={`/plan/${session.plan_id}`} variant="ghost" aria-label="Salir de la sesión">
+    <ButtonLink to={getPlanPath(session.plan_id)} variant="ghost" aria-label="Salir de la sesión">
       <X aria-hidden="true" className="h-5 w-5" />
     </ButtonLink>
   );
+  const showResult = (phase === "test" || phase === "stats") && (phase === "stats" || completed);
 
   function openResult() {
     setPhase("stats");
@@ -384,6 +430,18 @@ function AdaptiveSessionFlow({
     <AssistantQuestionContext.Provider value={setQuestionId}>
       <div className="space-y-4">
         {updateError}
+        {phase !== "study" && showResult && (
+          <ResultActionBar
+            planId={session.plan_id}
+            onBackToMaterial={() => setPhase("study")}
+            planAction={
+              <ButtonLink to={getPlanPath(session.plan_id)} variant="primary" className="shrink-0">
+                Continuar en el plan
+                <ArrowRight aria-hidden="true" className="h-4 w-4" />
+              </ButtonLink>
+            }
+          />
+        )}
         <PhaseEnter phase={phase}>
           {phase === "study" ? (
             <StudyPhase
@@ -400,12 +458,17 @@ function AdaptiveSessionFlow({
               <LessonBlocks lesson={lesson} />
             </StudyPhase>
           ) : (
-            <div className="flex items-center gap-2 pt-2">
-              {exit}
-              <Button type="button" variant="ghost" onClick={() => setPhase("study")}>
-                Volver al material
-              </Button>
-            </div>
+            <>
+              {!showResult && (
+                <div className="flex items-center gap-2 pt-2">
+                  {exit}
+                  <Button type="button" variant="ghost" onClick={() => setPhase("study")}>
+                    Volver al material
+                  </Button>
+                </div>
+              )}
+              <h1 className="sr-only">{session.topic_name}</h1>
+            </>
           )}
 
           {phase === "break" && <BreakPhase onDone={() => setPhase("test")} />}
@@ -413,7 +476,7 @@ function AdaptiveSessionFlow({
             <AdaptiveAssessmentPhase
               session={session}
               lesson={lesson}
-              showResult={phase === "stats" || completed}
+              showResult={showResult}
               onOpenAssessment={() => setPhase("test")}
               onResult={openResult}
             />
