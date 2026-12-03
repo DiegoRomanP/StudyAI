@@ -43,3 +43,24 @@ def test_image_installs_only_the_hashed_lock():
     dockerfile = (ROOT / "backend" / "Dockerfile").read_text(encoding="utf-8")
     assert "--require-hashes --no-deps -r requirements.lock" in dockerfile
     assert "--hash=sha256:" in (ROOT / "backend" / "requirements.lock").read_text(encoding="utf-8")
+
+
+def test_deploy_guards_tree_validates_env_and_waits_for_health():
+    script = (ROOT / "deploy" / "deploy.sh").read_text(encoding="utf-8")
+    assert "--allow-dirty" in script
+    assert "status --porcelain" in script
+    assert "studyai-api:rollback" in script
+    assert "from app.core.config import get_settings; get_settings()" in script
+    assert "--env-file /opt/studyai/.env" in script
+    assert script.index("build --pull") < script.index("get_settings()") < script.index("up -d\n")
+    assert "docker inspect" in script and "healthy" in script
+
+
+def test_deploy_excludes_tooling_and_documentation_dirs():
+    script = (ROOT / "deploy" / "deploy.sh").read_text(encoding="utf-8")
+    excluded = set(re.findall(r"--exclude '([^']+)'", script))
+    required = {
+        ".agents", ".opencode", ".playwright-mcp", ".pytest_cache", ".serena", ".codex", ".pi",
+        ".superpowers", "plans", "docs", "scp", ".claude", ".venv", "node_modules",
+    }
+    assert required <= excluded
