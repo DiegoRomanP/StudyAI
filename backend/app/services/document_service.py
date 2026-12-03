@@ -145,7 +145,7 @@ def index_document_task(document_id: int) -> None:
                     get_file_storage().local_copy(document.storage_path) as source:
                 IngestionPipeline().run(
                     document.id, str(source), document.file_type,
-                    assets_dir=scratch, describe=FigureDescriber(db, document.id, llm),
+                    assets_dir=scratch, describe=FigureDescriber(db, document.id, llm, assets_dir=scratch),
                 )
             document.status = DocumentStatus.INDEXED
         except Exception as exc:  # noqa: BLE001 - record failure, don't crash

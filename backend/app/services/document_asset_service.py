@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+from pathlib import Path
 
 from sqlalchemy import delete
 from sqlalchemy.orm import Session
@@ -47,7 +48,8 @@ def remove_document_assets(db: Session, document_id: int) -> None:
 def find_asset(db: Session, asset_id: int) -> tuple[int, str]:
     """The owning document ID and storage key of a figure; the caller checks document ownership."""
     asset = db.get(DocumentAsset, asset_id)
-    if asset is None:
+    if asset is None or not asset.storage_path.startswith(f"{_prefix(asset.document_id)}/") \
+            or ".." in Path(asset.storage_path).parts:
         raise NotFoundError("Figura no encontrada.")
     return asset.document_id, asset.storage_path
 
@@ -63,8 +65,9 @@ def read_asset(key: str) -> bytes:
 class FigureDescriber:
     """The pipeline's Describe step for one document."""
 
-    def __init__(self, db: Session, document_id: int, llm: LLMProvider | None) -> None:
+    def __init__(self, db: Session, document_id: int, llm: LLMProvider | None, *, assets_dir: str | os.PathLike) -> None:
         self._db = db
+        self._assets_dir = Path(assets_dir).resolve()
         self._document_id = document_id
         self._llm = llm if llm is not None and llm.supports_images else None
 
@@ -73,6 +76,8 @@ class FigureDescriber:
         kept: dict[str, tuple[str, tuple[int, int]]] = {}  # digest -> (path, size)
         duplicates: dict[str, str] = {}  # dropped path -> digest of the kept copy
         for path in dict.fromkeys(extracted.image_paths):
+            if not Path(path).resolve().is_relative_to(self._assets_dir):  # the PDF's own text can forge refs
+                continue
             size = _image_size(path)
             digest = _sha256(path) if size else None
             if digest in kept:

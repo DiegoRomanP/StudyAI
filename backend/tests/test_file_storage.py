@@ -55,14 +55,21 @@ def test_local_reads_rows_saved_with_a_relative_upload_dir(tmp_path, monkeypatch
     assert not legacy.exists()
 
 
-def test_local_rejects_traversal_and_accepts_legacy_absolute_keys(tmp_path):
+def test_local_rejects_traversal_and_confines_legacy_absolute_keys(tmp_path):
     storage = LocalFileStorage(tmp_path / "root")
     with pytest.raises(ValueError):
         storage.save("../evil.txt", b"x")
-    legacy = tmp_path / "old.md"
+    legacy = tmp_path / "root" / "old.md"
+    legacy.parent.mkdir()
     legacy.write_bytes(b"old")
     with storage.local_copy(str(legacy)) as path:
         assert path.read_bytes() == b"old"
+    outside = tmp_path / "victima.md"
+    outside.write_bytes(b"x")
+    for key in (str(outside), str(tmp_path / "root" / ".." / "victima.md")):
+        with pytest.raises(ValueError):
+            storage.delete(key)
+    assert outside.exists()
 
 
 def test_local_delete_prefix(tmp_path):
