@@ -210,7 +210,12 @@ export function useArchiveGoal() {
 
 // --- Plans -----------------------------------------------------------------
 export function usePlans() {
-  return useQuery({ queryKey: ["plans"], queryFn: api.listPlans });
+  return useQuery({
+    queryKey: ["plans"],
+    queryFn: api.listPlans,
+    refetchInterval: (query) =>
+      (query.state.data ?? []).some((plan) => plan.status === "PROCESSING") ? 5000 : false,
+  });
 }
 
 export function useGeneratePlan() {
@@ -300,6 +305,7 @@ export function usePlan(planId: number | null) {
   useEffect(() => {
     if (previous.current === "PROCESSING" && status !== "PROCESSING") {
       void qc.invalidateQueries({ queryKey: CREDITS_QUERY_KEY });
+      void qc.invalidateQueries({ queryKey: ["plans"] });
     }
     previous.current = status;
   }, [status, qc]);

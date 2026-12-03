@@ -11,7 +11,7 @@ import {
   Sparkles,
   Target,
 } from "lucide-react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
 import type { AcademicProfileHint, GoalType } from "../../api/types";
 import {
@@ -87,6 +87,13 @@ export function StudySetup({
   const ai = useAiReadiness();
   const { isSaas, billingEnabled, signupBonusCredits } = useAppConfig();
   const study = useStudyStart();
+  const navigate = useNavigate();
+  const readyPlanId = study.firstSessionReady && study.plan ? study.plan.id : null;
+  useEffect(() => {
+    if (readyPlanId === null) return;
+    study.reset();
+    navigate(`/plan/${readyPlanId}`);
+  }, [readyPlanId, study.reset, navigate]);
   const lastInput = useRef<StudyStartInput | null>(null);
   const stepRef = useRef<HTMLDivElement>(null);
   const movedByUser = useRef(false);
