@@ -52,8 +52,8 @@ def test_the_refund_happens_once_even_if_requested_twice(monkeypatch):
         assert _uses() == 1 and _spent_day(plan_id) == utc_today()
 
         with SessionLocal() as db:
-            _refund_plan_use(db, plan_id, USER_ID, utc_today())
-            _refund_plan_use(db, plan_id, USER_ID, utc_today())
+            _refund_plan_use(db, plan_id, USER_ID)
+            _refund_plan_use(db, plan_id, USER_ID)
 
         assert _uses() == 0
         assert _spent_day(plan_id) is None
@@ -70,7 +70,7 @@ def test_the_refund_goes_to_the_day_the_use_was_spent(monkeypatch):
             db.commit()
 
         with SessionLocal() as db:
-            _refund_plan_use(db, plan_id, USER_ID, None)
+            _refund_plan_use(db, plan_id, USER_ID)
 
         assert _uses(yesterday) == 0
         assert _uses() == 1

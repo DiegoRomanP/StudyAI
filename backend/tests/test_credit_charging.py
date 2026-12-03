@@ -120,7 +120,7 @@ def test_failed_plan_refunds_once(client, saas, monkeypatch, created_plans):
     assert credits() == 2
     assert ledger(CreditReason.REFUND, plan_id) == 1
     with SessionLocal() as db:  # a second refund request is a no-op
-        _refund_plan_use(db, plan_id, USER_ID, None)
+        _refund_plan_use(db, plan_id, USER_ID)
     assert credits() == 2 and ledger(CreditReason.REFUND, plan_id) == 1
 
 

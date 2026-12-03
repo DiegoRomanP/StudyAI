@@ -373,21 +373,15 @@ def _refund_use(db: Session, user_id: int, day: date) -> None:
         logger.warning("Could not refund the free AI use for user %s", user_id)
 
 
-def _refund_plan_use(
-    db: Session, plan_id: int, user_id: int, fallback_day: date | None, fallback_charge: int | None = None
-) -> None:
-    """Give back what this plan spent (a free use or a credit), exactly once."""
+def _refund_plan_use(db: Session, plan_id: int, user_id: int) -> None:
+    """Give back what this plan spent (a free use or a credit), exactly once; a deleted plan keeps it."""
     try:
-        exists = db.scalar(select(Plan.id).where(Plan.id == plan_id)) is not None
-        if not exists:  # deleted mid-run: nobody else can refund it
-            if fallback_day is not None:
-                FreeAiQuota(db).refund(user_id, fallback_day)
-            if fallback_charge is not None:
-                CreditService(db).refund(fallback_charge)
-            return
-        day, charge = db.execute(
+        row = db.execute(
             select(Plan.free_ai_use_date, Plan.charge_ledger_id).where(Plan.id == plan_id)
-        ).one()
+        ).one_or_none()
+        if row is None:
+            return
+        day, charge = row
         if day is None and charge is None:
             return
         cleared = db.execute(
@@ -428,7 +422,7 @@ def recover_interrupted_plans(db: Session) -> None:
             .values(status=PlanStatus.FAILED, error_message=_INTERRUPTED_MESSAGE)
         )
         db.commit()
-        _refund_plan_use(db, plan_id, user_id, None)
+        _refund_plan_use(db, plan_id, user_id)
     if interrupted:
         logger.warning("Marked %d interrupted plan generation(s) as resumable", len(interrupted))
 
@@ -513,7 +507,7 @@ class _Generator:
         if plan is None or plan.status != PlanStatus.PROCESSING:
             logger.warning("generate_plan_task: plan %s not found or not processing", plan_id)
             return
-        user_id, spent_day, charge_id = plan.user_id, plan.free_ai_use_date, plan.charge_ledger_id
+        user_id = plan.user_id
         try:
             self.llm = get_llm_provider(self.db, user_id)
             self.recorder = UsageRecorder(user_id=user_id, plan_id=plan_id)
@@ -540,7 +534,7 @@ class _Generator:
                 type(exc).__name__,
             )
             self._fail(plan_id, error_message[:1000])
-            _refund_plan_use(self.db, plan_id, user_id, spent_day, charge_id)
+            _refund_plan_use(self.db, plan_id, user_id)
         finally:
             if self.llm is not None:
                 self.llm.close()
