@@ -19,6 +19,7 @@ from app.models.plan import Plan
 from app.models.session import Session as StudySession
 from app.rag.retriever import Retriever
 from app.repositories.adaptive_content_repository import AdaptiveContentRepository
+from app.repositories.document_repository import DocumentRepository
 from app.schemas.assistant import (
     AssistantAskRequest,
     AssistantAskResponse,
@@ -61,9 +62,10 @@ class AssistantService:
             .limit(assistant_prompt.MAX_HISTORY)
         ).all()
         plan = session.plan
+        document_ids = list(DocumentRepository(self.db).find_for_user(plan.user_id, plan.document_ids or []))
         chunks = (
-            Retriever().retrieve_texts(payload.message, top_k=_RETRIEVED_CHUNKS, document_ids=plan.document_ids)
-            if plan.document_ids
+            Retriever().retrieve_texts(payload.message, top_k=_RETRIEVED_CHUNKS, document_ids=document_ids)
+            if document_ids
             else []
         )
         prompt = assistant_prompt.build_assistant_prompt(

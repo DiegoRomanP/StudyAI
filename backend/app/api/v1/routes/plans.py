@@ -163,7 +163,11 @@ def get_plan(
     return PlanResponse.model_validate(service.get_plan(user.id, plan_id))
 
 
-@router.delete("/{plan_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete(
+    "/{plan_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(rate_limit("plan_delete", limit=20, window_seconds=3600))],
+)
 def delete_plan(
     plan_id: int,
     db: Session = Depends(get_db),

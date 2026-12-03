@@ -52,8 +52,8 @@ def test_the_refund_happens_once_even_if_requested_twice(monkeypatch):
         assert _uses() == 1 and _spent_day(plan_id) == utc_today()
 
         with SessionLocal() as db:
-            _refund_plan_use(db, plan_id, USER_ID, utc_today())
-            _refund_plan_use(db, plan_id, USER_ID, utc_today())
+            _refund_plan_use(db, plan_id, USER_ID)
+            _refund_plan_use(db, plan_id, USER_ID)
 
         assert _uses() == 0
         assert _spent_day(plan_id) is None
@@ -70,7 +70,7 @@ def test_the_refund_goes_to_the_day_the_use_was_spent(monkeypatch):
             db.commit()
 
         with SessionLocal() as db:
-            _refund_plan_use(db, plan_id, USER_ID, None)
+            _refund_plan_use(db, plan_id, USER_ID)
 
         assert _uses(yesterday) == 0
         assert _uses() == 1
@@ -103,7 +103,7 @@ class _DeletesThePlan(MockLLMProvider):
         return super().complete(kind=kind, **kwargs)
 
 
-def test_a_plan_deleted_mid_generation_gives_its_use_back(monkeypatch):
+def test_a_plan_deleted_mid_generation_keeps_its_use_spent(monkeypatch):
     with _free_ai_client(monkeypatch) as client:
         _reset_usage()
         plan_id = _free_plan(client)
@@ -114,7 +114,7 @@ def test_a_plan_deleted_mid_generation_gives_its_use_back(monkeypatch):
 
         assert provider.deleted
         assert client.get(f"/plans/{plan_id}").status_code == 404
-        assert _uses() == 0
+        assert _uses() == 1
 
 
 def test_a_plan_that_cannot_be_saved_gives_its_use_back(monkeypatch):

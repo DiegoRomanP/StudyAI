@@ -355,7 +355,9 @@ class PlanService:
         ).scalars().all()
         if question_ids:
             self.db.execute(
-                delete(FlashcardReview).where(FlashcardReview.question_id.in_(question_ids))
+                delete(FlashcardReview).where(
+                    FlashcardReview.user_id == plan.user_id, FlashcardReview.question_id.in_(question_ids)
+                )
             )
         # Same reason: assistant messages only hold the plan id, nothing cascades to them.
         self.db.execute(delete(AssistantMessage).where(AssistantMessage.plan_id == plan.id))
@@ -371,21 +373,15 @@ def _refund_use(db: Session, user_id: int, day: date) -> None:
         logger.warning("Could not refund the free AI use for user %s", user_id)
 
 
-def _refund_plan_use(
-    db: Session, plan_id: int, user_id: int, fallback_day: date | None, fallback_charge: int | None = None
-) -> None:
-    """Give back what this plan spent (a free use or a credit), exactly once."""
+def _refund_plan_use(db: Session, plan_id: int, user_id: int) -> None:
+    """Give back what this plan spent (a free use or a credit), exactly once; a deleted plan keeps it."""
     try:
-        exists = db.scalar(select(Plan.id).where(Plan.id == plan_id)) is not None
-        if not exists:  # deleted mid-run: nobody else can refund it
-            if fallback_day is not None:
-                FreeAiQuota(db).refund(user_id, fallback_day)
-            if fallback_charge is not None:
-                CreditService(db).refund(fallback_charge)
-            return
-        day, charge = db.execute(
+        row = db.execute(
             select(Plan.free_ai_use_date, Plan.charge_ledger_id).where(Plan.id == plan_id)
-        ).one()
+        ).one_or_none()
+        if row is None:
+            return
+        day, charge = row
         if day is None and charge is None:
             return
         cleared = db.execute(
@@ -426,7 +422,7 @@ def recover_interrupted_plans(db: Session) -> None:
             .values(status=PlanStatus.FAILED, error_message=_INTERRUPTED_MESSAGE)
         )
         db.commit()
-        _refund_plan_use(db, plan_id, user_id, None)
+        _refund_plan_use(db, plan_id, user_id)
     if interrupted:
         logger.warning("Marked %d interrupted plan generation(s) as resumable", len(interrupted))
 
@@ -489,7 +485,7 @@ def _visual_session_ids(
 
 
 class _PlanGone(Exception):
-    """The plan was deleted (or left PROCESSING) while it was being generated."""
+    """The plan was deleted (or left PROCESSING) while it was being generated: what it spent is kept."""
 
 
 class _Generator:
@@ -511,7 +507,7 @@ class _Generator:
         if plan is None or plan.status != PlanStatus.PROCESSING:
             logger.warning("generate_plan_task: plan %s not found or not processing", plan_id)
             return
-        user_id, spent_day, charge_id = plan.user_id, plan.free_ai_use_date, plan.charge_ledger_id
+        user_id = plan.user_id
         try:
             self.llm = get_llm_provider(self.db, user_id)
             self.recorder = UsageRecorder(user_id=user_id, plan_id=plan_id)
@@ -519,7 +515,6 @@ class _Generator:
             self._finish(plan_id)
         except _PlanGone:
             self.db.rollback()
-            _refund_plan_use(self.db, plan_id, user_id, spent_day, charge_id)
         except Exception as exc:  # noqa: BLE001 - record a safe failure for the client
             # A failed flush leaves the session usable only for a rollback.
             self.db.rollback()
@@ -539,7 +534,7 @@ class _Generator:
                 type(exc).__name__,
             )
             self._fail(plan_id, error_message[:1000])
-            _refund_plan_use(self.db, plan_id, user_id, spent_day, charge_id)
+            _refund_plan_use(self.db, plan_id, user_id)
         finally:
             if self.llm is not None:
                 self.llm.close()
@@ -552,11 +547,7 @@ class _Generator:
             strategy_type = GoalType(plan.generation_goal_type)
         strategy = GoalStrategyFactory.create(strategy_type)
         config = strategy.get_session_config()
-        document_ids = (
-            plan.document_ids
-            if plan.content_version == 2
-            else plan.document_ids or None
-        )
+        document_ids = list(DocumentRepository(self.db).find_for_user(plan.user_id, plan.document_ids or []))
 
         # Relationships are not refreshed when rows are added, so work on local lists.
         topics = list(plan.topics)
@@ -568,7 +559,7 @@ class _Generator:
                 self.retriever.retrieve_texts(
                     goal_text or goal.title, top_k=8, document_ids=document_ids
                 )
-                if plan.content_version != 2 or document_ids
+                if document_ids
                 else []
             )
             keywords = extract_keywords("\n".join(chunks), limit=8)

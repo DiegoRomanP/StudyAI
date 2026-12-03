@@ -21,6 +21,8 @@ class DocumentStatus(str, enum.Enum):
 
 class Document(TimestampMixin, Base):
     __tablename__ = "documents"
+    # SQLite would otherwise reuse a deleted document's id, which old plans still point at.
+    __table_args__ = {"sqlite_autoincrement": True}
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)

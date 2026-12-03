@@ -40,6 +40,7 @@ from app.models.session import SessionKind, SessionStatus
 from app.pedagogy.contracts import PedagogySnapshot
 from app.rag.retriever import Retriever
 from app.repositories.adaptive_content_repository import AdaptiveContentRepository
+from app.repositories.document_repository import DocumentRepository
 from app.services.adaptive_content_builder import AdaptiveBuiltContent, build_adaptive_session_content
 from app.services.adaptive_learning_service import AdaptiveLearningService
 from app.services.ai_charge import AiCharge, charge_reinforcement_credit, refund_charge
@@ -182,7 +183,7 @@ class ReinforcementService:
         return session, True, spent, run_token
 
     def cancel(self, user_id: int, session_id: int) -> StudySession:
-        """PROCESSING → NONE. The use is not refunded here: only the task does that."""
+        """PROCESSING → NONE. The use is not refunded: only a failure of the task gives it back."""
         session = SessionService(self.db).get_session(user_id, session_id)
         _set_status(
             self.db, session_id, Status.NONE, only_if=[Status.PROCESSING],
@@ -195,6 +196,20 @@ class ReinforcementService:
 def _refund(db: Session, user_id: int, spent: date | AiCharge | None) -> None:
     """Give the charge back: the free use on the day it was spent, or the credit it took."""
     refund_charge(db, user_id, spent)
+
+
+def _keep_charge(db: Session, session_id: int, spent: date | AiCharge | None) -> None:
+    """The user cancelled after the LLM ran: the use stays spent, and a restart must not refund it."""
+    if isinstance(spent, AiCharge):
+        db.execute(
+            update(StudySession)
+            .where(
+                StudySession.id == session_id,
+                StudySession.reinforcement_charge_ledger_id == spent.ledger_id,
+            )
+            .values(reinforcement_charge_ledger_id=None)
+        )
+        db.commit()
 
 
 def _claim_publication(db: Session, session_id: int, run_token: str | None) -> bool:
@@ -219,7 +234,9 @@ def _publish_adaptive_content(
     if card_ids:
         # Copied cards point to the original schedule. The discarded IDs are
         # the only rows this replacement owns.
-        db.execute(delete(FlashcardReview).where(FlashcardReview.question_id.in_(card_ids)))
+        db.execute(delete(FlashcardReview).where(
+            FlashcardReview.user_id == session.plan.user_id, FlashcardReview.question_id.in_(card_ids)
+        ))
     quiz.questions.clear()
     db.flush()
     for index, card in enumerate(content.flashcards):
@@ -258,9 +275,10 @@ def _generate_adaptive_content(
     if not isinstance(snapshot, PedagogySnapshot):
         raise _NOT_AVAILABLE
     points = session.review_points or []
+    document_ids = list(DocumentRepository(db).find_for_user(plan.user_id, plan.document_ids or []))
     chunks = Retriever().retrieve_texts(
-        session.topic_name, top_k=4, document_ids=plan.document_ids
-    ) if plan.document_ids else []
+        session.topic_name, top_k=4, document_ids=document_ids
+    ) if document_ids else []
     sources = adaptive_session_content.index_source_chunks(chunks)
     allow_visual = get_settings().VISUALS_PER_PLAN > 0 and snapshot.visual_fit != "none"
 
@@ -336,7 +354,7 @@ def generate_reinforcement_task(
                 adaptive = _generate_adaptive_content(db, llm, session, plan, goal_text, config, recorder)
                 if not _claim_publication(db, session_id, run_token):
                     db.rollback()
-                    _refund(db, user_id, spent)
+                    _keep_charge(db, session_id, spent)
                     return
                 _publish_adaptive_content(db, session, adaptive)
                 db.commit()
@@ -365,7 +383,7 @@ def generate_reinforcement_task(
                 raise LLMError("La IA no devolvió material de refuerzo válido.", code="LLM_INVALID_RESPONSE")
             if not _claim_publication(db, session_id, run_token):
                 db.rollback()
-                _refund(db, user_id, spent)
+                _keep_charge(db, session_id, spent)
                 return
             db.refresh(session)
             session.material.content_markdown = content.material_markdown
