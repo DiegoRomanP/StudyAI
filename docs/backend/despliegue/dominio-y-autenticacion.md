@@ -69,4 +69,13 @@ despliegue SaaS. Complementa [saas-produccion.md](saas-produccion.md) y `plans/S
 El código del login (backend y frontend) está hecho y verificado en `feat/deploy-ola1` (Ola 6,
 2026-11-27); lo que queda arriba son pasos de consola (track M) y el despliegue (Ola 7).
 
+## Checklist post-deploy: Google Search Console e indexación
+
+Ejecutar manualmente después de desplegar el frontend con el rebrand **StudyInFlow** y los archivos SEO estáticos (`plans/Seo_Marca_StudyInFlow.md`, Fase E):
+
+- [ ] **Google Search Console → Sitemaps**: enviar `https://studyinflow.app/sitemap.xml`.
+- [ ] **Google Search Console → Inspección de URLs**: inspeccionar `https://studyinflow.app` → **Probar URL publicada** → **Solicitar indexación**.
+- [ ] **Señales externas de marca**: enlazar `https://studyinflow.app` con el texto visible «StudyInFlow» en el README de GitHub y en LinkedIn.
+- [ ] **Verificación de indexación**: comprobar `site:studyinflow.app` en Google tras 3–14 días.
+
 Actualizar esta lista al avanzar. Si algo de aquí contradice el código, manda el código.
