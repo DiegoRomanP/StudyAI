@@ -7,11 +7,17 @@ installs without the SaaS extras never load it.
 
 from __future__ import annotations
 
+import threading
+import time
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from app.core.exceptions import AuthenticationError
 
 ALGORITHMS = ["ES256", "RS256"]
+JWKS_TIMEOUT_SECONDS = 5
+REFETCH_EVERY_SECONDS = 30
+UNKNOWN_KID_TTL_SECONDS = 60
 
 
 @dataclass(frozen=True)
@@ -21,24 +27,56 @@ class AuthClaims:
 
 
 class SupabaseTokenVerifier:
-    def __init__(self, *, jwks_url: str, issuer: str, audience: str, jwk_client: object | None = None) -> None:
+    def __init__(
+        self, *, jwks_url: str, issuer: str, audience: str, jwk_client: object | None = None,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
         self._jwks_url = jwks_url
         self._issuer = issuer
         self._audience = audience
         self._jwk_client = jwk_client
+        self._clock = clock
+        self._last_refetch = float("-inf")
+        self._unknown_kids: dict[str, float] = {}
+        self._lock = threading.Lock()
 
     def _client(self) -> object:
         if self._jwk_client is None:
             from jwt import PyJWKClient
 
-            self._jwk_client = PyJWKClient(self._jwks_url, cache_keys=True, lifespan=600)
+            self._jwk_client = PyJWKClient(
+                self._jwks_url, cache_keys=True, lifespan=600, timeout=JWKS_TIMEOUT_SECONDS
+            )
         return self._jwk_client
+
+    def _signing_key(self, token: str) -> object | None:
+        """Unknown ``kid``s trigger at most one JWKS refetch per 30 s, so forged headers cannot hammer Supabase."""
+        import jwt
+
+        kid = jwt.get_unverified_header(token).get("kid")
+        if not isinstance(kid, str):
+            return None
+        client = self._client()
+        with self._lock:
+            key = next((k.key for k in client.get_signing_keys() if k.key_id == kid), None)
+            now = self._clock()
+            recently_unknown = self._unknown_kids.get(kid, now) > now
+            if key is not None or recently_unknown or now - self._last_refetch < REFETCH_EVERY_SECONDS:
+                return key
+            self._last_refetch = now
+            key = next((k.key for k in client.get_signing_keys(refresh=True) if k.key_id == kid), None)
+            if key is None:
+                self._unknown_kids = {k: t for k, t in self._unknown_kids.items() if t > now}
+                self._unknown_kids[kid] = now + UNKNOWN_KID_TTL_SECONDS
+            return key
 
     def verify(self, token: str) -> AuthClaims:
         import jwt
 
         try:
-            key = self._client().get_signing_key_from_jwt(token).key
+            key = self._signing_key(token)
+            if key is None:
+                raise jwt.InvalidKeyError("unknown kid")
             payload = jwt.decode(
                 token,
                 key,
