@@ -18,6 +18,7 @@ ALGORITHMS = ["ES256", "RS256"]
 JWKS_TIMEOUT_SECONDS = 5
 REFETCH_EVERY_SECONDS = 30
 UNKNOWN_KID_TTL_SECONDS = 60
+FETCH_BACKOFF_SECONDS = 30
 
 
 @dataclass(frozen=True)
@@ -38,6 +39,8 @@ class SupabaseTokenVerifier:
         self._clock = clock
         self._last_refetch = float("-inf")
         self._unknown_kids: dict[str, float] = {}
+        self._keys: list = []
+        self._backoff_until = float("-inf")
         self._lock = threading.Lock()
 
     def _client(self) -> object:
@@ -49,6 +52,19 @@ class SupabaseTokenVerifier:
             )
         return self._jwk_client
 
+    def _fetch_keys(self, client: object, *, refresh: bool = False) -> list:
+        """After a failed fetch, serve the last good keys for 30 s instead of making every request wait on Supabase."""
+        import jwt
+
+        now = self._clock()
+        if now < self._backoff_until:
+            return self._keys
+        try:
+            self._keys = list(client.get_signing_keys(refresh=refresh))
+        except jwt.PyJWKClientError:
+            self._backoff_until = now + FETCH_BACKOFF_SECONDS
+        return self._keys
+
     def _signing_key(self, token: str) -> object | None:
         """Unknown ``kid``s trigger at most one JWKS refetch per 30 s, so forged headers cannot hammer Supabase."""
         import jwt
@@ -58,13 +74,13 @@ class SupabaseTokenVerifier:
             return None
         client = self._client()
         with self._lock:
-            key = next((k.key for k in client.get_signing_keys() if k.key_id == kid), None)
+            key = next((k.key for k in self._fetch_keys(client) if k.key_id == kid), None)
             now = self._clock()
             recently_unknown = self._unknown_kids.get(kid, now) > now
             if key is not None or recently_unknown or now - self._last_refetch < REFETCH_EVERY_SECONDS:
                 return key
             self._last_refetch = now
-            key = next((k.key for k in client.get_signing_keys(refresh=True) if k.key_id == kid), None)
+            key = next((k.key for k in self._fetch_keys(client, refresh=True) if k.key_id == kid), None)
             if key is None:
                 self._unknown_kids = {k: t for k, t in self._unknown_kids.items() if t > now}
                 self._unknown_kids[kid] = now + UNKNOWN_KID_TTL_SECONDS

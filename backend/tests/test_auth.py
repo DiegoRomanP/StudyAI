@@ -178,6 +178,48 @@ def test_unknown_kid_refetches_the_jwks_at_most_once_per_30s():
     assert verifier.verify(make_token(sub="ok", email="kid@example.com")).sub == "ok"
 
 
+class FlakyJwkClient:
+    def __init__(self, *, fail: bool) -> None:
+        self.fail, self.calls = fail, 0
+
+    def get_signing_keys(self, refresh: bool = False):
+        self.calls += 1
+        if self.fail:
+            raise jwt.PyJWKClientError("Fail to fetch data from the url")
+        return [SimpleNamespace(key_id="k1", key=KEY.public_key())]
+
+
+def _verifier(fake, now):
+    return SupabaseTokenVerifier(
+        jwks_url="https://x/jwks", issuer=ISSUER, audience="authenticated", jwk_client=fake, clock=lambda: now[0]
+    )
+
+
+def test_jwks_fetch_failure_backs_off_for_30s():
+    now = [1000.0]
+    fake = FlakyJwkClient(fail=True)
+    verifier = _verifier(fake, now)
+    for _ in range(5):
+        with pytest.raises(AuthenticationError) as exc:
+            verifier.verify(make_token())
+        assert exc.value.code == "AUTH_INVALID_TOKEN"
+    assert fake.calls == 1
+    now[0] += 31
+    fake.fail = False
+    assert verifier.verify(make_token(sub="back")).sub == "back"
+
+
+def test_jwks_fetch_failure_keeps_serving_the_cached_keys():
+    now = [1000.0]
+    fake = FlakyJwkClient(fail=False)
+    verifier = _verifier(fake, now)
+    assert verifier.verify(make_token(sub="a")).sub == "a"
+    fake.fail = True
+    for _ in range(3):
+        assert verifier.verify(make_token(sub="b")).sub == "b"
+    assert fake.calls == 2
+
+
 @pytest.fixture
 def saas_limited(monkeypatch):
     monkeypatch.setattr(get_settings(), "DEPLOYMENT_MODE", "saas")
