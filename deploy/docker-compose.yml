@@ -5,6 +5,7 @@ services:
     env_file: /opt/studyai/.env
     environment:
       DEPLOYMENT_MODE: saas
+      APP_ENV: production
       # api is reachable only through Caddy (expose, not ports), and Caddy overwrites X-Forwarded-For,
       # so uvicorn may trust it: the rate limit then sees the real client IP, not Caddy's.
       FORWARDED_ALLOW_IPS: "*"
@@ -12,7 +13,7 @@ services:
       - "8001"
 
   caddy:
-    image: caddy:2
+    image: caddy:2@sha256:4851e54a46b206517c574821bb5cc67f170d2156041e9fbc4c9193b45e84a75b
     restart: unless-stopped
     depends_on:
       - api

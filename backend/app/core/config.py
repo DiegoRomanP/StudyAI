@@ -19,6 +19,8 @@ from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 REPO_DIR = BACKEND_DIR.parent
 STORAGE_DIR = BACKEND_DIR / "storage"
+DEFAULT_SECRET_KEY = "change-me-in-production"
+DEV_APP_ENVS = frozenset({"development", "test", "qa"})
 
 
 @dataclass(frozen=True)
@@ -146,14 +148,14 @@ class Settings(BaseSettings):
     VISUALS_PER_PLAN: int = Field(default=4, ge=0, le=12)
 
     # --- App -----------------------------------------------------------------
-    # Free-form (QA runs use "qa", older .env files other labels); only "production" (any case) is special.
-    APP_ENV: str = "development"
+    # Free-form label; in saas only DEV_APP_ENVS skip the production checks, so a missing or mistyped value fails closed.
+    APP_ENV: str = "production"
     PUBLIC_APP_URL: str = "http://localhost:5173"
     PUBLIC_API_URL: str = "http://localhost:8001"
     # self_hosted: today's behaviour (demo user, own key, Ollama, mock allowed).
     # saas: server-side SAAS_LLM_PROVIDER key only; never the mock, never a learner's own key.
     DEPLOYMENT_MODE: Literal["self_hosted", "saas"] = "self_hosted"
-    SECRET_KEY: str = "change-me-in-production"
+    SECRET_KEY: str = DEFAULT_SECRET_KEY
     # NoDecode: pydantic-settings otherwise tries to json.loads() env values for
     # list-typed fields *before* the CSV validator below runs, so a plain
     # comma-separated ".env" value (our documented format) would crash on boot.
@@ -223,7 +225,7 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def _saas_production_is_fully_configured(self) -> "Settings":
         """Refuse to boot a public deployment that would silently run on demo/dev fallbacks."""
-        if not (self.DEPLOYMENT_MODE == "saas" and self.APP_ENV == "production"):
+        if self.allows_dev_fallbacks:
             return self
         problems = []
         if self.PAYMENT_GATEWAY == "fake":
@@ -240,8 +242,8 @@ class Settings(BaseSettings):
             problems.append("STORAGE_BACKEND=s3 exige S3_ENDPOINT_URL, S3_BUCKET, S3_ACCESS_KEY_ID y S3_SECRET_ACCESS_KEY")
         if self.DATABASE_URL.strip().lower().startswith("sqlite"):
             problems.append("DATABASE_URL no puede ser SQLite en producción (usa Postgres)")
-        if self.SECRET_KEY == "change-me-in-production" or not self.SECRET_KEY.strip():
-            problems.append("SECRET_KEY tiene el valor por defecto")
+        if self.SECRET_KEY == DEFAULT_SECRET_KEY or len(self.SECRET_KEY.strip()) < 32:
+            problems.append("SECRET_KEY debe ser un valor aleatorio propio de al menos 32 caracteres")
         if not self.saas_llm_key:
             variable = f"{self.SAAS_LLM_PROVIDER.upper()}_API_KEY"
             problems.append(f"SAAS_LLM_PROVIDER={self.SAAS_LLM_PROVIDER} exige {variable}")
@@ -260,8 +262,12 @@ class Settings(BaseSettings):
         return self.DEPLOYMENT_MODE == "saas"
 
     @property
+    def allows_dev_fallbacks(self) -> bool:
+        return not self.is_saas or self.APP_ENV in DEV_APP_ENVS
+
+    @property
     def is_saas_production(self) -> bool:
-        return self.is_saas and self.APP_ENV == "production"
+        return self.is_saas and not self.allows_dev_fallbacks
 
     @property
     def has_llm_key(self) -> bool:

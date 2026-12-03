@@ -72,7 +72,6 @@ jobs:
 
   audit:
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -81,8 +80,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: pip install pip-audit && pip-audit -r backend/requirements.txt -r backend/requirements-saas.txt
-        continue-on-error: true
+      - run: pip install pip-audit && pip-audit --require-hashes --disable-pip -r backend/requirements.lock
       - run: npm audit --audit-level=high
         working-directory: frontend
         continue-on-error: true
