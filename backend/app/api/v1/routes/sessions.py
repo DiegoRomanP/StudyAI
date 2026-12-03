@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
+from app.core import task_slots
 from app.core.rate_limit import rate_limit
 from app.db.session import get_db
 from app.models.user import User
@@ -76,7 +77,7 @@ def start_reinforcement(
         arguments = (session.id, user.id, spent)
         if run_token is not None:
             arguments = (*arguments, run_token)
-        background_tasks.add_task(generate_reinforcement_task, *arguments)
+        background_tasks.add_task(task_slots.run, user.id, generate_reinforcement_task, *arguments)
     return SessionService.detail_response(session)
 
 
