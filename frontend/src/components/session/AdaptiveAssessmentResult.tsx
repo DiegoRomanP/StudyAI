@@ -160,7 +160,7 @@ export function AdaptiveAssessmentResult({
             ref={headingRef}
             id="adaptive-results-title"
             tabIndex={-1}
-            className="font-display text-xl font-semibold text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+            className="scroll-mt-20 font-display text-xl font-semibold text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
           >
             Resultados de evaluación
           </h2>

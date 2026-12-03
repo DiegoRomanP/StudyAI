@@ -200,7 +200,7 @@ export function AppShell({
   if (chrome === "focus") {
     return (
       <div className="min-h-screen">
-        <main ref={mainRef} id="main-content" tabIndex={-1} className="min-w-0 overflow-x-hidden">
+        <main ref={mainRef} id="main-content" tabIndex={-1} className="min-w-0 overflow-x-clip">
           <div className="mx-auto max-w-6xl px-4 pb-8 md:px-8">
             <PageTransition routeKey={pathname}>{children}</PageTransition>
           </div>
