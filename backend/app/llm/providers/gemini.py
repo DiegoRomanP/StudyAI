@@ -42,7 +42,7 @@ GEMINI_3_PRO_REQUEST_PROFILE = RequestProfile(
     extra_parameters=MappingProxyType({"thinkingConfig": {"thinkingLevel": "low"}}),
 )
 GEMINI_3_8_REQUEST_PROFILE = RequestProfile(
-    identifier="gemini-3-8-generate-content",
+    identifier="gemini-3-generate-content",
     version="v1",
     token_limit_parameter="maxOutputTokens",
     test_max_tokens=256,

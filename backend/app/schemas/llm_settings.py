@@ -124,6 +124,7 @@ class LLMRuntimeModels(BaseModel):
     topic_analysis: str = Field(min_length=1)
     session_plan: str = Field(min_length=1)
     session_content: str = Field(min_length=1)
+    assessment_grading: str | None = None
     model_config = ConfigDict(extra="forbid")
 
     @field_validator("topic_analysis", "session_plan", "session_content")
@@ -159,7 +160,7 @@ class LLMRuntimeResponse(BaseModel):
         if self.source == "MOCK" and self.provider is not None:
             raise ValueError("MOCK no admite un proveedor real.")
         if self.source == "MOCK" and any(
-            model != "simulado" for model in self.models.model_dump().values()
+            model != "simulado" for model in self.models.model_dump(exclude_none=True).values()
         ):
             raise ValueError("MOCK requiere modelos simulados.")
         if self.source == "UNAVAILABLE" and (self.provider is not None or self.bundled):
