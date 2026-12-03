@@ -103,7 +103,7 @@ export function ProviderSetup({
             ) : null}
             {catalogEntry.installed === false && (
               <p className="mt-1 text-sm text-state-warning" role="status">
-                No está instalada en el equipo donde corre StudyAI. Instálala e inicia sesión en la terminal.
+                No está instalada en el equipo donde corre StudyInFlow. Instálala e inicia sesión en la terminal.
               </p>
             )}
             {isAgentCli(catalogEntry) && AGENT_CLI_LOGIN[catalogEntry.provider] && (

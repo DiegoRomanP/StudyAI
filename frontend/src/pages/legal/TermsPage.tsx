@@ -10,7 +10,7 @@ export function TermsPage() {
       <section>
         <h2>1. Quiénes somos</h2>
         <p>
-          StudyAI (studyinflow.app) es un servicio en línea que genera planes de estudio con inteligencia artificial a partir del
+          StudyInFlow (studyinflow.app) es un servicio en línea que genera planes de estudio con inteligencia artificial a partir del
           material que subes. Lo presta <strong>[titular y RUC pendientes]</strong>, con domicilio en Perú. Para cualquier consulta
           escríbenos a <strong>[correo de contacto pendiente]</strong>.
         </p>
@@ -37,7 +37,7 @@ export function TermsPage() {
         <h2>4. Precios y pagos</h2>
         <p>
           Los precios se muestran en soles (PEN) con IGV incluido en la página de <Link to="/precios" className={LINK}>precios</Link>{" "}
-          antes de pagar. Los pagos se procesan a través de Mercado Pago (Yape o tarjeta); StudyAI no recibe ni guarda los datos de tu
+          antes de pagar. Los pagos se procesan a través de Mercado Pago (Yape o tarjeta); StudyInFlow no recibe ni guarda los datos de tu
           tarjeta. Emitimos el comprobante de pago electrónico que corresponda.
         </p>
       </section>
