@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Annotated
+
 from fastapi import APIRouter, BackgroundTasks, Depends, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -21,7 +23,7 @@ router = APIRouter(prefix="/sessions", tags=["sessions"])
 
 class SessionCompleteRequest(BaseModel):
     # question_id -> SM-2 quality (0..5) for any flashcards rated during study.
-    flashcard_qualities: dict[int, int] = Field(default_factory=dict)
+    flashcard_qualities: dict[int, Annotated[int, Field(ge=0, le=5)]] = Field(default_factory=dict)
 
 
 @router.get("/{session_id}", response_model=SessionDetailResponse)

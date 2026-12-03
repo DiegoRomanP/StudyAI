@@ -355,7 +355,9 @@ class PlanService:
         ).scalars().all()
         if question_ids:
             self.db.execute(
-                delete(FlashcardReview).where(FlashcardReview.question_id.in_(question_ids))
+                delete(FlashcardReview).where(
+                    FlashcardReview.user_id == plan.user_id, FlashcardReview.question_id.in_(question_ids)
+                )
             )
         # Same reason: assistant messages only hold the plan id, nothing cascades to them.
         self.db.execute(delete(AssistantMessage).where(AssistantMessage.plan_id == plan.id))

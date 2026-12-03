@@ -18,7 +18,7 @@ from app.events.session_events import (
 )
 from app.models.flashcard import FlashcardReview
 from app.models.plan import Plan
-from app.models.quiz import QuizQuestion, QuizResult
+from app.models.quiz import Quiz, QuizQuestion, QuizResult
 from app.models.session import Session as StudySession
 from app.models.session import SessionStatus
 from app.repositories.quiz_repository import FlashcardReviewRepository
@@ -45,13 +45,18 @@ def handle_session_completed(event: SessionCompletedEvent) -> None:
     # the schedule of the original question, so a card never has two SM-2 calendars.
     sources = dict(
         db.execute(
-            select(QuizQuestion.id, QuizQuestion.source_question_id).where(
-                QuizQuestion.id.in_(list(event.flashcard_qualities))
+            select(QuizQuestion.id, QuizQuestion.source_question_id)
+            .join(Quiz, QuizQuestion.quiz_id == Quiz.id)
+            .where(
+                Quiz.session_id == event.session_id,
+                QuizQuestion.id.in_(list(event.flashcard_qualities)),
             )
         ).all()
     )
     for question_id, quality in event.flashcard_qualities.items():
-        review_key = sources.get(question_id) or question_id
+        if question_id not in sources:
+            continue
+        review_key = sources[question_id] or question_id
         review = repo.find_for_question(event.user_id, review_key)
         if review is None:
             review = FlashcardReview(user_id=event.user_id, question_id=review_key)

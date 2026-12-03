@@ -234,7 +234,9 @@ def _publish_adaptive_content(
     if card_ids:
         # Copied cards point to the original schedule. The discarded IDs are
         # the only rows this replacement owns.
-        db.execute(delete(FlashcardReview).where(FlashcardReview.question_id.in_(card_ids)))
+        db.execute(delete(FlashcardReview).where(
+            FlashcardReview.user_id == session.plan.user_id, FlashcardReview.question_id.in_(card_ids)
+        ))
     quiz.questions.clear()
     db.flush()
     for index, card in enumerate(content.flashcards):
