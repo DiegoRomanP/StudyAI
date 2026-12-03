@@ -243,7 +243,7 @@ def test_nvidia_rejects_an_unsupported_model_without_replacing_the_key(client: T
         json={"model": "nvidia/gliner-pii", "expected_revision": credential["config_revision"]},
     )
     assert rejected.status_code == 400
-    assert "no es compatible" in rejected.json()["detail"]
+    assert "no es compatible con NVIDIA NIM en StudyInFlow" in rejected.json()["detail"]
 
     persisted = next(
         item for item in client.get("/llm-settings").json() if item["provider"] == "NVIDIA"
