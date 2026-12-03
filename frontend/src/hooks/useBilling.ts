@@ -16,8 +16,8 @@ export function formatPrice(cents: number) {
   return PRICE_FORMAT.format(cents / 100);
 }
 
-export function useProducts() {
-  return useQuery({ queryKey: ["billing-products"], queryFn: api.listProducts, staleTime: 5 * 60 * 1000 });
+export function useProducts(enabled = true) {
+  return useQuery({ queryKey: ["billing-products"], queryFn: api.listProducts, staleTime: 5 * 60 * 1000, enabled });
 }
 
 export function useOrders(enabled = true) {

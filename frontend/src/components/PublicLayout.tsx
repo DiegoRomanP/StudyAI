@@ -12,12 +12,12 @@ export const LEGAL_LINKS = [
 
 /** Legal links for footers (landing, public pages, app shell in saas). */
 export function LegalLinks({ className = "" }: { className?: string }) {
-  const { isSaas } = useAppConfig();
+  const { isSaas, billingEnabled } = useAppConfig();
   return (
     <nav aria-label="Información legal" className={`flex flex-wrap justify-center gap-x-4 text-xs text-text-muted ${className}`.trim()}>
       {isSaas && (
         <Link to="/precios" className="inline-flex min-h-11 items-center underline hover:text-text-primary">
-          Precios
+          {billingEnabled ? "Precios" : "Beta gratuita"}
         </Link>
       )}
       {LEGAL_LINKS.map((link) => (
