@@ -32,7 +32,8 @@ youtube_keywords y, opcionalmente, stimuli. Usa estos campos:
   seguido del fragmento, palabra por palabra, sin resumirlo ni usar puntos suspensivos.
   Un bloque puede usar stimulus_id si comparte al menos un objetivo con el estímulo.
   Si usas fórmulas LaTeX en $...$ o $$...$$ dentro de lesson_blocks, escapa cada barra invertida como \\\\.
-- flashcards: objetos con prompt, answer y objective_ids.
+- flashcards: lista vacía []. No generes tarjetas; sustituye esas ranuras por
+  preguntas de respuesta abierta en questions.
 - questions: objetos con kind, prompt de 1 a 4000 caracteres y objective_ids.
   Opcionalmente stimulus_id y stimulus_hidden (lista de ids de elementos del
   visual que deben ocultarse durante la pregunta si revelan la respuesta).
@@ -172,7 +173,10 @@ def build_adaptive_session_prompt(
         f"Incluye en lesson_blocks un bloque por cada uno de estos valores exactos de kind: {kinds}. "
         f"Copia cada valor sin traducirlo ni sustituirlo. Cada objetivo debe aparecer "
         f"en al menos un bloque y una pregunta. Énfasis: {config.emphasis}.\n"
-        f"Crea exactamente {config.flashcards} tarjetas y {config.multiple_choice} preguntas. "
+        f"Deja flashcards como [] (lista vacía) y crea exactamente {config.multiple_choice + config.flashcards} "
+        f"preguntas en questions: {config.multiple_choice} según el perfil (al menos una con clave objetiva) y "
+        f"{config.flashcards} de respuesta abierta en texto (short_answer con grading_mode=\"formative\", "
+        "essay o step_by_step con rubric_criteria y exemplar). "
         "Cada pregunta y su respuesta deben poder resolverse SOLO con lo que explican los lesson_blocks "
         "de esta misma respuesta; no evalúes datos, nombres ni cifras que la lección no enseña. "
         f"Incluye al menos una pregunta con clave objetiva. Formatos permitidos: "

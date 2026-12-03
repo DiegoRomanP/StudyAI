@@ -7,7 +7,7 @@ import enum
 from sqlalchemy import Enum, Float, ForeignKey, Integer, JSON, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.algorithms.adaptive_route import adaptive_objective_grades, is_adaptive_result
+from app.algorithms.adaptive_route import adaptive_item_passed, is_adaptive_result
 from app.db.base import Base
 from app.models.mixins import TimestampMixin
 
@@ -76,14 +76,14 @@ class QuizResult(TimestampMixin, Base):
     def total(self) -> int:
         detail = self.detail or {}
         if is_adaptive_result(detail):
-            return len(adaptive_objective_grades(detail))
+            return len(adaptive_item_passed(detail))
         return sum(1 for entry in detail.values() if entry.get("type") == "multiple_choice")
 
     @property
     def correct(self) -> int:
         detail = self.detail or {}
         if is_adaptive_result(detail):
-            return sum(adaptive_objective_grades(detail).values())
+            return sum(adaptive_item_passed(detail).values())
         return sum(
             1
             for entry in detail.values()

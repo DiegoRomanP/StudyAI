@@ -329,3 +329,52 @@ def test_session_plan_names_are_normalized_deduped_and_missing_topics_appended(
     assert sorted(s["topic_id"] for s in sessions) == sorted(t["id"] for t in selected)
     assert "Tema inventado" not in [s["topic_name"] for s in sessions]
     assert ScriptedPlanProvider.calls == 2 + len(sessions)
+
+
+def test_v2_plan_generation_replaces_flashcards_with_open_questions_and_keeps_two_plus_n_calls(
+    client: TestClient, monkeypatch
+):
+    call_count = 0
+    original_complete = MockLLMProvider.complete
+
+    def counting_complete(self, **kwargs):
+        nonlocal call_count
+        call_count += 1
+        return original_complete(self, **kwargs)
+
+    monkeypatch.setattr(MockLLMProvider, "complete", counting_complete)
+
+    goal_id = client.post(
+        "/goals", json={"goal_type": "LEARNING", "title": "Historia v2", "description": ""}
+    ).json()["id"]
+    md = "# Historia\n\n" + "Contenido histórico de prueba para el plan. " * 200
+    files = {"file": ("historia.md", io.BytesIO(md.encode()), "text/markdown")}
+    doc_id = client.post("/documents/upload", files=files).json()["id"]
+    assert client.get(f"/documents/{doc_id}").json()["status"] == "INDEXED"
+
+    r = client.post(
+        "/plans/generate",
+        json={
+            "goal_id": goal_id,
+            "document_ids": [doc_id],
+            "content_version": 2,
+            "subject_label": "Historia",
+        },
+    )
+    assert r.status_code in (200, 202)
+    plan = client.get(f"/plans/{r.json()['id']}").json()
+    assert plan["status"] == "READY"
+    num_sessions = len(plan["sessions"])
+    assert num_sessions > 0
+    assert call_count == 2 + num_sessions
+
+    session_id = plan["sessions"][0]["id"]
+    assessment = client.get(f"/quizzes/{session_id}/assessment-v2").json()
+    questions = assessment["questions"]
+    assert len(questions) == 10
+    assert not any(q["kind"] == "flashcard" for q in questions)
+    assert any(
+        q["kind"] in ("essay", "rubric", "step_by_step")
+        or (q["kind"] == "short_answer" and q.get("grading_mode") == "formative")
+        for q in questions
+    )

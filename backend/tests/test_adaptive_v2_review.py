@@ -151,8 +151,12 @@ def test_v2_review_with_only_a_missed_card_can_be_submitted():
             review_id = review.id
         try:
             quiz = client.get(f"/quizzes/{review_id}/assessment-v2").json()
-            assert [q["kind"] for q in quiz["questions"]] == ["flashcard"]
-            answers = [{"kind": "flashcard", "question_id": quiz["questions"][0]["question_id"], "quality": 5}]
+            assert [q["kind"] for q in quiz["questions"]] == ["short_answer"]
+            answers = [{
+                "kind": "short_answer",
+                "question_id": quiz["questions"][0]["question_id"],
+                "text": "La mitad es 1/2 porque divide el total en dos partes iguales.",
+            }]
             graded = client.post(
                 f"/quizzes/{quiz['quiz_id']}/assessment-v2/submit",
                 json={"revision": quiz["revision"], "answers": answers},

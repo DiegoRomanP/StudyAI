@@ -731,13 +731,15 @@ class _Generator:
             for question in draft.adaptive_assessment.questions
             for objective_id in question.objective_ids
         }
+        question_limit = (
+            config.multiple_choice + config.flashcards if not flashcards else config.multiple_choice
+        )
         if (
             not isinstance(stored_snapshot, PedagogySnapshot)
             or stored_snapshot.model_dump(mode="json") != snapshot.model_dump(mode="json")
-            or len(session.quiz.questions) != config.flashcards
-            or len(flashcards) != config.flashcards
-            # The builder publishes up to the strategy's count after dropping invalid questions.
-            or not 1 <= len(draft.adaptive_assessment.questions) <= config.multiple_choice
+            or len(flashcards) not in (0, config.flashcards)
+            or len(session.quiz.questions) != len(flashcards)
+            or not 1 <= len(draft.adaptive_assessment.questions) <= question_limit
             or any(
                 not mapped_flashcards.get(f"legacy:{question.id}")
                 or not set(mapped_flashcards[f"legacy:{question.id}"]).issubset(objective_ids)

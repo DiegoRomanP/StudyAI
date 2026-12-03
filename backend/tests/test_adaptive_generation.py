@@ -173,9 +173,9 @@ def test_v2_plan_publishes_adaptive_sessions_with_one_call_per_session_and_strat
         assert lesson.json()["lesson_blocks"]
         questions = assessment.json()["questions"]
         flashcards = [question for question in questions if question["kind"] == "flashcard"]
-        assert len(flashcards) == expected_flashcards
-        assert all(question["objective_ids"] for question in flashcards)
-        assert len(questions) - expected_flashcards == expected_assessment
+        assert flashcards == []
+        assert len(questions) == expected_flashcards + expected_assessment
+        assert all(question["objective_ids"] for question in questions)
 
     with SessionLocal() as db:
         stored_plan = db.get(Plan, plan_id)
@@ -186,8 +186,8 @@ def test_v2_plan_publishes_adaptive_sessions_with_one_call_per_session_and_strat
             assert session.material.pedagogy_snapshot["profile_id"] == "logical_deductive"
             assert session.material.lesson_blocks
             assert session.quiz.adaptive_assessment["schema_version"] == 2
-            assert len(session.quiz.questions) == expected_flashcards
-            assert all(question.question_type.value == "FLASHCARD" for question in session.quiz.questions)
+            assert session.quiz.questions == []
+            assert len(session.quiz.adaptive_assessment["questions"]) == expected_flashcards + expected_assessment
 
 
 def test_invalid_v2_session_payload_publishes_no_material_quiz_or_flashcards(
@@ -286,7 +286,8 @@ def test_v2_resume_skips_fully_published_sessions_and_generates_only_missing_con
         for session_id in (item["id"] for item in ready["sessions"]):
             session = db.get(StudySession, session_id)
             assert session.material is not None and session.quiz is not None
-            assert len(session.quiz.questions) == 5
+            assert session.quiz.questions == []
+            assert len(session.quiz.adaptive_assessment["questions"]) == 10
 
 
 def test_v2_resume_fails_closed_on_partial_historical_publication(

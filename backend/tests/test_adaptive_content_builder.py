@@ -192,7 +192,7 @@ def test_invalid_generation_fails_before_publication(content, invalid):
     question = data["questions"][0]
     match invalid:
         case "count":
-            data["flashcards"].clear()
+            data["flashcards"].append(data["flashcards"][0])
         case "kind":
             question.update(kind="step_by_step", grading_mode="exact", expected_answer=["A"], rubric_criteria=RUBRIC)
         case "alignment":
@@ -323,3 +323,21 @@ def test_formula_feedback_requires_a_formula_in_the_verified_quote(content):
     feedback["quote"] = "3/4 = 0,75"
     grounded = build_adaptive_session_content(data, CONFIG, snapshot, sources)
     assert "3/4 = 0,75" in grounded.draft.adaptive_assessment.questions[0].feedback[0].text
+
+
+def test_build_allows_empty_flashcards_and_accepts_open_text_replacements(content):
+    data, snapshot = content
+    data["flashcards"] = []
+    data["questions"].append({
+        "kind": "short_answer",
+        "grading_mode": "formative",
+        "prompt": "Resume la diferencia entre ambas hipótesis.",
+        "objective_ids": ["contrast"],
+        "rubric_criteria": RUBRIC,
+        "exemplar": "La segunda hipótesis contradice el relato inicial.",
+    })
+    built = build_adaptive_session_content(data, CONFIG, snapshot, SOURCES)
+    assert built.flashcards == []
+    assert len(built.draft.adaptive_assessment.questions) == 3
+    assert built.draft.adaptive_assessment.questions[2].kind == "short_answer"
+    assert built.draft.adaptive_assessment.questions[2].grading_mode == "formative"

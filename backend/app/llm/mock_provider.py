@@ -321,14 +321,7 @@ class MockLLMProvider(LLMProvider):
                     ),
                 }
             )
-        flashcards = [
-            {
-                "prompt": f"¿Qué idea clave explica {topic_text}? ({index + 1})",
-                "answer": f"Respuesta simulada: la idea central de {topic_text}.",
-                "objective_ids": objective_ids,
-            }
-            for index in range(num_flashcards)
-        ]
+        flashcards: list[dict] = []
 
         rubric_criteria = [
             {
@@ -433,6 +426,46 @@ class MockLLMProvider(LLMProvider):
                         "prompt": f"{topic_text} se explica con los objetivos de esta sesión. ({index + 1})",
                         "objective_ids": objective_ids,
                         "expected_answer": True,
+                    }
+                )
+        allowed_types = set(snapshot.get("allowed_question_types") or ["short_answer"])
+        for index in range(num_flashcards):
+            if index % 2 == 1 and "essay" in allowed_types:
+                questions.append(
+                    {
+                        "kind": "essay",
+                        "prompt": (
+                            f"Explica con tus palabras la idea central de {topic_text} "
+                            f"y su relación con el objetivo. ({index + 1})"
+                        ),
+                        "objective_ids": objective_ids,
+                        "rubric_criteria": rubric_criteria,
+                        "exemplar": f"Respuesta simulada: la idea central de {topic_text} conecta sus pasos con el objetivo.",
+                    }
+                )
+            elif index % 2 == 1 and "step_by_step" in allowed_types:
+                questions.append(
+                    {
+                        "kind": "step_by_step",
+                        "prompt": (
+                            f"Desarrolla paso a paso cómo aplicar {topic_text} "
+                            f"para cumplir el objetivo. ({index + 1})"
+                        ),
+                        "objective_ids": objective_ids,
+                        "grading_mode": "formative",
+                        "rubric_criteria": rubric_criteria,
+                        "exemplar": f"Respuesta simulada: aplica {topic_text} conectando cada paso con el objetivo.",
+                    }
+                )
+            else:
+                questions.append(
+                    {
+                        "kind": "short_answer",
+                        "prompt": f"¿Qué idea clave explica {topic_text} y cómo se aplica? ({index + 1})",
+                        "objective_ids": objective_ids,
+                        "grading_mode": "formative",
+                        "rubric_criteria": rubric_criteria,
+                        "exemplar": f"Respuesta simulada: la idea central de {topic_text}.",
                     }
                 )
         stimuli = []

@@ -409,7 +409,7 @@ class AdaptiveSessionDraft(ContractModel):
     lesson_blocks: list[LessonBlock]
     adaptive_assessment: AdaptiveAssessmentPayload
     assessment_revision: str | None = None
-    assessment_state: Literal["open", "submitted"] | None = None
+    assessment_state: Literal["open", "grading", "submitted"] | None = None
 
     @model_validator(mode="after")
     def aligned_stimulus_references(self) -> AdaptiveSessionDraft:

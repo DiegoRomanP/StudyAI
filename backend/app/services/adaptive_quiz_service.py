@@ -1,6 +1,7 @@
 """Delivery and submission of versioned, deterministic assessments."""
 
 from collections import defaultdict
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from hashlib import sha256
 import json
@@ -9,10 +10,11 @@ from sqlalchemy.orm import Session
 
 from app.core.exceptions import ConflictError, NotFoundError, ValidationError
 from app.events.session_events import SESSION_COMPLETED, SessionCompletedEvent, event_bus
+from app.llm.factory import get_llm_provider
 from app.models.quiz import QuestionType, Quiz, QuizQuestion, QuizResult
-from app.models.session import SessionKind
+from app.models.session import Session as StudySession, SessionKind
 from app.pedagogy.answer_normalization import normalize_exact_answer, parse_numeric_answer
-from app.algorithms.adaptive_route import REVIEW_PASS_QUALITY
+from app.algorithms.adaptive_route import REINFORCE_BELOW, REVIEW_PASS_QUALITY
 from app.pedagogy.contracts import (
     AdaptiveSessionDraft,
     ObjectiveGrade,
@@ -29,9 +31,13 @@ from app.schemas.adaptive_learning import (
     AssessmentResultV2,
     AssessmentSubmissionV2,
     FormativeFeedbackV2,
+    OpenAnswerEvaluationV2,
 )
+from app.services.assessment_ai_grader import AssessmentAIGrader, OpenAnswerGradingItem
 from app.services.assessment_graders import grade_objective_answer, summarize_objective_grades
 from app.services.adaptive_learning_service import AdaptiveLearningService
+from app.services.free_ai_quota import FreeAiQuota, uses_free_ai
+from app.services.usage_recorder import UsageRecorder
 
 
 def _stored_question_projection(question: StoredAssessmentQuestion) -> dict:
@@ -71,7 +77,7 @@ def _legacy_question_projection(question: QuizQuestion, draft: AdaptiveSessionDr
         "objective_ids": draft.adaptive_assessment.question_objectives.get(public_id, []),
     }
     if question.question_type == QuestionType.FLASHCARD:
-        public.update(kind="flashcard", flashcard_answer=question.answer)
+        public.update(kind="short_answer", grading_mode="formative")
     else:
         public.update(kind="multiple_choice", mode="single", options=question.options)
     return public
@@ -157,12 +163,39 @@ class AdaptiveQuizService:
         _require_current_revision(draft, revision)
         if draft.assessment_state == "submitted":
             return self._replay(quiz, draft, submission)
+        if draft.assessment_state == "grading":
+            raise ConflictError(
+                "Esta evaluación se está corrigiendo en este momento.",
+                "ASSESSMENT_GRADING_IN_PROGRESS",
+            )
 
-        result, detail, qualities, fingerprint = _evaluate(quiz, draft, submission)
+        prepared = _prepare_evaluation(quiz, draft, submission)
+        claimed_grading = False
+        if prepared.grading_items:
+            if not self.quizzes.claim_adaptive_grading(quiz, revision):
+                self.db.rollback()
+                quiz, draft = self._load_for_submit(user_id, quiz_id)
+                _require_current_revision(draft, revision)
+                if draft.assessment_state == "submitted":
+                    return self._replay(quiz, draft, submission)
+                raise ConflictError(
+                    "Esta evaluación se está corrigiendo en este momento.",
+                    "ASSESSMENT_GRADING_IN_PROGRESS",
+                )
+            claimed_grading = True
+
         try:
-            claimed = self.quizzes.claim_adaptive_submission(quiz, revision, datetime.now(timezone.utc))
+            ai_evaluations = self._grade_open_answers(user_id, quiz, prepared.grading_items)
+            result, detail, qualities, fingerprint = _finalize_evaluation(
+                quiz, draft, submission, prepared, ai_evaluations
+            )
+            claimed = self.quizzes.claim_adaptive_submission(
+                quiz, revision, datetime.now(timezone.utc)
+            )
             if not claimed:
                 self.db.rollback()
+                if claimed_grading:
+                    self.quizzes.rollback_adaptive_grading(quiz.id)
                 quiz, draft = self._load_for_submit(user_id, quiz_id)
                 _require_current_revision(draft, revision)
                 return self._replay(quiz, draft, submission)
@@ -190,8 +223,37 @@ class AdaptiveQuizService:
             self.db.commit()
         except Exception:
             self.db.rollback()
+            if claimed_grading:
+                self.quizzes.rollback_adaptive_grading(quiz.id, revision)
             raise
         return result
+
+    def _grade_open_answers(
+        self, user_id: int, quiz: Quiz, grading_items: list[OpenAnswerGradingItem]
+    ) -> dict[str, OpenAnswerEvaluationV2]:
+        if not grading_items:
+            return {}
+        spent_day = FreeAiQuota(self.db).consume_grading(user_id) if uses_free_ai(self.db, user_id) else None
+        llm = get_llm_provider(self.db, user_id)
+        try:
+            session = self.db.get(StudySession, quiz.session_id)
+            recorder = UsageRecorder(
+                user_id=user_id,
+                plan_id=session.plan_id if session else None,
+                session_id=quiz.session_id,
+            )
+            return AssessmentAIGrader().grade_batch(
+                llm=llm,
+                items=grading_items,
+                topic=session.topic_name if session else "",
+                recorder=recorder,
+            )
+        except Exception:
+            if spent_day is not None:
+                FreeAiQuota(self.db).refund_grading(user_id, spent_day)
+            raise
+        finally:
+            llm.close()
 
     def _replay(
         self, quiz: Quiz, draft: AdaptiveSessionDraft, submission: AssessmentSubmissionV2
@@ -236,9 +298,13 @@ def _fingerprint(answers: list[AssessmentAnswerV2], draft: AdaptiveSessionDraft)
     return sha256(encoded).hexdigest()
 
 
-def _grade_legacy(question: QuizQuestion, answer: AssessmentAnswerV2) -> AssessmentResultItemV2:
-    if question.question_type == QuestionType.FLASHCARD and answer.kind == "flashcard":
-        return AssessmentResultItemV2(question_id=answer.question_id, kind="flashcard", quality=answer.quality)
+def _grade_legacy(question: QuizQuestion, answer: AssessmentAnswerV2) -> AssessmentResultItemV2 | None:
+    if question.question_type == QuestionType.FLASHCARD:
+        if answer.kind == "flashcard" and answer.quality is not None:
+            return AssessmentResultItemV2(question_id=answer.question_id, kind="flashcard", quality=answer.quality)
+        if answer.kind == "short_answer" or (answer.kind == "flashcard" and answer.text is not None):
+            return None
+        raise ValidationError("La respuesta no corresponde a la pregunta.")
     if (
         question.question_type != QuestionType.MULTIPLE_CHOICE
         or answer.kind != "multiple_choice"
@@ -318,59 +384,248 @@ def _formative_feedback(
     return feedback
 
 
-def _evaluate(
+@dataclass
+class _PreparedItem:
+    question_id: str
+    answer: AssessmentAnswerV2
+    objective_ids: list[str]
+    item: AssessmentResultItemV2 | None
+    formative: FormativeFeedbackV2 | None
+    legacy_question: QuizQuestion | None = None
+    open_text: str | None = None
+    has_ai_grading: bool = False
+
+
+@dataclass
+class _PreparedEvaluation:
+    items: list[_PreparedItem]
+    grading_items: list[OpenAnswerGradingItem]
+
+
+def _prepare_evaluation(
     quiz: Quiz, draft: AdaptiveSessionDraft, submission: AssessmentSubmissionV2
-) -> tuple[AssessmentResultV2, dict[str, dict], dict[int, int], str]:
+) -> _PreparedEvaluation:
     legacy = {_legacy_question_id(question): question for question in quiz.questions}
     stored = {question.question_id: question for question in draft.adaptive_assessment.questions}
     answers = {answer.question_id: answer for answer in submission.answers}
     if len(answers) != len(submission.answers) or answers.keys() != (legacy.keys() | stored.keys()):
         raise ValidationError("Responde todas las preguntas de la evaluación una sola vez.")
 
-    grades = []
-    detail = {}
-    qualities = {}
-    objective_grades: dict[str, list[bool]] = defaultdict(list)
-    public_detail = []
-    formative_feedback = []
     snapshot = draft.pedagogy_snapshot
     weights = snapshot.procedure_rubric_weights if isinstance(snapshot, PedagogySnapshot) else None
+    prepared_items: list[_PreparedItem] = []
+    grading_items: list[OpenAnswerGradingItem] = []
+
     for question_id in [*legacy, *stored]:
         answer = answers[question_id]
         if question_id in legacy:
             question = legacy[question_id]
             item = _grade_legacy(question, answer)
-            formative = None
             objective_ids = draft.adaptive_assessment.question_objectives.get(question_id, [])
-            if item.quality is not None:
-                qualities[question.id] = item.quality
+            if item is None:
+                student_text = answer.text or ""
+                grading_items.append(
+                    OpenAnswerGradingItem(
+                        question_id=question_id,
+                        prompt=question.prompt,
+                        student_answer=student_text,
+                        rubric_criteria=(),
+                        exemplar=question.answer,
+                    )
+                )
+                prepared_items.append(
+                    _PreparedItem(
+                        question_id=question_id,
+                        answer=answer,
+                        objective_ids=objective_ids,
+                        item=None,
+                        formative=None,
+                        legacy_question=question,
+                        open_text=student_text,
+                        has_ai_grading=True,
+                    )
+                )
+            else:
+                prepared_items.append(
+                    _PreparedItem(
+                        question_id=question_id,
+                        answer=answer,
+                        objective_ids=objective_ids,
+                        item=item,
+                        formative=None,
+                        legacy_question=question,
+                    )
+                )
         else:
             question = stored[question_id]
             item, formative = _grade_stored(question, answer, weights)
-            objective_ids = question.objective_ids
+            has_ai_grading = False
+            if answer.kind in ("essay", "rubric") or (
+                answer.kind == "short_answer" and question.grading_mode == "formative"
+            ):
+                has_ai_grading = True
+                grading_items.append(
+                    OpenAnswerGradingItem(
+                        question_id=question_id,
+                        prompt=question.prompt,
+                        student_answer=answer.text,
+                        rubric_criteria=question.rubric_criteria,
+                        exemplar=question.exemplar,
+                    )
+                )
+            elif answer.kind == "step_by_step":
+                if question.grading_mode == "formative":
+                    has_ai_grading = True
+                    student_text = (
+                        f"{answer.steps.strip()}\nRespuesta final: {answer.final_answer.strip()}".strip()
+                        if answer.steps.strip()
+                        else answer.final_answer.strip()
+                    )
+                    grading_items.append(
+                        OpenAnswerGradingItem(
+                            question_id=question_id,
+                            prompt=question.prompt,
+                            student_answer=student_text,
+                            rubric_criteria=question.rubric_criteria,
+                            exemplar=question.exemplar,
+                        )
+                    )
+                elif answer.steps.strip():
+                    has_ai_grading = True
+                    grading_items.append(
+                        OpenAnswerGradingItem(
+                            question_id=question_id,
+                            prompt=question.prompt,
+                            student_answer=answer.steps.strip(),
+                            rubric_criteria=question.rubric_criteria,
+                            exemplar=question.exemplar,
+                        )
+                    )
+            prepared_items.append(
+                _PreparedItem(
+                    question_id=question_id,
+                    answer=answer,
+                    objective_ids=question.objective_ids,
+                    item=item,
+                    formative=formative,
+                    has_ai_grading=has_ai_grading,
+                )
+            )
+    return _PreparedEvaluation(items=prepared_items, grading_items=grading_items)
 
-        entry = {"type": answer.kind, "objective": item is not None and item.correct is not None}
-        if formative is not None:
-            formative_feedback.append(formative)
+
+def _finalize_evaluation(
+    quiz: Quiz,
+    draft: AdaptiveSessionDraft,
+    submission: AssessmentSubmissionV2,
+    prepared: _PreparedEvaluation,
+    ai_evaluations: dict[str, OpenAnswerEvaluationV2],
+) -> tuple[AssessmentResultV2, dict[str, dict], dict[int, int], str]:
+    detail: dict[str, dict] = {}
+    qualities: dict[int, int] = {}
+    objective_grades: dict[str, list[bool]] = defaultdict(list)
+    public_detail: list[AssessmentResultItemV2] = []
+    formative_feedback: list[FormativeFeedbackV2] = []
+    question_scores: list[float] = []
+    passed_count = 0
+
+    snapshot = draft.pedagogy_snapshot
+    weights = snapshot.procedure_rubric_weights if isinstance(snapshot, PedagogySnapshot) else None
+    step_weights = weights or ProcedureRubricWeights(result=0.4, procedure=0.6)
+
+    for entry_item in prepared.items:
+        question_id = entry_item.question_id
+        answer = entry_item.answer
+        item = entry_item.item
+        formative = entry_item.formative
+        ai_eval = ai_evaluations.get(question_id) if entry_item.has_ai_grading else None
+
         if item is not None:
             public_detail.append(item)
-            if item.quality is not None:
+            if item.quality is not None and entry_item.legacy_question is not None:
+                qualities[entry_item.legacy_question.id] = item.quality
+
+        if item is not None and item.correct is not None and answer.kind == "step_by_step":
+            proc_score = (ai_eval.score / 100.0) if ai_eval is not None else 0.0
+            res_score = 1.0 if item.correct else 0.0
+            combined = round(step_weights.result * res_score + step_weights.procedure * proc_score, 4)
+            passed = combined >= REINFORCE_BELOW
+            question_scores.append(combined)
+            passed_count += int(passed)
+            if formative is not None and ai_eval is not None:
+                formative.ai_evaluation = ai_eval
+                formative.message = ai_eval.feedback
+            entry = {
+                "type": answer.kind,
+                "objective": True,
+                "correct": item.correct,
+                "ai_graded": True,
+                "score": combined,
+                "passed": passed,
+                "weak_points": list(ai_eval.weak_points) if ai_eval is not None else [],
+            }
+            for objective_id in dict.fromkeys(entry_item.objective_ids):
+                objective_grades[objective_id].append(passed)
+        elif ai_eval is not None:
+            q_score = round(ai_eval.score / 100.0, 4)
+            question_scores.append(q_score)
+            passed_count += int(ai_eval.passed)
+            if formative is not None:
+                formative.ai_evaluation = ai_eval
+                formative.message = ai_eval.feedback
+            elif entry_item.legacy_question is not None:
+                formative = FormativeFeedbackV2(
+                    question_id=question_id,
+                    criteria=[],
+                    exemplar=entry_item.legacy_question.answer,
+                    message=ai_eval.feedback,
+                    submitted_text=entry_item.open_text,
+                    ai_evaluation=ai_eval,
+                )
+            entry = {
+                "type": answer.kind,
+                "objective": False,
+                "ai_graded": True,
+                "score": q_score,
+                "passed": ai_eval.passed,
+                "weak_points": list(ai_eval.weak_points),
+            }
+            for objective_id in dict.fromkeys(entry_item.objective_ids):
+                objective_grades[objective_id].append(ai_eval.passed)
+        elif item is not None and item.correct is not None:
+            question_scores.append(1.0 if item.correct else 0.0)
+            passed_count += int(item.correct)
+            entry = {"type": answer.kind, "objective": True, "correct": item.correct}
+            for objective_id in dict.fromkeys(entry_item.objective_ids):
+                objective_grades[objective_id].append(item.correct)
+        else:
+            entry = {"type": answer.kind, "objective": False}
+            if item is not None and item.quality is not None:
                 entry["quality"] = item.quality
-            if item.correct is not None:
-                entry["correct"] = item.correct
-                grades.append(ObjectiveGrade(correct=item.correct, feedback=item.feedback))
-                for objective_id in dict.fromkeys(objective_ids):
-                    objective_grades[objective_id].append(item.correct)
+
+        if formative is not None:
+            formative_feedback.append(formative)
         detail[question_id] = entry
 
-    # A review can keep only missed flashcards; then "recalled" (>= 4) is the score.
-    totals = summarize_objective_grades(grades or [
-        ObjectiveGrade(correct=quality >= REVIEW_PASS_QUALITY, feedback="")
-        for quality in qualities.values()
-    ])
+    if question_scores:
+        score = round(sum(question_scores) / len(question_scores) * 100, 1)
+        total = len(question_scores)
+        correct = passed_count
+    else:
+        totals = summarize_objective_grades([
+            ObjectiveGrade(correct=quality >= REVIEW_PASS_QUALITY, feedback="")
+            for quality in qualities.values()
+        ])
+        score, total, correct = totals.score, totals.total, totals.correct
+
     result = AssessmentResultV2(
-        quiz_id=quiz.id, revision=submission.revision, **totals.model_dump(),
-        detail=public_detail, formative_feedback=formative_feedback,
+        quiz_id=quiz.id,
+        revision=submission.revision,
+        score=score,
+        correct=correct,
+        total=total,
+        detail=public_detail,
+        formative_feedback=formative_feedback,
         objective_results=[
             {"objective_id": objective_id, "correct": sum(grades), "total": len(grades)}
             for objective_id, grades in sorted(objective_grades.items())
