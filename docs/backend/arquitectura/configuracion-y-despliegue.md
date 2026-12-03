@@ -38,7 +38,7 @@ of `SAAS_LLM_PROVIDER` (`gemini` by default, or `anthropic`), built by that defi
 `build_server_provider()`; without it, `UnavailableLLMProvider` raises `LLM_UNAVAILABLE` and the runtime reports
 `source="UNAVAILABLE"` — never the mock, so a paying user never gets fake content. `require_self_hosted`
 (`app/api/deps.py`) makes every `/llm-settings/*` route except `catalog` and `runtime` answer 404.
-`GET /config` tells the frontend the mode (ver [frontend/funcionalidades/conectar-ia.md](../../frontend/funcionalidades/conectar-ia.md)).
+`GET /config` tells the frontend the mode, `auth_mode`, `billing_enabled` and `signup_bonus_credits` (ver [frontend/funcionalidades/conectar-ia.md](../../frontend/funcionalidades/conectar-ia.md)).
 Hiding in the UI is courtesy; the backend enforces.
 
 Los agentes CLI de terminal son **solo self-hosted** (ver [llm/agentes-cli.md](../llm/agentes-cli.md)).
@@ -59,8 +59,10 @@ Todas con default seguro (self-hosted/demo); `tests/conftest.py` las fuerza vac�
 | `SAAS_LLM_PROVIDER` | `gemini` | `gemini` \| `anthropic`; en saas + producción el arranque exige su clave |
 | `SAAS_LLM_MODEL` | `gemini-4-hydrogen` | Modelo cuando el proveedor es `gemini` (`anthropic` usa `LLM_MODEL_PLAN`/`QUIZ`) |
 | `GEMINI_API_KEY` | vacío | Clave del servidor, **de nivel de pago**: en el gratuito Google usa el contenido para mejorar sus productos |
-| `PAYMENT_GATEWAY` | `fake` | `fake` \| `mercadopago` |
-| `MP_ACCESS_TOKEN`, `MP_WEBHOOK_SECRET` | vacío | Mercado Pago |
+| `PAYMENT_GATEWAY` | `fake` | `none` (compras desactivadas / beta gratuita) \| `fake` (sin cobros reales, solo dev) \| `mercadopago` (real) |
+| `MP_ACCESS_TOKEN`, `MP_WEBHOOK_SECRET` | vacío | Mercado Pago (exigidos solo cuando `PAYMENT_GATEWAY=mercadopago`) |
+| `SIGNUP_BONUS_CREDITS` | `5` | Créditos iniciales otorgados al verificar cuenta en SaaS (`0` desactiva el bono) |
+| `NEW_ACCOUNTS_PER_IP_PER_DAY` | `20` | Máximo de cuentas nuevas por IP y día en SaaS (`0` desactiva el límite) |
 | `RATE_LIMIT_ENABLED` | `true` | Límites por usuario/IP (solo actúan en `saas`); `tests/conftest.py` lo pone a `false` |
 
 `CLAUDE_API_KEY` se acepta como alias de `ANTHROPIC_API_KEY` (gana `ANTHROPIC_API_KEY`). Los secretos son
@@ -83,7 +85,7 @@ existe `POST /billing/fake/complete`. En `self_hosted` el validador no corre nun
 El error lista lo que falta sin repetir el entorno (`hide_input_in_errors`): ningún secreto acaba en los logs.
 
 En producción, `Settings._saas_production_is_fully_configured`
-(`app/core/config.py`) impide arrancar y lista **todos** los problemas a la vez si: `PAYMENT_GATEWAY=fake`;
+(`app/core/config.py`) impide arrancar y lista **todos** los problemas a la vez si: `PAYMENT_GATEWAY=fake` (`none` es válido en producción sin credenciales de Mercado Pago);
 `mercadopago` sin `MP_ACCESS_TOKEN` o `MP_WEBHOOK_SECRET`; faltan `SUPABASE_URL` o `SUPABASE_JWKS_URL`
 (`AUTH_MODE=supabase` ya lo exige cualquier `saas`); `STORAGE_BACKEND` no es `s3` o le falta alguna `S3_*`
 (el disco del contenedor no persiste); `DATABASE_URL` es SQLite; `SECRET_KEY` es la de por defecto o tiene menos de 32 caracteres; falta la clave de
@@ -111,7 +113,7 @@ Al pasarse: 429 `RATE_LIMITED` con `Retry-After` (segundos). Límites (por hora)
 | `complaints` | `POST /complaints` | IP | 5 |
 | `reinforce_cancel` | `POST /sessions/{id}/reinforcement/cancel` | usuario | 20 |
 | `plan_delete` | `DELETE /plans/{id}` | usuario | 20 |
-| `new_account` | primera petición autenticada de un `sub` nuevo (alta *just-in-time*) | IP | **3 por día** |
+| `new_account` | primera petición autenticada de un `sub` nuevo (alta *just-in-time*) | IP | **`NEW_ACCOUNTS_PER_IP_PER_DAY`** (`20` por día por defecto; `0` lo desactiva) |
 
 Las claves por IP pasan por `ip_key`: IPv4 tal cual (también la IPv4 mapeada en IPv6) e IPv6 agrupada por
 su `/64`, el bloque mínimo que suele tener un cliente; así rotar direcciones dentro del mismo `/64` no
@@ -144,11 +146,11 @@ uvicorn solo confía en `127.0.0.1` y la cabecera se ignora.
   genérico.
 - Usuario *just-in-time*: `user_service.get_or_create_supabase_user` busca por `users.supabase_user_id`
   y lo crea en la primera petición (carrera resuelta con `IntegrityError` → rollback y relectura); crear
-  cuenta consume el cubo `new_account` (3 altas/día por IP, solo saas con `RATE_LIMIT_ENABLED`, 429). Un
-  correo que ya pertenece a otro `sub` da 409. El hook `on_user_created` queda vacío (F1 lo usará).
+  cuenta consume el cubo `new_account` (`NEW_ACCOUNTS_PER_IP_PER_DAY` altas/día por IP, `20` por defecto, `0` lo desactiva, solo saas con `RATE_LIMIT_ENABLED`, 429). Un
+  correo que ya pertenece a otro `sub` da 409. `on_user_created` concede `SIGNUP_BONUS_CREDITS` créditos iniciales en `saas` (`5` por defecto; `0` lo desactiva; salvo dominios desechables).
 - Errores (con `code` estable): `AUTH_REQUIRED` 401, `AUTH_INVALID_TOKEN` 401, `AUTH_EMAIL_CONFLICT` 409.
 - `jwt` (PyJWT) se importa de forma perezosa; `requirements-saas.txt` lo incluye, la app autoalojada
   arranca sin él. `DEPLOYMENT_MODE=saas` exige `AUTH_MODE=supabase` (validador de `Settings`).
-- `GET /config` expone `auth_mode`. Columnas nuevas de `users`: `supabase_user_id` (único), `email_verified_at`
+- `GET /config` expone `deployment_mode`, `auth_mode`, `billing_enabled` (`is_saas and PAYMENT_GATEWAY != "none"`) y `signup_bonus_credits` (`SIGNUP_BONUS_CREDITS`). Columnas nuevas de `users`: `supabase_user_id` (único), `email_verified_at`
   (backfill en `_ensure_user_auth_columns`).
 - Aislamiento entre usuarios: `tests/test_user_isolation.py` recorre todas las rutas con ids ajenos (404).

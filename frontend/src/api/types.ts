@@ -271,6 +271,8 @@ export type LLMRuntimeSource = "USER" | "ENV" | "MOCK" | "UNAVAILABLE";
 export interface AppConfigDTO {
   deployment_mode: "self_hosted" | "saas";
   auth_mode: "demo" | "supabase";
+  billing_enabled?: boolean;
+  signup_bonus_credits?: number;
 }
 
 export interface LLMRuntimeModels {

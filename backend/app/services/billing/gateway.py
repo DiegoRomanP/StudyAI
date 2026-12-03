@@ -66,4 +66,6 @@ def get_payment_gateway() -> PaymentGateway:
             access_token=s.MP_ACCESS_TOKEN, webhook_secret=s.MP_WEBHOOK_SECRET,
             app_url=s.PUBLIC_APP_URL, api_url=s.PUBLIC_API_URL,
         )
-    return FakeGateway(app_url=s.PUBLIC_APP_URL)
+    if s.PAYMENT_GATEWAY == "fake":
+        return FakeGateway(app_url=s.PUBLIC_APP_URL)
+    raise ValueError(f"Pasarela de pago no habilitada o desconocida: {s.PAYMENT_GATEWAY}")

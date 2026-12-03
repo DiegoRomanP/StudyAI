@@ -13,6 +13,9 @@ const auth = vi.hoisted(() => ({
 const api = vi.hoisted(() => ({
   getAppConfig: vi.fn(),
   listProducts: vi.fn(),
+  listOrders: vi.fn(),
+  getCredits: vi.fn(),
+  getCreditHistory: vi.fn(),
   createCheckout: vi.fn(),
   getOrder: vi.fn(),
   fakeCompleteOrder: vi.fn(),
@@ -23,6 +26,7 @@ vi.mock("../api/endpoints", () => ({ api }));
 
 import { CREDITS_QUERY_KEY } from "../hooks/useCredits";
 import { formatPrice, isSafeCheckoutUrl, ORDER_POLL_MS } from "../hooks/useBilling";
+import { AccountPage } from "../pages/AccountPage";
 import { PaymentResultPage } from "../pages/PaymentResultPage";
 import { PricingPage } from "../pages/PricingPage";
 
@@ -52,6 +56,7 @@ function renderAt(path: string, queryClient = new QueryClient({ defaultOptions: 
       <MemoryRouter initialEntries={[path]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
         <Routes>
           <Route path="/precios" element={<PricingPage />} />
+          <Route path="/cuenta" element={<AccountPage />} />
           <Route path="/pago/resultado" element={<PaymentResultPage />} />
           <Route path="/login" element={<p>Login</p>} />
         </Routes>
@@ -72,6 +77,19 @@ beforeEach(() => {
   withSession(null);
   api.getAppConfig.mockResolvedValue({ deployment_mode: "saas", auth_mode: "supabase" });
   api.listProducts.mockResolvedValue(PRODUCTS);
+  api.listOrders.mockResolvedValue([]);
+  api.getCredits.mockResolvedValue({
+    purchased: 5,
+    pass_credits: 0,
+    pass_expires_at: null,
+    total: 5,
+    tier: "free",
+    max_documents: 3,
+    max_active_goals: 1,
+    documents_used: 0,
+    active_goals_used: 0,
+  });
+  api.getCreditHistory.mockResolvedValue([]);
 });
 
 afterEach(() => {
@@ -132,6 +150,65 @@ describe("PricingPage", () => {
     expect(isSafeCheckoutUrl(`${window.location.origin}/pago/resultado?order=1`)).toBe(true);
     expect(isSafeCheckoutUrl("http://evil.example/pay")).toBe(false);
     expect(isSafeCheckoutUrl("data:text/html,hi")).toBe(false);
+  });
+
+  it("renders free beta view without querying products or showing buy buttons when billing is disabled", async () => {
+    api.getAppConfig.mockResolvedValue({
+      deployment_mode: "saas",
+      auth_mode: "supabase",
+      billing_enabled: false,
+      signup_bonus_credits: 5,
+    });
+    renderAt("/precios");
+    expect(await screen.findByRole("heading", { level: 1, name: "Beta gratuita — 5 créditos incluidos" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Empezar a estudiar" })).toHaveAttribute("href", "/inicio");
+    expect(screen.queryByRole("button", { name: "Comprar" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/^S\//)).not.toBeInTheDocument();
+    expect(api.listProducts).not.toHaveBeenCalled();
+  });
+
+  it("reflects configured signup_bonus_credits in free beta view", async () => {
+    api.getAppConfig.mockResolvedValue({
+      deployment_mode: "saas",
+      auth_mode: "supabase",
+      billing_enabled: false,
+      signup_bonus_credits: 10,
+    });
+    renderAt("/precios");
+    expect(await screen.findByRole("heading", { level: 1, name: "Beta gratuita — 10 créditos incluidos" })).toBeInTheDocument();
+    expect(api.listProducts).not.toHaveBeenCalled();
+  });
+});
+
+describe("AccountPage", () => {
+  it("hides purchases and buy CTA in free beta mode", async () => {
+    api.getAppConfig.mockResolvedValue({
+      deployment_mode: "saas",
+      auth_mode: "supabase",
+      billing_enabled: false,
+      signup_bonus_credits: 5,
+    });
+    renderAt("/cuenta");
+    expect(await screen.findByText("Beta gratuita")).toBeInTheDocument();
+    expect(screen.getByText(/Tu cuenta incluye 5 créditos gratis/)).toBeInTheDocument();
+    expect(await screen.findByText("5 créditos")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Comprar créditos" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Compras" })).not.toBeInTheDocument();
+    expect(api.listOrders).not.toHaveBeenCalled();
+    expect(api.listProducts).not.toHaveBeenCalled();
+  });
+
+  it("shows purchases and buy CTA when billing is enabled", async () => {
+    api.getAppConfig.mockResolvedValue({
+      deployment_mode: "saas",
+      auth_mode: "supabase",
+      billing_enabled: true,
+      signup_bonus_credits: 5,
+    });
+    renderAt("/cuenta");
+    expect(await screen.findByRole("link", { name: "Comprar créditos" })).toHaveAttribute("href", "/precios");
+    expect(await screen.findByRole("heading", { name: "Compras" })).toBeInTheDocument();
+    await waitFor(() => expect(api.listOrders).toHaveBeenCalled());
   });
 });
 

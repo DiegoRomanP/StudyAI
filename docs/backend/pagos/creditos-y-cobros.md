@@ -69,13 +69,22 @@ Cada método hace commit propio, como `FreeAiQuota`.
 
 ## Regalo de bienvenida y antiabuso
 
-`on_user_created` (en `user_service.py`, solo la primera vez que se crea el usuario) concede 3 créditos en
-`saas` (D2: un token válido ya implica correo verificado). Antiabuso básico: dominios desechables
-(`core/disposable_domains.py`, lista estática; también cuenta cualquier subdominio, `x.mailinator.com`), clave
-por **bandeja normalizada** (`signup_bonus:{correo sin +etiqueta ni puntos de Gmail}`), así los alias no
-multiplican el regalo, y como mucho **3 altas nuevas por IP y día** (IPv6 agrupada por `/64`; cubo
-`new_account` en `get_or_create_supabase_user`, 429 `RATE_LIMITED`, solo con `RATE_LIMIT_ENABLED`). Requisitos
-fuera del código (Supabase «Confirm email» y CAPTCHA en el registro): [deploy/README.md](../../../deploy/README.md).
+`on_user_created` (en `user_service.py`, solo la primera vez que se crea el usuario) concede
+`SIGNUP_BONUS_CREDITS` créditos en `saas` (por defecto `5`; `0` desactiva el bono; D2: un token válido ya
+implica correo verificado). Antiabuso básico: dominios desechables (`core/disposable_domains.py`, lista
+estática; también cuenta cualquier subdominio, `x.mailinator.com`), clave por **bandeja normalizada**
+(`signup_bonus:{correo sin +etiqueta ni puntos de Gmail}`), así los alias no multiplican el regalo, y como
+mucho **`NEW_ACCOUNTS_PER_IP_PER_DAY` altas nuevas por IP y día** (por defecto `20`; `0` desactiva el límite;
+IPv6 agrupada por `/64`; cubo `new_account` en `get_or_create_supabase_user`, 429 `RATE_LIMITED`, solo con
+`RATE_LIMIT_ENABLED`). Requisitos fuera del código (Supabase «Confirm email» y estado de CAPTCHA):
+[deploy/README.md](../../../deploy/README.md).
+
+Para ajustar cuentas SaaS existentes en la beta gratuita existe el script opt-in
+`backend/scripts/topup_beta_credits.py`: corre en `--dry-run` por defecto (solo lectura) y con `--apply`
+completa hasta `--target` (por defecto `5`) los saldos por debajo del objetivo mediante `CreditService.grant`
+(`reason=admin_adjustment`, `source=purchased`, clave idempotente `beta_bonus_topup:{user_id}:{target}`),
+omitiendo el usuario demo y correos desechables. No se ejecuta automáticamente ni contra producción sin
+aprobación explícita.
 
 ## Límites por nivel (solo `saas`)
 
@@ -98,10 +107,16 @@ usuario, recientes primero. Contrato: `docs/api_contract.yaml`. En `self_hosted`
 
 Solo en `saas`: en `self_hosted` todo `/billing/*` es 404 (`require_saas`). Contrato: `docs/api_contract.yaml`.
 
+Cuando `PAYMENT_GATEWAY=none` (beta gratuita), `Settings.billing_enabled` (`is_saas and PAYMENT_GATEWAY != "none"`)
+es `False`: `require_billing_enabled` devuelve **404** en `POST /billing/checkout`,
+`POST /billing/webhooks/{gateway}` y `POST /billing/fake/complete/{order_id}`, y `get_payment_gateway()` lanza
+`ValueError` (sin fallback silencioso a `FakeGateway`). `GET /billing/products`, `GET /billing/orders` y
+`GET /billing/orders/{id}` siguen bajo `require_saas`, pero la UI no los invoca cuando `!billingEnabled`.
+
 **Productos** (D12, sembrados si la tabla está vacía, céntimos de sol): `pack_10` S/ 4,90 → 10 créditos,
 `pack_60` S/ 19,90 → 60, `pass_30d` S/ 34,90 → pase de 30 días con 150 créditos.
 
-**Pasarela** (Strategy `PaymentGateway`, factory `get_payment_gateway()` según `PAYMENT_GATEWAY`):
+**Pasarela** (Strategy `PaymentGateway`, factory `get_payment_gateway()` según `PAYMENT_GATEWAY`: `none` | `fake` | `mercadopago`):
 
 | | `FakeGateway` (`fake`, por defecto) | `MercadoPagoGateway` (`mercadopago`) |
 |---|---|---|

@@ -229,7 +229,8 @@ def saas_limited(monkeypatch):
     limiter.clear()
 
 
-def test_fourth_new_account_from_one_ip_is_429_but_existing_users_still_sign_in(client, saas_limited):
+def test_fourth_new_account_from_one_ip_is_429_but_existing_users_still_sign_in(client, saas_limited, monkeypatch):
+    monkeypatch.setattr(get_settings(), "NEW_ACCOUNTS_PER_IP_PER_DAY", 3)
     first = make_token()
     assert client.get("/goals", headers=auth(first)).status_code == 200
     for _ in range(2):
@@ -239,7 +240,9 @@ def test_fourth_new_account_from_one_ip_is_429_but_existing_users_still_sign_in(
     assert client.get("/goals", headers=auth(first)).status_code == 200
 
 
-def test_new_accounts_from_the_same_ipv6_64_share_the_quota(saas_limited):
+def test_new_accounts_from_the_same_ipv6_64_share_the_quota(saas_limited, monkeypatch):
+    monkeypatch.setattr(get_settings(), "NEW_ACCOUNTS_PER_IP_PER_DAY", 3)
+
     def claims() -> AuthClaims:
         return AuthClaims(sub=f"sub-{uuid.uuid4().hex}", email=f"{uuid.uuid4().hex[:8]}@example.com")
 
@@ -249,3 +252,25 @@ def test_new_accounts_from_the_same_ipv6_64_share_the_quota(saas_limited):
         with pytest.raises(RateLimitError):
             get_or_create_supabase_user(db, claims(), client_host="2001:db8:1:2:abcd::9")
         assert get_or_create_supabase_user(db, claims(), client_host="2001:db8:1:3::1").id
+
+
+def test_default_ip_limit_allows_20_and_blocks_21st(saas_limited):
+    def claims() -> AuthClaims:
+        return AuthClaims(sub=f"sub-{uuid.uuid4().hex}", email=f"{uuid.uuid4().hex[:8]}@example.com")
+
+    with SessionLocal() as db:
+        for _ in range(20):
+            assert get_or_create_supabase_user(db, claims(), client_host="198.51.100.10").id
+        with pytest.raises(RateLimitError):
+            get_or_create_supabase_user(db, claims(), client_host="198.51.100.10")
+
+
+def test_zero_ip_limit_disables_new_account_throttling(saas_limited, monkeypatch):
+    monkeypatch.setattr(get_settings(), "NEW_ACCOUNTS_PER_IP_PER_DAY", 0)
+
+    def claims() -> AuthClaims:
+        return AuthClaims(sub=f"sub-{uuid.uuid4().hex}", email=f"{uuid.uuid4().hex[:8]}@example.com")
+
+    with SessionLocal() as db:
+        for _ in range(5):
+            assert get_or_create_supabase_user(db, claims(), client_host="198.51.100.11").id

@@ -99,6 +99,14 @@ def test_complete_production_config_boots():
     Settings(_env_file=None, **_PRODUCTION_OK)
 
 
+def test_free_beta_production_config_boots_without_mercadopago_secrets():
+    cfg = Settings(
+        _env_file=None,
+        **{**_PRODUCTION_OK, "PAYMENT_GATEWAY": "none", "MP_ACCESS_TOKEN": "", "MP_WEBHOOK_SECRET": ""},
+    )
+    assert cfg.is_saas_production and cfg.billing_enabled is False
+
+
 @pytest.mark.parametrize(
     ("override", "message"),
     [

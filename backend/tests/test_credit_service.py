@@ -7,7 +7,8 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import create_engine, func, select
+from sqlalchemy.orm import sessionmaker
 
 from app.core.config import get_settings
 from app.core.disposable_domains import normalize_email
@@ -131,9 +132,25 @@ def test_signup_bonus_once_and_not_for_disposable(monkeypatch):
         db.add(alias)
         db.commit()
         on_user_created(db, alias)  # same inbox, different account: no second gift
-    assert cols(good) == (3, 0)
+    assert cols(good) == (5, 0)
     assert cols(spam) == (0, 0)
     assert cols(alias.id) == (0, 0)
+
+
+def test_signup_bonus_is_configurable_and_zero_disables_it(monkeypatch):
+    monkeypatch.setattr(get_settings(), "DEPLOYMENT_MODE", "saas")
+    monkeypatch.setattr(get_settings(), "SIGNUP_BONUS_CREDITS", 8)
+    custom = make_user(email=f"{uuid.uuid4().hex[:6]}@example.com")
+    with SessionLocal() as db:
+        on_user_created(db, db.get(User, custom))
+    assert cols(custom) == (8, 0)
+
+    monkeypatch.setattr(get_settings(), "SIGNUP_BONUS_CREDITS", 0)
+    zero = make_user(email=f"{uuid.uuid4().hex[:6]}@example.com")
+    with SessionLocal() as db:
+        on_user_created(db, db.get(User, zero))
+        rows = db.scalar(select(func.count()).where(CreditLedger.user_id == zero))
+    assert cols(zero) == (0, 0) and rows == 0
 
 
 def test_signup_bonus_is_off_in_self_hosted():
@@ -151,3 +168,54 @@ def test_balance_after_matches_user_columns():
         balance = CreditService(db).balance(uid)
     assert entry.balance_after == balance.total == sum(cols(uid)) == 6
     assert balance.tier == "pass"
+
+
+def test_topup_beta_credits_dry_run_and_idempotent_apply(tmp_path, monkeypatch):
+    from app.db.base import Base
+    from scripts import topup_beta_credits
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'topup.db'}")
+    Base.metadata.create_all(bind=engine)
+    TestSession = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+    monkeypatch.setattr(topup_beta_credits, "get_session_factory", lambda: TestSession)
+
+    with TestSession() as db:
+        u_low = User(email="alice@example.com", credit_balance=3)
+        u_zero = User(email="bob@example.com", credit_balance=0)
+        u_ok = User(email="carol@example.com", credit_balance=5)
+        u_high = User(email="dave@example.com", credit_balance=10)
+        u_demo = User(email="demo@studyai.local", credit_balance=0)
+        u_spam = User(email="spam@mailinator.com", credit_balance=0)
+        db.add_all([u_low, u_zero, u_ok, u_high, u_demo, u_spam])
+        db.commit()
+        ids = (u_low.id, u_zero.id, u_ok.id, u_high.id, u_demo.id, u_spam.id)
+
+    assert topup_beta_credits.main(["--target", "5"]) == 0
+    with TestSession() as db:
+        assert db.get(User, ids[0]).credit_balance == 3
+        assert db.get(User, ids[1]).credit_balance == 0
+        assert db.scalar(select(func.count()).select_from(CreditLedger)) == 0
+
+    assert topup_beta_credits.main(["--apply", "--target", "5"]) == 0
+    with TestSession() as db:
+        assert db.get(User, ids[0]).credit_balance == 5
+        assert db.get(User, ids[1]).credit_balance == 5
+        assert db.get(User, ids[2]).credit_balance == 5
+        assert db.get(User, ids[3]).credit_balance == 10
+        assert db.get(User, ids[4]).credit_balance == 0
+        assert db.get(User, ids[5]).credit_balance == 0
+        entries = db.scalars(select(CreditLedger).order_by(CreditLedger.id)).all()
+        assert [(e.user_id, e.delta, e.reason, e.idempotency_key) for e in entries] == [
+            (ids[0], 2, CreditReason.ADMIN_ADJUSTMENT, f"beta_bonus_topup:{ids[0]}:5"),
+            (ids[1], 5, CreditReason.ADMIN_ADJUSTMENT, f"beta_bonus_topup:{ids[1]}:5"),
+        ]
+        CreditService(db).consume(
+            ids[0], reason=CreditReason.PLAN, reference_type="plan", reference_id=1, idempotency_key="spend-after-topup"
+        )
+
+    assert topup_beta_credits.main(["--apply", "--target", "5"]) == 0
+    with TestSession() as db:
+        assert db.get(User, ids[0]).credit_balance == 4
+        assert db.scalar(select(func.count()).where(CreditLedger.reason == CreditReason.ADMIN_ADJUSTMENT)) == 2
+
+    engine.dispose()

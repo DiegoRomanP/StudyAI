@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import cast
+
 from fastapi import APIRouter, Depends, Request
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
@@ -23,6 +25,15 @@ def _billing(db: Session = Depends(get_db), gateway: PaymentGateway = Depends(ge
     return BillingService(db, gateway)
 
 
+def _billing_readonly(db: Session = Depends(get_db)) -> BillingService:
+    return BillingService(db, cast(PaymentGateway, None))
+
+
+def require_billing_enabled() -> None:
+    if not get_settings().billing_enabled:
+        raise NotFoundError("No encontrado.")
+
+
 def _require_fake_outside_production() -> None:
     s = get_settings()
     if s.PAYMENT_GATEWAY != "fake" or not s.allows_dev_fallbacks:
@@ -30,13 +41,13 @@ def _require_fake_outside_production() -> None:
 
 
 @router.get("/products", response_model=list[ProductResponse])
-def list_products(billing: BillingService = Depends(_billing)) -> list[ProductResponse]:
+def list_products(billing: BillingService = Depends(_billing_readonly)) -> list[ProductResponse]:
     return [ProductResponse.model_validate(p) for p in billing.list_products()]
 
 
 @router.post(
     "/checkout", response_model=CheckoutResponse,
-    dependencies=[Depends(rate_limit("checkout", limit=10, window_seconds=3600))],
+    dependencies=[Depends(require_billing_enabled), Depends(rate_limit("checkout", limit=10, window_seconds=3600))],
 )
 def checkout(
     body: CheckoutRequest, billing: BillingService = Depends(_billing), user: User = Depends(get_current_user)
@@ -45,7 +56,7 @@ def checkout(
     return CheckoutResponse(order_id=order.id, checkout_url=url)
 
 
-@router.post("/webhooks/{gateway}")
+@router.post("/webhooks/{gateway}", dependencies=[Depends(require_billing_enabled)])
 async def webhook(gateway: str, request: Request, billing: BillingService = Depends(_billing)) -> dict:
     """No user and no cookies (T8): authenticity comes only from the gateway's signature."""
     if gateway != get_settings().PAYMENT_GATEWAY:
@@ -59,19 +70,20 @@ async def webhook(gateway: str, request: Request, billing: BillingService = Depe
 
 
 @router.get("/orders", response_model=list[OrderResponse])
-def list_orders(billing: BillingService = Depends(_billing), user: User = Depends(get_current_user)) -> list[OrderResponse]:
+def list_orders(billing: BillingService = Depends(_billing_readonly), user: User = Depends(get_current_user)) -> list[OrderResponse]:
     return [OrderResponse.model_validate(o) for o in billing.list_orders(user.id)]
 
 
 @router.get("/orders/{order_id}", response_model=OrderResponse)
 def get_order(
-    order_id: int, billing: BillingService = Depends(_billing), user: User = Depends(get_current_user)
+    order_id: int, billing: BillingService = Depends(_billing_readonly), user: User = Depends(get_current_user)
 ) -> OrderResponse:
     return OrderResponse.model_validate(billing.get_order(user.id, order_id))
 
 
 @router.post(
-    "/fake/complete/{order_id}", response_model=OrderResponse, dependencies=[Depends(_require_fake_outside_production)]
+    "/fake/complete/{order_id}", response_model=OrderResponse,
+    dependencies=[Depends(require_billing_enabled), Depends(_require_fake_outside_production)],
 )
 def fake_complete(
     order_id: int, billing: BillingService = Depends(_billing), user: User = Depends(get_current_user)
