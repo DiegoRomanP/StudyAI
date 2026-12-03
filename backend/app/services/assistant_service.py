@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.core.exceptions import LLMError
+from app.core.exceptions import ConflictError, LLMError
 from app.llm.factory import resolve_llm_provider
 from app.llm.output_budget import complete_within_budget
 from app.llm.prompts import assistant as assistant_prompt
@@ -52,6 +52,10 @@ class AssistantService:
 
     def ask(self, user_id: int, session_id: int, payload: AssistantAskRequest) -> AssistantAskResponse:
         session = SessionService(self.db).get_session(user_id, session_id)
+        if session.material is None:
+            raise ConflictError(
+                "El contenido de la sesión todavía no está disponible.", "CONTENT_NOT_READY"
+            )
         exam_question = (
             self._exam_question(session, payload.question_id) if payload.mode == AssistantMode.EXAM else None
         )
