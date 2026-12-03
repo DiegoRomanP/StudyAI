@@ -7,6 +7,7 @@ import { PageSkeleton } from "./components/PageSkeleton";
 import { RouteErrorBoundary } from "./components/ErrorBoundary";
 import { CreditChip } from "./components/credits/CreditChip";
 import { StudyStreakCard } from "./components/home/HomeCards";
+import { useAccountProfile } from "./hooks/useAccountProfile";
 import { useAppConfig } from "./hooks/useAppConfig";
 import { useAuth } from "./hooks/useAuth";
 import { LegalLinks } from "./components/PublicLayout";
@@ -36,6 +37,7 @@ const DemoPage = lazy(() => import("./pages/DemoPage").then((module) => ({ defau
 const QuestionsPage = lazy(() => import("./pages/QuestionsPage").then((module) => ({ default: module.QuestionsPage })));
 const PracticePage = lazy(() => import("./pages/PracticePage").then((module) => ({ default: module.PracticePage })));
 const SessionPage = lazy(() => import("./pages/SessionPage").then((module) => ({ default: module.SessionPage })));
+const AdminPage = lazy(() => import("./pages/AdminPage").then((module) => ({ default: module.AdminPage })));
 
 function Lazy({ children }: { children: ReactNode }) {
   return <Suspense fallback={<PageSkeleton />}>{children}</Suspense>;
@@ -54,10 +56,22 @@ function SaasOnly({ children }: { children: ReactNode }) {
   return isSaas ? <>{children}</> : <NotFoundPage />;
 }
 
+function RequireAdmin({ children }: { children: ReactNode }) {
+  const { isPending: configPending } = useAppConfig();
+  const { loading: authLoading } = useAuth();
+  const { enabled, isLoading: profileLoading, isAdmin } = useAccountProfile();
+
+  if (configPending || authLoading || (enabled && profileLoading)) {
+    return <PageSkeleton />;
+  }
+  return isAdmin ? <>{children}</> : <NotFoundPage />;
+}
+
 function AppLayout() {
   const focus = useMatch("/session/:sessionId") !== null;
   const { isSaas, hasLogin } = useAppConfig();
   const { session, signOut } = useAuth();
+  const { isAdmin } = useAccountProfile();
   const navigate = useNavigate();
   return (
     <AppShell
@@ -67,6 +81,7 @@ function AppLayout() {
       hideAiSettings={isSaas}
       creditChip={isSaas ? <CreditChip /> : undefined}
       footer={isSaas ? <LegalLinks /> : undefined}
+      showAdmin={isAdmin}
     >
       <RouteErrorBoundary>
         <Lazy>
@@ -129,6 +144,7 @@ export default function App() {
         <Route path="/settings" element={<SettingsRoute />} />
         <Route path="/cuenta" element={<SaasOnly><AccountPage /></SaasOnly>} />
         <Route path="/pago/resultado" element={<SaasOnly><PaymentResultPage /></SaasOnly>} />
+        <Route path="/admin" element={<RequireAdmin><AdminPage /></RequireAdmin>} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>
     </Routes>

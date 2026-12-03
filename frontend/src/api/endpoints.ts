@@ -1,6 +1,12 @@
 import { apiClient } from "./client";
 import type {
+  AccountProfileDTO,
   AdaptivePlanOptions,
+  AdminCreditAdjustRequest,
+  AdminCreditAdjustResponse,
+  AdminOverviewDTO,
+  AdminUserDetailDTO,
+  AdminUsersPageDTO,
   AppConfigDTO,
   AssistantAskDTO,
   AssistantAskInput,
@@ -185,4 +191,18 @@ export const api = {
       .then((r) => r.data),
   listProviderModels: (provider: LLMProviderKey) =>
     apiClient.get<OllamaModel[]>(`/llm-settings/${provider}/models`).then((r) => r.data),
+
+  getAccountMe: () => apiClient.get<AccountProfileDTO>("/account/me").then((r) => r.data),
+  getAdminOverview: (days: number) =>
+    apiClient.get<AdminOverviewDTO>("/admin/overview", { params: { days } }).then((r) => r.data),
+  getAdminUsers: (q: string, limit: number, offset: number) =>
+    apiClient
+      .get<AdminUsersPageDTO>("/admin/users", { params: { q, limit, offset } })
+      .then((r) => r.data),
+  getAdminUserDetail: (userId: number) =>
+    apiClient.get<AdminUserDetailDTO>(`/admin/users/${userId}`).then((r) => r.data),
+  adjustAdminUserCredits: (userId: number, body: AdminCreditAdjustRequest) =>
+    apiClient
+      .post<AdminCreditAdjustResponse>(`/admin/users/${userId}/credits/adjust`, body)
+      .then((r) => r.data),
 };

@@ -10,6 +10,7 @@ import {
   KeyRound,
   LogOut,
   MessageCircleQuestion,
+  ShieldCheck,
   Target,
   UserRound,
   type LucideIcon,
@@ -36,6 +37,7 @@ interface NavigationItem {
   title: string;
   /** Only in this deployment mode (saas = the shell got `hideAiSettings`). */
   mode?: "saas" | "self_hosted";
+  adminOnly?: boolean;
 }
 
 // Order follows the mockup's sidebar; URLs are the existing routes.
@@ -58,6 +60,7 @@ export const NAVIGATION: NavigationItem[] = [
   { to: "/settings", label: "Conectar IA", icon: KeyRound, title: "Conectar IA", mode: "self_hosted" },
   { to: "/cuenta", label: "Cuenta", icon: UserRound, activePatterns: ["/pago/resultado"], title: "Cuenta", mode: "saas" },
   { to: "/dashboard", label: "Estadísticas", icon: ChartColumn, primary: true, title: "Estadísticas" },
+  { to: "/admin", label: "Administración", icon: ShieldCheck, title: "Administración", adminOnly: true },
 ];
 
 
@@ -65,12 +68,13 @@ function matchesRoute(path: string, pathname: string) {
   return matchPath({ path, end: true }, pathname) !== null;
 }
 
-function pageTitle(pathname: string) {
+function pageTitle(pathname: string, showAdmin = false) {
   if (matchesRoute("/plan/:planId", pathname)) return "Detalle del plan | StudyInFlow";
   if (matchesRoute("/session/:sessionId", pathname)) return "Sesión de estudio | StudyInFlow";
   if (matchesRoute("/pago/resultado", pathname)) return "Resultado del pago | StudyInFlow";
   const item = NAVIGATION.find((entry) => matchesRoute(entry.to, pathname));
-  return item ? `${item.title} | StudyInFlow` : "Página no encontrada | StudyInFlow";
+  if (!item || (item.adminOnly && !showAdmin)) return "Página no encontrada | StudyInFlow";
+  return `${item.title} | StudyInFlow`;
 }
 
 function isNavigationItemActive(item: NavigationItem, pathname: string) {
@@ -142,6 +146,7 @@ export function AppShell({
   onSignOut,
   creditChip,
   footer,
+  showAdmin = false,
 }: {
   children: ReactNode;
   sidebarFooter?: ReactNode;
@@ -154,9 +159,12 @@ export function AppShell({
   creditChip?: ReactNode;
   /** SaaS only: legal links under the page content. */
   footer?: ReactNode;
+  showAdmin?: boolean;
 }) {
   const mode = hideAiSettings ? "saas" : "self_hosted";
-  const navigation = NAVIGATION.filter((item) => !item.mode || item.mode === mode);
+  const navigation = NAVIGATION.filter(
+    (item) => (!item.mode || item.mode === mode) && (!item.adminOnly || showAdmin),
+  );
   const primaryNavigation = navigation.filter((item) => item.primary);
   const overflowNavigation = navigation.filter((item) => !item.primary);
   const { pathname } = useLocation();
@@ -171,8 +179,8 @@ export function AppShell({
   );
 
   useEffect(() => {
-    document.title = pageTitle(pathname);
-  }, [pathname]);
+    document.title = pageTitle(pathname, showAdmin);
+  }, [pathname, showAdmin]);
 
   useEffect(() => {
     const pathChanged = previousPathname.current !== pathname;
