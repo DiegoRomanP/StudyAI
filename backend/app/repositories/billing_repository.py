@@ -40,5 +40,15 @@ class BillingRepository(BaseRepository[Order]):
         )
         return result.rowcount == 1
 
+    def claim_refunded(self, order_id: int) -> bool:
+        """``paid → refunded`` by conditional UPDATE, not committed: only one caller ever reverses."""
+        result = self.db.execute(
+            update(Order)
+            .where(Order.id == order_id, Order.status == OrderStatus.PAID)
+            .values(status=OrderStatus.REFUNDED)
+            .execution_options(synchronize_session=False)
+        )
+        return result.rowcount == 1
+
     def event_by_id(self, event_id: str) -> PaymentEvent | None:
         return self.db.scalar(select(PaymentEvent).where(PaymentEvent.event_id == event_id))

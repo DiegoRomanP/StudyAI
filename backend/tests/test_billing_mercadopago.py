@@ -5,12 +5,13 @@ from __future__ import annotations
 import hashlib
 import hmac
 import uuid
+from datetime import datetime, timedelta, timezone
 
 import httpx
 import pytest
 import respx
 from fastapi.testclient import TestClient
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 
 import main
 from app.core.config import get_settings
@@ -37,7 +38,8 @@ def _clean():
         db.execute(delete(PaymentEvent))
         db.execute(delete(Order))
         db.execute(delete(CreditLedger))
-        db.get(User, USER_ID).credit_balance = 0
+        user = db.get(User, USER_ID)
+        user.credit_balance, user.pass_credits, user.pass_expires_at = 0, 0, None
         db.commit()
 
 
@@ -68,10 +70,10 @@ def _checkout(client, mp, code="pack_10") -> int:
     return response.json()["order_id"]
 
 
-def _payment(mp, payment_id: str, order_id: int, *, amount=4.9, currency="PEN", status="approved"):
+def _payment(mp, payment_id: str, order_id: int, *, amount=4.9, currency="PEN", status="approved", reference=None):
     return mp.get(f"/v1/payments/{payment_id}").mock(return_value=httpx.Response(200, json={
         "id": int(payment_id), "status": status, "transaction_amount": amount, "currency_id": currency,
-        "external_reference": str(order_id), "payment_method_id": "yape",
+        "external_reference": reference or f"studyai-order-{order_id}", "payment_method_id": "yape",
     }))
 
 
@@ -92,7 +94,7 @@ def test_checkout_creates_preference_from_server_prices(client, mp):
     payload = __import__("json").loads(sent.content)
     assert sent.headers["authorization"] == "Bearer TEST-token"
     assert payload["items"][0]["unit_price"] == 19.9 and payload["items"][0]["currency_id"] == "PEN"
-    assert payload["external_reference"] == str(body["order_id"])
+    assert payload["external_reference"] == f"studyai-order-{body['order_id']}"
     assert payload["back_urls"]["success"] == f"https://studyinflow.app/pago/resultado?order={body['order_id']}"
     assert payload["auto_return"] == "approved"
     assert payload["notification_url"] == "https://api.studyinflow.app/billing/webhooks/mercadopago?source_news=webhooks"
@@ -170,7 +172,7 @@ def test_api_failure_lets_the_gateway_retry(client, mp):
     assert _notify(client, "888", _sign("888")).status_code == 502
     route.mock(return_value=httpx.Response(200, json={
         "id": 888, "status": "approved", "transaction_amount": 4.9, "currency_id": "PEN",
-        "external_reference": str(order_id),
+        "external_reference": f"studyai-order-{order_id}",
     }))
     assert _notify(client, "888", _sign("888")).status_code == 200  # same request-id, now processed
     assert client.get(f"/billing/orders/{order_id}").json()["status"] == "paid"
@@ -204,3 +206,100 @@ def test_payment_without_reference_is_a_gateway_error():
 def test_manifest_omits_missing_parts():
     assert signature_manifest("ABC", "r", "1") == "id:abc;request-id:r;ts:1;"
     assert signature_manifest(None, None, "1") == "ts:1;"
+
+
+def _now():
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def _user():
+    with SessionLocal() as db:
+        u = db.get(User, USER_ID)
+        return u.credit_balance, u.pass_credits, u.pass_expires_at
+
+
+def _reversals(order_id: int) -> list[int]:
+    with SessionLocal() as db:
+        return list(db.scalars(select(CreditLedger.delta).where(
+            CreditLedger.idempotency_key == f"order:{order_id}:reversal"
+        )))
+
+
+def _paid(client, mp, payment_id: str, code="pack_10", amount=4.9) -> int:
+    order_id = _checkout(client, mp, code)
+    _payment(mp, payment_id, order_id, amount=amount)
+    assert _notify(client, payment_id, _sign(payment_id, request_id=f"req-pay-{payment_id}")).status_code == 200
+    assert client.get(f"/billing/orders/{order_id}").json()["status"] == "paid"
+    return order_id
+
+
+@pytest.mark.parametrize("status", ["refunded", "charged_back"])
+def test_refund_reverses_credits_once(client, mp, status):
+    order_id = _paid(client, mp, "700")
+    _payment(mp, "700", order_id, status=status)
+    for request_id in ("req-r1", "req-r2"):
+        assert _notify(client, "700", _sign("700", request_id=request_id)).status_code == 200
+    assert client.get(f"/billing/orders/{order_id}").json()["status"] == "refunded"
+    assert _user()[0] == 0
+    assert _reversals(order_id) == [-10]
+
+
+def test_refund_never_leaves_a_debt(client, mp):
+    order_id = _paid(client, mp, "701")
+    with SessionLocal() as db:
+        db.get(User, USER_ID).credit_balance = 4
+        db.commit()
+    _payment(mp, "701", order_id, status="refunded")
+    _notify(client, "701", _sign("701", request_id="req-r"))
+    assert _user()[0] == 0 and _reversals(order_id) == [-4]
+
+
+def test_refund_shortens_the_pass_without_going_past_now(client, mp):
+    with SessionLocal() as db:
+        db.get(User, USER_ID).pass_expires_at = _now() + timedelta(days=5)
+        db.commit()
+    order_id = _paid(client, mp, "702", code="pass_30d", amount=34.9)
+    _payment(mp, "702", order_id, status="refunded")
+    _notify(client, "702", _sign("702", request_id="req-r"))
+    _, pass_credits, expires = _user()
+    assert pass_credits == 0
+    assert timedelta(days=4, hours=23) < expires - _now() < timedelta(days=5, hours=1)
+
+    order_id = _paid(client, mp, "703", code="pass_30d", amount=34.9)
+    with SessionLocal() as db:
+        db.get(User, USER_ID).pass_expires_at = _now() + timedelta(days=10)
+        db.commit()
+    _payment(mp, "703", order_id, status="refunded")
+    _notify(client, "703", _sign("703", request_id="req-r2"))
+    assert abs(_user()[2] - _now()) < timedelta(minutes=1)
+
+
+def test_refund_of_another_payment_does_not_reverse(client, mp):
+    order_id = _paid(client, mp, "704")
+    _payment(mp, "705", order_id, status="refunded")
+    _notify(client, "705", _sign("705"))
+    assert client.get(f"/billing/orders/{order_id}").json()["status"] == "paid"
+    assert _user()[0] == 10 and _reversals(order_id) == []
+
+
+@pytest.mark.parametrize("reference", ["other-app-{id}", "studyai-order-x{id}", "{id}abc", "studyai-order-", "{id}"])
+def test_foreign_or_new_numeric_reference_is_ignored(client, mp, reference):
+    order_id = _checkout(client, mp)
+    _payment(mp, "710", order_id, reference=reference.format(id=order_id))
+    assert _notify(client, "710", _sign("710")).status_code == 200
+    assert client.get(f"/billing/orders/{order_id}").json()["status"] == "pending"
+    assert _user()[0] == 0
+    with SessionLocal() as db:
+        event = db.scalar(select(PaymentEvent))
+        assert event.processed_at is not None and event.error is None
+
+
+def test_numeric_reference_accepted_for_orders_before_cutoff(client, mp):
+    order_id = _checkout(client, mp)
+    with SessionLocal() as db:
+        db.get(Order, order_id).created_at = datetime(2026, 11, 20, 12, 0)
+        db.commit()
+    _payment(mp, "711", order_id, reference=str(order_id))
+    _notify(client, "711", _sign("711"))
+    assert client.get(f"/billing/orders/{order_id}").json()["status"] == "paid"
+    assert _user()[0] == 10

@@ -1,6 +1,6 @@
 """Mercado Pago Checkout Pro (Yape and cards in Peru).
 
-- Checkout: ``POST /checkout/preferences`` with ``external_reference = order.id``; the learner pays on
+- Checkout: ``POST /checkout/preferences`` with ``external_reference = studyai-order-{order.id}``; the learner pays on
   Mercado Pago's page and comes back to ``/pago/resultado``. That redirect never credits anything.
 - Webhook: ``x-signature: ts=<ts>,v1=<hex>`` is HMAC-SHA256(``MP_WEBHOOK_SECRET``,
   ``id:<data.id>;request-id:<x-request-id>;ts:<ts>;``) — pairs missing from the notification are left
@@ -14,6 +14,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import re
 from collections.abc import Mapping
 from decimal import Decimal, InvalidOperation
 
@@ -25,6 +26,8 @@ from app.services.billing.gateway import CheckoutSession, GatewayPayment, Paymen
 logger = get_logger(__name__)
 
 API_BASE = "https://api.mercadopago.com"
+REFERENCE_PREFIX = "studyai-order-"
+_REFERENCE = re.compile(rf"({REFERENCE_PREFIX})?([0-9]{{1,9}})")
 _shared_client = None  # one pooled client per process (a gateway object is built per request)
 _STATUS = {
     "approved": "approved",
@@ -95,7 +98,7 @@ class MercadoPagoGateway(PaymentGateway):
                 "id": product.code, "title": product.name, "quantity": 1,
                 "unit_price": float(Decimal(order.amount_cents) / 100), "currency_id": order.currency,
             }],
-            "external_reference": str(order.id),
+            "external_reference": f"{REFERENCE_PREFIX}{order.id}",
             "back_urls": {"success": result_url, "failure": result_url, "pending": result_url},
             "auto_return": "approved",
             # source_news=webhooks: only signed Webhooks, never legacy IPN (unsigned, fails our check).
@@ -146,7 +149,7 @@ class MercadoPagoGateway(PaymentGateway):
         data = self._request("GET", f"/v1/payments/{payment_id}")
         try:
             amount_cents = int((Decimal(str(data["transaction_amount"])) * 100).to_integral_value())
-            order_id = int(data["external_reference"])
+            reference = _REFERENCE.fullmatch(str(data["external_reference"]))
         except (KeyError, TypeError, ValueError, InvalidOperation):
             logger.warning("Mercado Pago payment %s has no usable amount or external_reference", payment_id)
             raise PaymentGatewayError from None
@@ -156,6 +159,7 @@ class MercadoPagoGateway(PaymentGateway):
             status=_STATUS.get(data.get("status"), "pending"),  # type: ignore[arg-type]
             amount_cents=amount_cents,
             currency=str(data.get("currency_id") or ""),
-            order_id=order_id,
+            order_id=int(reference[2]) if reference else None,
             method=str(method)[:32] if method else None,
+            legacy_reference=bool(reference) and reference[1] is None,
         )
