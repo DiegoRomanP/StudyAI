@@ -28,8 +28,9 @@ class GatewayPayment:
     status: Literal["approved", "pending", "rejected", "refunded"]
     amount_cents: int
     currency: str
-    order_id: int
+    order_id: int | None  # None: the reference is not one of ours
     method: str | None
+    legacy_reference: bool = False  # bare numeric reference from before the ``studyai-order-`` prefix
 
 
 class PaymentGateway(ABC):

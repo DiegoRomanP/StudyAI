@@ -4,6 +4,9 @@
 - Only a verified webhook (or the backend asking the gateway) marks an order paid; never the redirect.
 - Exactly once: ``payment_events.event_id`` is unique, the order moves ``pending → paid`` by conditional
   UPDATE, and the credit uses the ledger key ``order:{id}:credit``.
+- A refund or chargeback of that payment moves ``paid → refunded`` the same way and takes the credit
+  back under ``order:{id}:reversal`` (never below 0).
+- Only ``studyai-order-{id}`` references are ours; a bare numeric one only for orders older than the cutoff.
 """
 
 from __future__ import annotations
@@ -17,13 +20,14 @@ from sqlalchemy.orm import Session
 
 from app.core.exceptions import ConflictError, NotFoundError
 from app.core.logging import get_logger
-from app.models.billing import Order, PaymentEvent, PaymentGatewayName, Product, ProductKind
+from app.models.billing import Order, OrderStatus, PaymentEvent, PaymentGatewayName, Product, ProductKind
 from app.models.credit_ledger import CreditReason, CreditSource
 from app.repositories.billing_repository import BillingRepository
 from app.services.billing.gateway import GatewayPayment, PaymentGateway
 from app.services.credit_service import CreditService
 
 logger = get_logger(__name__)
+LEGACY_REFERENCE_CUTOFF = datetime(2026, 12, 3)  # naive UTC: deploy date of the prefixed references
 
 
 def _now() -> datetime:
@@ -120,13 +124,18 @@ class BillingService:
 
     def apply_payment(self, payment: GatewayPayment) -> None:
         """Mark the order paid and credit it, once. Anything that does not match exactly is ignored."""
-        order = self.db.get(Order, payment.order_id)
+        order = self.db.get(Order, payment.order_id) if payment.order_id is not None else None
         if order is None:
-            logger.warning("Payment %s references unknown order %s", payment.id, payment.order_id)
+            logger.warning("Payment %s does not reference one of our orders; ignored", payment.id)
+            return
+        if payment.legacy_reference and order.created_at.replace(tzinfo=None) >= LEGACY_REFERENCE_CUTOFF:
+            logger.warning("Payment %s uses a bare reference for new order %s; ignored", payment.id, order.id)
             return
         if payment.status != "approved":
-            # shortcut: rejected/refunded payments leave the order pending (the learner can retry the
-            # same checkout); refunds are manual for the beta (spec §7.8).
+            if order.status is OrderStatus.PAID:
+                logger.warning("Paid order %s has payment %s in state %s", order.id, payment.id, payment.status)
+                if payment.status == "refunded" and payment.id == order.gateway_payment_id:
+                    self._reverse(order)
             return
         if payment.amount_cents != order.amount_cents or payment.currency != order.currency:
             logger.warning(
@@ -153,3 +162,18 @@ class BillingService:
             )
         self.db.commit()
         logger.info("Order %s paid and credited", order.id)
+
+    def _reverse(self, order: Order) -> None:
+        if not self.repo.claim_refunded(order.id):
+            self.db.rollback()
+            return
+        product = order.product
+        is_pass = product.kind is ProductKind.PASS
+        CreditService(self.db).revoke(
+            order.user_id, credits=product.credits,
+            source=CreditSource.PASS if is_pass else CreditSource.PURCHASED,
+            pass_days=(product.pass_days or 30) if is_pass else None,
+            idempotency_key=f"order:{order.id}:reversal", reference_type="order", reference_id=order.id,
+        )
+        self.db.commit()
+        logger.warning("Order %s refunded; credits reversed", order.id)

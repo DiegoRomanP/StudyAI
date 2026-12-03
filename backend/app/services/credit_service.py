@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Literal
 
-from sqlalchemy import select, update
+from sqlalchemy import case, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -140,6 +140,32 @@ class CreditService:
             .execution_options(synchronize_session=False)
         )
         return self._record(user_id, delta, reason, source, reference_type, reference_id, idempotency_key)
+
+    def revoke(
+        self, user_id: int, *, credits: int, source: CreditSource, idempotency_key: str,
+        pass_days: int | None = None, reference_type: str | None = None, reference_id: int | None = None,
+    ) -> int:
+        """Take back a refunded purchase, once per key. The pot never goes below 0 (no debt) and a pass
+        loses ``pass_days`` of validity without ending before now."""
+        existing = self.repo.find_id_by_key(idempotency_key)
+        if existing is not None:
+            return existing
+        row = self.db.execute(
+            select(User.credit_balance, User.pass_credits, User.pass_expires_at)
+            .where(User.id == user_id).with_for_update()
+        ).one()
+        is_pass = source is CreditSource.PASS
+        column = User.pass_credits if is_pass else User.credit_balance
+        taken = min(credits, row.pass_credits if is_pass else row.credit_balance)
+        values = {column: case((column > taken, column - taken), else_=0)}
+        if pass_days and row.pass_expires_at is not None:
+            values[User.pass_expires_at] = max(_now(), row.pass_expires_at - timedelta(days=pass_days))
+        self.db.execute(
+            update(User).where(User.id == user_id).values(values).execution_options(synchronize_session=False)
+        )
+        return self._record(
+            user_id, -taken, CreditReason.ADMIN_ADJUSTMENT, source, reference_type, reference_id, idempotency_key
+        )
 
     def grant_pass(
         self, user_id: int, *, credits: int, days: int, idempotency_key: str,
