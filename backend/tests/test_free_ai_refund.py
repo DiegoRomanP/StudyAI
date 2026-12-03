@@ -103,7 +103,7 @@ class _DeletesThePlan(MockLLMProvider):
         return super().complete(kind=kind, **kwargs)
 
 
-def test_a_plan_deleted_mid_generation_gives_its_use_back(monkeypatch):
+def test_a_plan_deleted_mid_generation_keeps_its_use_spent(monkeypatch):
     with _free_ai_client(monkeypatch) as client:
         _reset_usage()
         plan_id = _free_plan(client)
@@ -114,7 +114,7 @@ def test_a_plan_deleted_mid_generation_gives_its_use_back(monkeypatch):
 
         assert provider.deleted
         assert client.get(f"/plans/{plan_id}").status_code == 404
-        assert _uses() == 0
+        assert _uses() == 1
 
 
 def test_a_plan_that_cannot_be_saved_gives_its_use_back(monkeypatch):

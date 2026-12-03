@@ -78,7 +78,11 @@ def start_reinforcement(
     return SessionService.detail_response(session)
 
 
-@router.post("/{session_id}/reinforcement/cancel", response_model=SessionDetailResponse)
+@router.post(
+    "/{session_id}/reinforcement/cancel",
+    response_model=SessionDetailResponse,
+    dependencies=[Depends(rate_limit("reinforce_cancel", limit=20, window_seconds=3600))],
+)
 def cancel_reinforcement(
     session_id: int,
     db: Session = Depends(get_db),

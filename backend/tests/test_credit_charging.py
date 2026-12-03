@@ -281,3 +281,38 @@ def test_self_hosted_ignores_credits(client, created_plans, monkeypatch, tasks):
     with SessionLocal() as db:
         assert db.scalar(select(func.count()).select_from(CreditLedger)) == before
         assert db.scalar(select(func.count()).select_from(FreeAiUsage).where(FreeAiUsage.uses < 0)) == 0
+
+
+def test_a_user_cancel_during_generation_keeps_the_credit_spent(client, created_plans, monkeypatch, tasks):  # noqa: F811
+    _, review_id = _review(client, created_plans, "Refuerzo cancelado a mitad")
+    monkeypatch.setattr(get_settings(), "DEPLOYMENT_MODE", "saas")
+    set_credits(2)
+    assert client.post(f"/sessions/{review_id}/reinforcement").status_code == 202
+
+    class _CancelsMidCall(MockLLMProvider):
+        def complete(self, **kwargs):
+            client.post(f"/sessions/{review_id}/reinforcement/cancel")
+            return super().complete(**kwargs)
+
+    _use_provider(monkeypatch, _CancelsMidCall())
+    reinforcement_service.generate_reinforcement_task(*tasks[0])
+    with SessionLocal() as db:  # a later restart must not give it back either
+        reinforcement_service.recover_interrupted_reinforcements(db)
+
+    assert client.get(f"/sessions/{review_id}").json()["reinforcement_status"] == "NONE"
+    assert credits() == 1
+    assert ledger(CreditReason.REFUND, review_id) == 0
+
+
+def test_a_provider_failure_after_a_cancel_is_still_refunded(client, created_plans, monkeypatch, tasks):  # noqa: F811
+    _, review_id = _review(client, created_plans, "Refuerzo cancelado y caído")
+    monkeypatch.setattr(get_settings(), "DEPLOYMENT_MODE", "saas")
+    set_credits(2)
+    assert client.post(f"/sessions/{review_id}/reinforcement").status_code == 202
+    client.post(f"/sessions/{review_id}/reinforcement/cancel")
+
+    _use_provider(monkeypatch, _Scripted(error=LLMError("caído", code="LLM_PROVIDER_ERROR")))
+    reinforcement_service.generate_reinforcement_task(*tasks[0])
+
+    assert credits() == 2
+    assert ledger(CreditReason.REFUND, review_id) == 1

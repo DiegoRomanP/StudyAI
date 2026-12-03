@@ -489,7 +489,7 @@ def _visual_session_ids(
 
 
 class _PlanGone(Exception):
-    """The plan was deleted (or left PROCESSING) while it was being generated."""
+    """The plan was deleted (or left PROCESSING) while it was being generated: what it spent is kept."""
 
 
 class _Generator:
@@ -519,7 +519,6 @@ class _Generator:
             self._finish(plan_id)
         except _PlanGone:
             self.db.rollback()
-            _refund_plan_use(self.db, plan_id, user_id, spent_day, charge_id)
         except Exception as exc:  # noqa: BLE001 - record a safe failure for the client
             # A failed flush leaves the session usable only for a rollback.
             self.db.rollback()
