@@ -33,12 +33,9 @@ class LocalFileStorage:
         self._root = Path(root).resolve()
 
     def _path(self, key: str) -> Path:
-        if os.path.isabs(key):  # rows written before keys existed hold the full path
-            return Path(key)
-        legacy = Path(key).resolve()
-        if legacy.is_relative_to(self._root):  # same, written with a relative UPLOAD_DIR
-            return legacy
-        path = (self._root / key).resolve()
+        path = Path(key).resolve()  # rows written before keys existed hold the full or UPLOAD_DIR-relative path
+        if not path.is_relative_to(self._root):
+            path = (self._root / key).resolve()
         if not path.is_relative_to(self._root):
             raise ValueError("Clave de archivo fuera del almacén.")
         return path
