@@ -87,6 +87,7 @@ export interface SessionSummaryDTO {
   /** `YYYY-MM-DD`; null on sessions created before the adaptive route. */
   scheduled_date: string | null;
   reinforcement_status: ReinforcementStatus;
+  content_ready?: boolean;
   /** Latest submitted test; null when the test was never sent. Only in `PlanDTO.sessions`. */
   last_result?: LastResultSummaryDTO | null;
 }
@@ -145,6 +146,7 @@ export interface SessionDetailDTO {
   topic_id: number | null;
   scheduled_date: string | null;
   review_points: ReviewPoint[];
+  content_ready?: boolean;
   reinforcement_status: ReinforcementStatus;
   reinforcement_error: string;
 }

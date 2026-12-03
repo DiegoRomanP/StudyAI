@@ -32,6 +32,21 @@ function byOrder(a: SessionSummaryDTO, b: SessionSummaryDTO) {
   return a.order_index - b.order_index || a.id - b.id;
 }
 
+export function isSessionReady(
+  plan: Partial<Pick<PlanDTO, "status">>,
+  session: Pick<SessionSummaryDTO, "content_ready">,
+): boolean {
+  return session.content_ready ?? (plan.status === undefined || plan.status === "READY");
+}
+
+export function processingPlanLabel(plan: Pick<PlanDTO, "progress_done" | "progress_total">): string {
+  const done = plan.progress_done ?? 0;
+  const total = plan.progress_total ?? 0;
+  return total > 0 && done > 0
+    ? `${done} de ${total} sesiones listas · Generando…`
+    : "Generando…";
+}
+
 export function readyPlans(plans: PlanDTO[] | undefined): PlanDTO[] {
   return (plans ?? []).filter((plan) => plan.status === "READY").sort(byNewestFirst);
 }
@@ -45,13 +60,15 @@ export function readyPlans(plans: PlanDTO[] | undefined): PlanDTO[] {
  * Dates are `YYYY-MM-DD` and compare as text.
  */
 export function routeOrder(
-  plan: Pick<PlanDTO, "sessions" | "topics">,
+  plan: Pick<PlanDTO, "sessions" | "topics"> & Partial<Pick<PlanDTO, "status">>,
   today = new Date(),
 ): SessionSummaryDTO[] {
   const todayKey = toDateKey(today);
   const weight = (session: SessionSummaryDTO) =>
     plan.topics.find((topic) => topic.id === session.topic_id)?.priority ?? 0;
-  const pending = plan.sessions.filter((session) => session.status === "PENDING");
+  const pending = plan.sessions.filter(
+    (session) => session.status === "PENDING" && isSessionReady(plan, session),
+  );
   const isReview = (session: SessionSummaryDTO) => session.kind === "REVIEW";
   const due = pending
     .filter((s) => isReview(s) && (s.scheduled_date === null || s.scheduled_date <= todayKey))

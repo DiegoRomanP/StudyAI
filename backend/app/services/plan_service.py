@@ -501,6 +501,7 @@ class _Generator:
         self.retriever = Retriever()
         self.llm: LLMProvider | None = None
         self.recorder: UsageRecorder | None = None
+        self._needs_pace = False
 
     def run(self, plan_id: int) -> None:
         plan = self.db.get(Plan, plan_id)
@@ -798,11 +799,12 @@ class _Generator:
         retry-on-429. Skipped for the mock provider so local dev/tests stay
         instant.
         """
-        result = complete_within_budget(
+        if self._needs_pace:
+            self._pace()
+        self._needs_pace = True
+        return complete_within_budget(
             self.llm, kind=kind, escalate=escalate, before_retry=self._pace, recorder=self.recorder, **kwargs
         )
-        self._pace()
-        return result
 
     def _pace(self) -> None:
         pacing = self.settings.LLM_REQUEST_PACING_SECONDS

@@ -3,10 +3,26 @@
 > **Leer antes de** tocar `usePlan`, `GenerationProgress`, `PlanDetailPage`, `useStudyStart` o
 > `useResumePlan`. Backend: [../../backend/generacion-planes/pipeline.md](../../backend/generacion-planes/pipeline.md).
 
-- La generación es asíncrona: `usePlan` sondea un plan PROCESSING cada 3 s (`refetchInterval`).
-- `GenerationProgress` (`src/components/plan/`) muestra la etapa real y, solo durante `CONTENT`,
-  «Preparando la sesión N de M» con barra (**nunca un porcentaje inventado**); `generationLabel` da a Inicio
-  el mismo texto.
+- La generación es asíncrona: `usePlan` sondea un plan `PROCESSING` cada 3 s (`refetchInterval`), y `usePlans`
+  sondea la lista cada 5 s mientras exista algún plan `PROCESSING` (para reflejar el progreso en `/inicio` y
+  `/plan`).
+- **Redirección temprana desde `/inicio`**: `useStudyStart` expone `firstSessionReady` (verdadero cuando el plan
+  está `READY` con sesiones, o mientras sigue `PROCESSING` en cuanto alguna sesión tiene `content_ready === true`).
+  En ese momento `StudySetup` resetea el asistente y navega a `/plan/:id` sin esperar al resto de sesiones.
+- **Vista progresiva en `PlanDetailPage` y `SessionTimeline`**:
+  - Con 0 sesiones listas (`readySessions.length === 0`), `PlanDetailPage` muestra `GenerationProgress` con la
+    etapa real y, solo durante `CONTENT`, «Preparando la sesión N de M» con barra (**nunca un porcentaje
+    inventado**); `generationLabel` da a Inicio el mismo texto.
+  - En cuanto hay al menos 1 sesión lista mientras el plan sigue `PROCESSING`, `PlanDetailPage` muestra un
+    banner en vivo («Generando sesiones: N de M», `ProgressBar` y el CTA «Comenzar sesión N» hacia la primera
+    sesión lista según `routeOrder`) junto con `SessionTimeline` y los temas prioritarios.
+  - En `SessionTimeline`, las sesiones aún no listas (`!isSessionReady(plan, session)`) se renderizan
+    deshabilitadas con insignia ámbar **«Generando…»** mientras el plan está `PROCESSING`, o **«Pendiente»** si
+    el plan pasó a `FAILED`; las listas sin completar muestran la insignia neutra **«Pendiente»**.
+- **Auto-refetch en `SessionPage`**: si el usuario entra directamente a `/session/:id` cuando
+  `session.content_ready === false`, `SessionPage` muestra `SessionPreparing` («Preparando esta sesión…») y
+  observa `usePlan(session.plan_id)`; en cuanto la sesión pasa a `content_ready === true` (o el plan a
+  `READY`), dispara `refetch()` automáticamente para cargar el contenido.
 - Un plan FAILED se etiqueta **«Incompleto»** en todas partes y ofrece «Continuar generación»
   (`useResumePlan`, también `useStudyStart.resume`), que manda una sola petición aunque haya doble clic y se
   deshabilita con su motivo cuando la IA gratuita no tiene usos.

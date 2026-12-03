@@ -26,6 +26,7 @@ export function makeSessionSummary(
     topic_id: null,
     scheduled_date: null,
     reinforcement_status: "NONE",
+    content_ready: true,
     ...fields,
   };
 }
@@ -44,6 +45,7 @@ export function makeSessionDetail(
     topic_id: null,
     scheduled_date: null,
     review_points: [],
+    content_ready: true,
     reinforcement_status: "NONE",
     reinforcement_error: "",
     ...fields,

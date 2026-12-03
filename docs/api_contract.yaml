@@ -709,6 +709,7 @@ paths:
                   answer: { $ref: "#/components/schemas/AssistantMessage" }
                   remaining: { type: integer, nullable: true }
         "404": { description: Sesión no encontrada }
+        "409": { description: CONTENT_NOT_READY — el contenido de la sesión aún se está generando }
         "429": { description: "FREE_AI_ASSISTANT_LIMIT — sin mensajes del asistente hoy (IA incluida, y siempre en saas). En saas, además RATE_LIMITED con Retry-After (60/hora, ver components/responses/RateLimited)" }
 
   /assistant/questions:
@@ -773,7 +774,7 @@ paths:
                   additionalProperties: { type: integer, minimum: 0, maximum: 5 }
       responses:
         "200": { description: OK }
-        "409": { description: CONTENT_VERSION_MISMATCH para contenido v2 }
+        "409": { description: CONTENT_NOT_READY (contenido aún en generación) o CONTENT_VERSION_MISMATCH (contenido v2) }
         "422": { description: "flashcard_qualities con una calidad fuera de 0–5, no entera o con clave no numérica" }
 
   /quizzes/{session_id}:
@@ -1371,6 +1372,10 @@ components:
           nullable: true
           description: Fecha sugerida (UTC). Null en sesiones anteriores a la ruta adaptativa.
         reinforcement_status: { type: string, enum: [NONE, PROCESSING, READY, FAILED] }
+        content_ready:
+          type: boolean
+          default: true
+          description: false mientras el material y el quiz de la sesión aún se generan.
         last_result:
           description: >-
             Último test enviado (solo en `Plan.sessions`; null si nunca se envió).

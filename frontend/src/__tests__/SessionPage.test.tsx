@@ -873,6 +873,24 @@ describe("SessionPage", () => {
       );
     });
 
+    it("does not offer Siguiente sesión in legacy flow while next session is not content_ready", async () => {
+      const summary = await finishQuiz({
+        session: topicSession,
+        plan: {
+          ...plan,
+          status: "PROCESSING",
+          topics: [topic],
+          sessions: [
+            makeSessionSummary({ id: 5, order_index: 0, topic_name: "Algoritmos", content_ready: true }),
+            makeSessionSummary({ id: 6, order_index: 1, topic_name: "Grafos", content_ready: false }),
+          ],
+        },
+      });
+
+      expect(within(summary).queryByRole("link", { name: "Siguiente sesión" })).not.toBeInTheDocument();
+      expect(within(summary).getByRole("link", { name: "Ver plan" })).toHaveAttribute("href", "/plan/9");
+    });
+
     it("video chips use youtube search urls", async () => {
       const summary = await finishQuiz({ session: topicSession });
 
@@ -1007,6 +1025,38 @@ describe("SessionPage", () => {
 
       expect(screen.queryByRole("button", { name: "Registrar un nuevo intento" })).not.toBeInTheDocument();
       expect(await screen.findByText("¿Qué mide Big O?")).toBeInTheDocument();
+    });
+
+    it("shows Preparando esta sesión… when content_ready is false and auto-refetches once ready", async () => {
+      const getSession = vi
+        .spyOn(api, "getSession")
+        .mockResolvedValueOnce({ ...session, content_ready: false })
+        .mockResolvedValueOnce({ ...session, content_ready: true });
+      vi.spyOn(api, "getPlan").mockResolvedValue({
+        ...plan,
+        status: "PROCESSING",
+        sessions: [makeSessionSummary({ id: 5, order_index: 0, topic_name: "Algoritmos", content_ready: true })],
+      });
+      vi.spyOn(adaptiveLearningApi, "getLearningMode").mockResolvedValue({
+        content_version: 1,
+      });
+      vi.spyOn(api, "getQuiz").mockResolvedValue(quiz);
+      vi.spyOn(api, "getAssistantHistory").mockResolvedValue({ messages: [], remaining: 3 });
+
+      const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      render(
+        <QueryClientProvider client={queryClient}>
+          <MemoryRouter initialEntries={["/session/5"]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+            <Routes>
+              <Route path="/session/:sessionId" element={<SessionPage />} />
+            </Routes>
+          </MemoryRouter>
+        </QueryClientProvider>,
+      );
+
+      expect(await screen.findByRole("status", { name: "Preparando esta sesión…" })).toBeInTheDocument();
+      await waitFor(() => expect(getSession).toHaveBeenCalledTimes(2));
+      expect(await screen.findByRole("button", { name: "Empezar" })).toBeInTheDocument();
     });
   });
 });

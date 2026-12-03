@@ -85,6 +85,14 @@ class Session(TimestampMixin, Base):
         """The latest graded attempt, or None if the test was never submitted."""
         return self.quiz_results[0] if self.quiz_results else None
 
+    @property
+    def content_ready(self) -> bool:
+        if self.material is None:
+            return False
+        if self.plan is not None and self.plan.content_version == 2:
+            return self.material.lesson_blocks is not None
+        return True
+
 
 class SessionMaterial(Base):
     __tablename__ = "session_materials"

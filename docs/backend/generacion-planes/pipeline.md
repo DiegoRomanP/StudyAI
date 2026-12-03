@@ -31,10 +31,29 @@ update `FlashcardReview` rows. Ruta adaptativa: [../estudio/ruta-adaptativa-y-re
 
 A plan makes **`2 + N`** LLM calls (N = session count), not `2 + 2N`: step 5 used to be two calls
 (`content_gen` then `quiz_gen`) merged into `session_content` because that per-session multiplier is what
-exhausts a rate-limited free-tier provider's budget fastest. The merged prompt asks for **exactly**
-`config.flashcards`/`config.multiple_choice` (from the goal's `SessionConfig`) instead of a hardcoded
-"5 and 5" truncated client-side (that silently under-delivered for `MemorizationStrategy`, which wants 8
-flashcards). Presupuestos, reintento y ritmo: [../llm/transporte-y-errores.md](../llm/transporte-y-errores.md).
+exhausts a rate-limited free-tier provider's budget fastest. Incremental/progressive generation keeps **`2 + N`**
+intact — each session commits right after its single `session_content` call without adding extra calls or
+splitting the prompt. The merged prompt asks for **exactly** `config.flashcards`/`config.multiple_choice`
+(from the goal's `SessionConfig`) instead of a hardcoded "5 and 5" truncated client-side (that silently
+under-delivered for `MemorizationStrategy`, which wants 8 flashcards). Presupuestos, reintento y ritmo:
+[../llm/transporte-y-errores.md](../llm/transporte-y-errores.md).
+
+## Generación progresiva, ritmo y `content_ready`
+
+- **Pacing antes de la siguiente llamada (`_needs_pace`)**: `_Generator._llm_call` initializes
+  `self._needs_pace = False` and sets it to `True` on the first call, so `_pace()` (`time.sleep` of
+  `LLM_REQUEST_PACING_SECONDS` when `requires_request_pacing` is true) runs **before** each subsequent LLM
+  call (and via `before_retry=self._pace`) instead of sleeping after the final call.
+- **`content_ready` calculado al leer (sin columna en BD ni nuevo `PlanStatus`)**: `PlanStatus` stays
+  `PROCESSING` → `READY`/`FAILED`, and `Session.content_ready` (`app/models/session.py`) is a read-time
+  `@property`: `False` when `material is None`, and for `content_version == 2` also requires
+  `material.lesson_blocks is not None`. `PlanRepository` (`find_by_id`, `list_for_user`) avoids N+1 queries
+  and heavy text loads via `selectinload(Plan.sessions).selectinload(StudySession.material).load_only(id, session_id, lesson_blocks)`.
+- **Guardas `409 CONTENT_NOT_READY`**: while a plan is `PROCESSING` (or `FAILED` mid-way), sessions with
+  `material is None` expose `content_ready: false`. `SessionService.complete_session`
+  (`POST /sessions/{id}/complete`) and `AssistantService.ask` (`POST /assistant/ask`) reject requests with
+  `409` (`ConflictError`, code `CONTENT_NOT_READY`) until the session's material exists (matching the v2
+  adaptive guards).
 
 ## Generación reanudable, con commit tras cada paso
 
