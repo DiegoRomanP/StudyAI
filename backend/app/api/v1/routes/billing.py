@@ -25,7 +25,7 @@ def _billing(db: Session = Depends(get_db), gateway: PaymentGateway = Depends(ge
 
 def _require_fake_outside_production() -> None:
     s = get_settings()
-    if s.PAYMENT_GATEWAY != "fake" or s.APP_ENV == "production":
+    if s.PAYMENT_GATEWAY != "fake" or not s.allows_dev_fallbacks:
         raise NotFoundError("No encontrado.")
 
 

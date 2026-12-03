@@ -12,7 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api.v1.router import api_router
-from app.core.config import get_settings
+from app.core.config import DEFAULT_SECRET_KEY, get_settings
 from app.core.exceptions import (
     AuthenticationError,
     ConflictError,
@@ -44,6 +44,8 @@ logger = get_logger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     configure_logging()
+    if get_settings().SECRET_KEY == DEFAULT_SECRET_KEY:
+        logger.warning("SECRET_KEY is the default value: stored API keys are encrypted with a public key; set a random SECRET_KEY.")
     init_db()
     # Background tasks die with the process (reload, crash): nothing would ever finish them.
     with SessionLocal() as db:
