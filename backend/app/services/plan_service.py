@@ -551,11 +551,7 @@ class _Generator:
             strategy_type = GoalType(plan.generation_goal_type)
         strategy = GoalStrategyFactory.create(strategy_type)
         config = strategy.get_session_config()
-        document_ids = (
-            plan.document_ids
-            if plan.content_version == 2
-            else plan.document_ids or None
-        )
+        document_ids = list(DocumentRepository(self.db).find_for_user(plan.user_id, plan.document_ids or []))
 
         # Relationships are not refreshed when rows are added, so work on local lists.
         topics = list(plan.topics)
@@ -567,7 +563,7 @@ class _Generator:
                 self.retriever.retrieve_texts(
                     goal_text or goal.title, top_k=8, document_ids=document_ids
                 )
-                if plan.content_version != 2 or document_ids
+                if document_ids
                 else []
             )
             keywords = extract_keywords("\n".join(chunks), limit=8)

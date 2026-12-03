@@ -80,12 +80,13 @@ class VectorStore:
         top_k: int = 5,
         filter_document_ids: list[int] | None = None,
     ) -> list[dict]:
+        if not filter_document_ids:
+            return []
         if self._collection is not None:
-            where = None
-            if filter_document_ids:
-                where = {"document_id": {"$in": list(filter_document_ids)}}
             result = self._collection.query(
-                query_embeddings=[embedding], n_results=top_k, where=where
+                query_embeddings=[embedding],
+                n_results=top_k,
+                where={"document_id": {"$in": list(filter_document_ids)}},
             )
             docs = (result.get("documents") or [[]])[0]
             metas = (result.get("metadatas") or [[]])[0]
@@ -138,10 +139,10 @@ class _InMemoryStore:
     def query(
         self, embedding: list[float], top_k: int, filter_document_ids: list[int] | None
     ) -> list[dict]:
-        allowed = set(filter_document_ids) if filter_document_ids else None
+        allowed = set(filter_document_ids or ())
         scored: list[tuple[float, dict]] = []
         for item in self._items:
-            if allowed is not None and item["metadata"].get("document_id") not in allowed:
+            if item["metadata"].get("document_id") not in allowed:
                 continue
             similarity = _cosine(embedding, item["embedding"])
             scored.append((similarity, item))
@@ -234,12 +235,11 @@ class _PgVectorStore:
     def query(
         self, embedding: list[float], top_k: int, filter_document_ids: list[int] | None
     ) -> list[dict]:
-        where = "WHERE document_id = ANY(:ids) " if filter_document_ids else ""
         with self._engine.connect() as conn:
             result = conn.execute(
                 self._text(
                     "SELECT text, metadata, embedding <=> CAST(:q AS vector) AS distance "
-                    f"FROM document_chunks {where}ORDER BY distance LIMIT :k"
+                    "FROM document_chunks WHERE document_id = ANY(:ids) ORDER BY distance LIMIT :k"
                 ),
                 {"q": _vector_literal(embedding), "k": top_k, "ids": list(filter_document_ids or [])},
             )

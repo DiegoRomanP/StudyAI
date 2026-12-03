@@ -111,3 +111,37 @@ def test_b_lists_and_dashboard_are_empty(world):
     # A's data is intact after all the failed attempts above (runs last: DELETE routes ran as B).
     assert client.get(f"/plans/{ids['plan']}", headers={"X-Test-User": "a"}).status_code == 200
     assert client.get(f"/documents/{ids['doc']}", headers={"X-Test-User": "a"}).status_code == 200
+
+
+def test_a_plan_never_reads_chunks_of_a_document_it_does_not_own(world, monkeypatch):
+    from app.models.plan import Plan
+    from app.rag.retriever import Retriever
+    from app.services import plan_service
+
+    client, ids = world
+
+    def as_user(name):
+        return lambda method, url, **kw: client.request(method, url, headers={"X-Test-User": name}, **kw)
+
+    a = as_user("a")
+    foreign_doc = indexed_doc_as(as_user("b"))
+    queued: list[int] = []
+    monkeypatch.setattr("app.api.v1.routes.plans.generate_plan_task", queued.append)
+    goal_id = a("POST", "/goals", json={"goal_type": "LEARNING", "title": "Ajeno"}).json()["id"]
+    new_plan = a("POST", "/plans/generate", json={"goal_id": goal_id, "document_ids": [ids["doc"]]}).json()["id"]
+    with SessionLocal() as db:
+        for plan_id in (ids["plan"], new_plan):
+            db.get(Plan, plan_id).document_ids = [ids["doc"], foreign_doc]
+        db.commit()
+    seen: list[list[int]] = []
+
+    def spy(self, query, top_k=5, document_ids=None):
+        seen.append(sorted(document_ids or []))
+        return []
+
+    monkeypatch.setattr(Retriever, "retrieve_texts", spy)
+    a("POST", f"/sessions/{ids['session']}/assistant", json={"message": "hola"})
+    plan_service.generate_plan_task(queued[0])
+
+    assert len(seen) > 1
+    assert all(document_ids == [ids["doc"]] for document_ids in seen)

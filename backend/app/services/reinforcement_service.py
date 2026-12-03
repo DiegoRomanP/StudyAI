@@ -40,6 +40,7 @@ from app.models.session import SessionKind, SessionStatus
 from app.pedagogy.contracts import PedagogySnapshot
 from app.rag.retriever import Retriever
 from app.repositories.adaptive_content_repository import AdaptiveContentRepository
+from app.repositories.document_repository import DocumentRepository
 from app.services.adaptive_content_builder import AdaptiveBuiltContent, build_adaptive_session_content
 from app.services.adaptive_learning_service import AdaptiveLearningService
 from app.services.ai_charge import AiCharge, charge_reinforcement_credit, refund_charge
@@ -272,9 +273,10 @@ def _generate_adaptive_content(
     if not isinstance(snapshot, PedagogySnapshot):
         raise _NOT_AVAILABLE
     points = session.review_points or []
+    document_ids = list(DocumentRepository(db).find_for_user(plan.user_id, plan.document_ids or []))
     chunks = Retriever().retrieve_texts(
-        session.topic_name, top_k=4, document_ids=plan.document_ids
-    ) if plan.document_ids else []
+        session.topic_name, top_k=4, document_ids=document_ids
+    ) if document_ids else []
     sources = adaptive_session_content.index_source_chunks(chunks)
     allow_visual = get_settings().VISUALS_PER_PLAN > 0 and snapshot.visual_fit != "none"
 
