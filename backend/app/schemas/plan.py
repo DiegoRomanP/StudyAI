@@ -101,6 +101,7 @@ class SessionSummary(BaseModel):
     topic_id: int | None = None
     scheduled_date: date | None = None
     reinforcement_status: str = "NONE"
+    content_ready: bool = True
     last_result: LastResultSummary | None = None
 
 
