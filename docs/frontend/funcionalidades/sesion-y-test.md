@@ -1,7 +1,8 @@
 # Sesión de estudio, test, refuerzo y asistente
 
 > **Leer antes de** tocar `SessionPage`, `QuizPhase`, `AdaptiveAssessment`, `ChoiceOptions`,
-> `SessionTimeline`, `AnswerReview`, `AssistantPanel`, `VisualPlayer` o `explainers/`.
+> `SessionTimeline`, `AnswerReview`, `SessionResult`, `AdaptiveAssessmentResult`, `AssistantPanel`,
+> `VisualPlayer`, `explainers/` o `AppShell` (`chrome="focus"`).
 > Backend: [ruta adaptativa](../../backend/estudio/ruta-adaptativa-y-refuerzo.md),
 > [v2](../../backend/generacion-planes/contenido-adaptativo-v2.md), [asistente](../../backend/estudio/asistente.md).
 
@@ -26,6 +27,22 @@ completada → `?fase=resultado` (último resultado + `AnswerReview`, de `GET /s
 `?reintento=1` (reintento ya confirmado, `QuizPhase` no vuelve a preguntar). Las filas completadas muestran
 `SessionSummary.last_result` (`correct`/`total` cuentan solo opción múltiple, derivados de `detail`) con
 `lib/timeAgo.ts`.
+
+## Barra de acciones en resultados
+
+- `AppShell` (`chrome="focus"`, usado en `/session/:sessionId`) aplica `overflow-x-clip` en `#main-content` en
+  lugar de `overflow-x-hidden` para no crear un contenedor de scroll que rompa `position: sticky` dentro de las
+  vistas de sesión.
+- En `?fase=resultado`, `SessionPage` renderiza `ResultActionBar` (`<nav aria-label="Acciones del resultado">`,
+  `sticky top-0 z-20`, fondo `bg-glass` con `backdrop-blur-sm`) **nunca** durante la fase `study`:
+  - **Flujo v2 (`AdaptiveSessionFlow`, `phase !== "study" && showResult`)**: botón de salida `X`
+    (`aria-label="Salir de la sesión"`), «Volver al material» (`setPhase("study")`) y acción primaria
+    «Continuar en el plan» hacia `/plan/:planId` (con fallback a `/plan` mediante `getPlanPath`).
+  - **Flujo v1 (`LegacySessionFlow`, `phase === "stats"`)**: botón `X` y acción secundaria «Volver al plan»
+    hacia `/plan/:planId` (fallback `/plan`).
+- Los encabezados que reciben foco al mostrar resultados (`#adaptive-results-title` en
+  `AdaptiveAssessmentResult` y `#session-result-title` en `SessionResult`) usan `scroll-mt-20` (WCAG 2.4.11)
+  para que la barra fija no los oculte al desplazar la vista.
 
 ## Refuerzo
 
