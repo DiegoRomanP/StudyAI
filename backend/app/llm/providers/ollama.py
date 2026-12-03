@@ -66,6 +66,7 @@ class OllamaDefinition(ProviderDefinition):
             requires_request_pacing=False,
             request_profile=self.request_profile(model),
             provider=self.meta.provider.value,
+            allow_private_peers=True,
         )
 
     def list_models(self) -> list[OllamaModel]:
