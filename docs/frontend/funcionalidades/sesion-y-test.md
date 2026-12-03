@@ -18,6 +18,14 @@
   borran al enviar con éxito); `QuizPhase` retoma en la primera sin responder.
 - 409 `QUIZ_OUTDATED` (un refuerzo reemplazó preguntas): recargar el quiz y conservar las respuestas que
   sigan aplicando.
+- **Evaluación v2 con texto abierto y corrección IA (`AdaptiveAssessment` / `AdaptiveAssessmentResult`)**:
+  en sesiones v2 se eliminan el revelado de flashcards, la autoevaluación 0–5 y `VisitReflection`; en su
+  lugar las preguntas abiertas (`short_answer`, `essay`, `step_by_step`, `rubric`) recogen texto libre y
+  se envían juntas. Mientras dura la petición, el botón de envío entra en estado pendiente bloqueado con
+  «Corrigiendo tus respuestas con IA…». En el resultado, cada respuesta evaluada por IA muestra su
+  puntuación, el feedback formateado con `SafeMarkdown`, el desglose por criterio (`criterion_grades`),
+  los puntos a reforzar (`weak_points`) y, cuando `simulated` es verdadero (modo demo), el badge
+  «Evaluación simulada (modo demo)».
 
 ## Panel de sesiones
 

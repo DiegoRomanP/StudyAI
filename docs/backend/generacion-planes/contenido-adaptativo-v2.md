@@ -12,16 +12,24 @@ values. The merged content call validates lesson and assessment together before 
 Real models rarely return a fully valid v2 payload, so optional or per-item parts **degrade instead of
 failing the session** (`adaptive_content_builder.py`, logged as warnings): unverifiable citations, feedback
 and stimuli are dropped, and invalid questions are dropped (up to `multiple_choice` published). Coverage of
-every objective, one objective question, the profile's lesson kinds and the flashcard count stay
-mandatory. Topic objectives cap at 3 and an out-of-profile `bloom_target` becomes `understand`. Quiz
-flashcards retain integer IDs for SM-2. Other v2 questions and their keys live in the versioned adaptive
-payload. Las preguntas se anclan en el material de la misma llamada.
+every objective, one objective question, and the profile's lesson kinds stay mandatory. V2 sessions replace
+self-rated flashcards with open-text questions (`short_answer`, `essay`, `step_by_step`, `rubric` con
+`rubric_criteria` y `exemplar`) generadas dentro de la misma llamada `2 + N`. Legacy `FLASHCARD` rows in v2
+sessions se proyectan en `_legacy_question_projection` como `short_answer` con `grading_mode="formative"`.
+Other v2 questions and their keys live in the versioned adaptive payload. Las preguntas se anclan en el
+material de la misma llamada.
 
 The client reads `/sessions/{id}/learning-mode` before choosing a lesson or quiz endpoint. V2 assessment
-reads project public DTOs and **omit answer keys and grounded feedback**. Submission claims the session
-before the quiz, validates the revision and persists the result in the same transaction as the completion
-effects. An equivalent replay returns the saved result. Only objective items contribute to the v2 score
-and mastery.
+reads project public DTOs and **omit answer keys, `exemplar`, and grounded feedback**. Submission validates
+the revision and applies an atomic state guard `open -> grading -> submitted` (`claim_adaptive_grading` /
+`claim_adaptive_submission` en `QuizRepository`): if open answers are present, it claims `grading` (returning
+409 `ASSESSMENT_GRADING_IN_PROGRESS` on concurrent submits), grades all open answers in one batch via
+`AssessmentAIGrader.grade_batch` (`assessment_grading`), rolls back to `open` (`rollback_adaptive_grading`)
+on error, and persists the result and `session.completed` effects in a single transaction. At startup
+(`main.py`), `recover_interrupted_grading()` resets any `grading` rows interrupted by a restart back to
+`open`. `POST /quizzes/{quiz_id}/assessment-v2/submit` is rate-limited (`rate_limit("assessment_submit", 30, 3600)`
+— 30/h per user in `saas`). An equivalent replay returns the saved result. Objective items and AI-graded
+open answers contribute to the v2 score and mastery.
 
 Reinforcement generates a replacement against the stored profile and goal strategy. The v2 job checks its
 run token before publishing. Publishing keeps the quiz ID and opens a new assessment revision.
