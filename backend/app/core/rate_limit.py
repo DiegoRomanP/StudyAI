@@ -7,6 +7,7 @@ The client IP is ``request.client.host``: behind Caddy, uvicorn's ``--proxy-head
 
 from __future__ import annotations
 
+import ipaddress
 import math
 import threading
 import time
@@ -61,8 +62,24 @@ def _active() -> bool:
     return settings.is_saas and settings.RATE_LIMIT_ENABLED
 
 
-def _client_ip(request: Request) -> str:
-    return request.client.host if request.client else "unknown"
+def ip_key(host: str | None) -> str:
+    """IPv4 as is (also IPv4-mapped IPv6); IPv6 grouped by /64, the smallest block one client usually gets."""
+    if not host:
+        return "unknown"
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return host
+    if ip.version == 4:
+        return str(ip)
+    if ip.ipv4_mapped:
+        return str(ip.ipv4_mapped)
+    return str(ipaddress.ip_network(f"{ip}/64", strict=False))
+
+
+def limit_ip(bucket: str, host: str | None, limit: int, window_seconds: int) -> None:
+    if _active():
+        limiter.hit(bucket, f"ip:{ip_key(host)}", limit=limit, window_seconds=window_seconds)
 
 
 def rate_limit(bucket: str, limit: int, window_seconds: int) -> Callable[..., None]:
@@ -79,7 +96,6 @@ def rate_limit_by_ip(bucket: str, limit: int, window_seconds: int) -> Callable[.
     """Same, keyed by client IP: for public endpoints with no user."""
 
     def dependency(request: Request) -> None:
-        if _active():
-            limiter.hit(bucket, f"ip:{_client_ip(request)}", limit=limit, window_seconds=window_seconds)
+        limit_ip(bucket, request.client.host if request.client else None, limit, window_seconds)
 
     return dependency

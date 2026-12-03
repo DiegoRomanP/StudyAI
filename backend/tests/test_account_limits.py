@@ -149,3 +149,25 @@ def test_pdf_over_the_page_limit_is_rejected(client, monkeypatch):
 
     assert response.status_code == 400
     assert "2 páginas" in response.json()["detail"]
+
+
+@pytest.mark.parametrize(
+    ("email", "disposable"),
+    [("a@mailinator.com", True), ("a@x.mailinator.com", True), ("a@Deep.Sub.YOPMAIL.com.", True),
+     ("a@mail.tm", True), ("a@notmailinator.com", False), ("a@gmail.com", False)],
+)
+def test_disposable_domains_cover_subdomains(email, disposable):
+    from app.core.disposable_domains import is_disposable_email
+
+    assert is_disposable_email(email) is disposable
+
+
+@pytest.mark.parametrize(
+    ("host", "key"),
+    [("203.0.113.7", "203.0.113.7"), ("::ffff:203.0.113.7", "203.0.113.7"),
+     ("2001:db8:1:2:aaaa::1", "2001:db8:1:2::/64"), ("testclient", "testclient"), (None, "unknown")],
+)
+def test_ip_key_groups_ipv6_by_64(host, key):
+    from app.core.rate_limit import ip_key
+
+    assert ip_key(host) == key
