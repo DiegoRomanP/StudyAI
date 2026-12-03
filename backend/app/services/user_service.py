@@ -17,6 +17,7 @@ from app.repositories.user_repository import UserRepository
 from app.services.credit_service import CreditService
 
 SIGNUP_BONUS_CREDITS = 3
+NEW_ACCOUNTS_PER_IP_PER_DAY = 3
 
 
 def on_user_created(db: Session, user: User) -> None:
@@ -33,7 +34,7 @@ def on_user_created(db: Session, user: User) -> None:
     )
 
 
-def get_or_create_supabase_user(db: Session, claims: AuthClaims) -> User:
+def get_or_create_supabase_user(db: Session, claims: AuthClaims, client_host: str | None = None) -> User:
     repo = UserRepository(db)
     user = repo.find_by_supabase_id(claims.sub)
     if user is not None:
@@ -43,6 +44,9 @@ def get_or_create_supabase_user(db: Session, claims: AuthClaims) -> User:
         if owner.supabase_user_id == claims.sub:  # a concurrent first request created it just now
             return owner
         raise ConflictError("Ese correo ya pertenece a otra cuenta.", "AUTH_EMAIL_CONFLICT")
+    from app.core.rate_limit import limit_ip  # lazy: rate_limit imports api.deps, which imports this module
+
+    limit_ip("new_account", client_host, NEW_ACCOUNTS_PER_IP_PER_DAY, 86400)
     user = User(email=claims.email, supabase_user_id=claims.sub, email_verified_at=datetime.now(timezone.utc))
     try:
         repo.save(user)

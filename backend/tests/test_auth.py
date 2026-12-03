@@ -20,6 +20,8 @@ import main
 from app.api.deps import get_token_verifier
 from app.core.auth import AuthClaims, SupabaseTokenVerifier
 from app.core.config import get_settings
+from app.core.exceptions import AuthenticationError, RateLimitError
+from app.core.rate_limit import limiter
 from app.db.session import SessionLocal
 from app.models.user import User
 from app.repositories.user_repository import UserRepository
@@ -30,17 +32,21 @@ KEY = ec.generate_private_key(ec.SECP256R1())
 
 
 class FakeJwkClient:
-    def get_signing_key_from_jwt(self, token: str):
-        return SimpleNamespace(key=KEY.public_key())
+    def __init__(self) -> None:
+        self.refetches = 0
+
+    def get_signing_keys(self, refresh: bool = False):
+        self.refetches += refresh
+        return [SimpleNamespace(key_id="k1", key=KEY.public_key())]
 
 
-def make_token(*, key=KEY, **overrides) -> str:
+def make_token(*, key=KEY, kid="k1", **overrides) -> str:
     claims = {
         "sub": str(uuid.uuid4()), "email": f"{uuid.uuid4().hex[:8]}@example.com", "aud": "authenticated",
         "iss": ISSUER, "exp": int(time.time()) + 600,
     }
     claims.update(overrides)
-    return jwt.encode(claims, key, algorithm="ES256")
+    return jwt.encode(claims, key, algorithm="ES256", headers={"kid": kid})
 
 
 @pytest.fixture
@@ -148,3 +154,56 @@ def test_demo_mode_unchanged():
         assert get_settings().AUTH_MODE == "demo"
         assert c.get("/goals").status_code == 200
         assert c.get("/config").json()["auth_mode"] == "demo"
+
+
+def test_unknown_kid_refetches_the_jwks_at_most_once_per_30s():
+    now = [1000.0]
+    fake = FakeJwkClient()
+    verifier = SupabaseTokenVerifier(
+        jwks_url="https://x/jwks", issuer=ISSUER, audience="authenticated", jwk_client=fake, clock=lambda: now[0]
+    )
+
+    def rejected(kid: str) -> bool:
+        with pytest.raises(AuthenticationError) as exc:
+            verifier.verify(make_token(kid=kid))
+        return exc.value.code == "AUTH_INVALID_TOKEN"
+
+    assert rejected("x") and fake.refetches == 1
+    for kid in ("y", "z", "x"):
+        assert rejected(kid)
+    assert fake.refetches == 1
+    now[0] += 31
+    assert rejected("x") and fake.refetches == 1
+    assert rejected("w") and fake.refetches == 2
+    assert verifier.verify(make_token(sub="ok", email="kid@example.com")).sub == "ok"
+
+
+@pytest.fixture
+def saas_limited(monkeypatch):
+    monkeypatch.setattr(get_settings(), "DEPLOYMENT_MODE", "saas")
+    monkeypatch.setattr(get_settings(), "RATE_LIMIT_ENABLED", True)
+    limiter.clear()
+    yield
+    limiter.clear()
+
+
+def test_fourth_new_account_from_one_ip_is_429_but_existing_users_still_sign_in(client, saas_limited):
+    first = make_token()
+    assert client.get("/goals", headers=auth(first)).status_code == 200
+    for _ in range(2):
+        assert client.get("/goals", headers=auth(make_token())).status_code == 200
+    r = client.get("/goals", headers=auth(make_token()))
+    assert r.status_code == 429 and r.json()["code"] == "RATE_LIMITED"
+    assert client.get("/goals", headers=auth(first)).status_code == 200
+
+
+def test_new_accounts_from_the_same_ipv6_64_share_the_quota(saas_limited):
+    def claims() -> AuthClaims:
+        return AuthClaims(sub=f"sub-{uuid.uuid4().hex}", email=f"{uuid.uuid4().hex[:8]}@example.com")
+
+    with SessionLocal() as db:
+        for host in ("2001:db8:1:2::1", "2001:db8:1:2::2", "2001:db8:1:2:ffff::3"):
+            get_or_create_supabase_user(db, claims(), client_host=host)
+        with pytest.raises(RateLimitError):
+            get_or_create_supabase_user(db, claims(), client_host="2001:db8:1:2:abcd::9")
+        assert get_or_create_supabase_user(db, claims(), client_host="2001:db8:1:3::1").id

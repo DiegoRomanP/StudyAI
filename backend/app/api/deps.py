@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 
-from fastapi import Depends
+from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
@@ -37,6 +37,7 @@ def get_token_verifier() -> SupabaseTokenVerifier:
 
 
 def get_current_user(
+    request: Request,
     creds: HTTPAuthorizationCredentials | None = Depends(_bearer),
     db: Session = Depends(get_db),
     verifier: SupabaseTokenVerifier = Depends(get_token_verifier),
@@ -44,7 +45,8 @@ def get_current_user(
     if get_settings().AUTH_MODE == "supabase":
         if creds is None:
             raise AuthenticationError("Inicia sesión para continuar.", "AUTH_REQUIRED")
-        return get_or_create_supabase_user(db, verifier.verify(creds.credentials))
+        host = request.client.host if request.client else None
+        return get_or_create_supabase_user(db, verifier.verify(creds.credentials), client_host=host)
     user = db.get(User, DEFAULT_USER_ID)
     if user is None:
         # Self-heal in case the seed was skipped.
