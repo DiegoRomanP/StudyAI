@@ -30,7 +30,8 @@ app se comporta como siempre (demo / autoalojado): `RequireAuth` renderiza al in
 - `lib/supabase.ts` (cliente o `null`), `hooks/useAuth.ts` (`session`, `user`, `loading`, `signOut`),
   `components/auth/RequireAuth.tsx` (envuelve `AppLayout`; sin sesión → `/login?next=…`) y
   `components/auth/AuthLayout.tsx` (marco de las páginas públicas `/login`, `/registro`, `/recuperar`,
-  `/restablecer`). `lib/authErrors.ts`: mensajes en español y `safeNext` (solo rutas internas).
+  `/restablecer`). `lib/authErrors.ts`: mensajes en español y `safeNext` (solo rutas internas: rechaza `\` y caracteres de
+  control, resuelve `next` con `new URL(next, origin)` y solo acepta el mismo origin; si no, `/inicio`).
 - **T6**: el interceptor de `apiClient` pide `supabase.auth.getSession()` en **cada** petición y manda
   `Authorization: Bearer`; el token no se guarda en variables. Un 401 con `AUTH_REQUIRED` /
   `AUTH_INVALID_TOKEN` redirige a `/login?next=…`.

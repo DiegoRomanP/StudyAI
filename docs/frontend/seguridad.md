@@ -25,3 +25,6 @@
 - **Ayuda de IA**: comandos de Ollama y fuentes de claves viven en `lib/aiSetupHelp.ts` como texto y URLs
   fijos, nunca generados por el LLM.
 - **Claves**: el navegador nunca recibe una clave; solo `key_preview`.
+- **Redirección tras login** (`?next=`): solo pasa por `safeNext` (`lib/authErrors.ts`), que resuelve contra
+  `window.location.origin` y descarta otro origin, `\` y caracteres de control (open redirect como
+  `/\evil.com`). No navegues a un `next` sin pasar por él.

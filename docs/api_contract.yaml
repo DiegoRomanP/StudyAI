@@ -12,8 +12,10 @@ info:
     exige `Authorization: Bearer <JWT de Supabase>` y puede responder 401
     `AUTH_REQUIRED` (sin token), 401 `AUTH_INVALID_TOKEN` (token inválido o
     vencido) y 409 `AUTH_EMAIL_CONFLICT` (el correo ya pertenece a otra
-    cuenta); ver `components.responses`. Con AUTH_MODE=demo no hay cabecera y
-    el usuario es siempre el demo.
+    cuenta); ver `components.responses`. La primera petición autenticada de un
+    `sub` nuevo crea la cuenta y, en saas, puede responder 429 `RATE_LIMITED`
+    (más de 3 altas nuevas por IP y día; IPv6 agrupada por /64). Con
+    AUTH_MODE=demo no hay cabecera y el usuario es siempre el demo.
 servers:
   - url: http://localhost:8001
 
@@ -344,7 +346,7 @@ paths:
     post:
       summary: "Desarrollo: simula el pago aprobado de una orden (D10)"
       description: >-
-        Solo existe con `PAYMENT_GATEWAY=fake` y `APP_ENV` distinto de `production` (si no, 404).
+        Solo existe con `PAYMENT_GATEWAY=fake` y `APP_ENV` en `development`, `test` o `qa` (si no, 404).
         Recorre el mismo `BillingService.apply_payment` que el webhook: dos llamadas acreditan una vez.
       parameters:
         - { name: order_id, in: path, required: true, schema: { type: integer } }
@@ -586,8 +588,9 @@ paths:
       parameters:
         - { name: plan_id, in: path, required: true, schema: { type: integer } }
       responses:
-        "204": { description: Eliminado }
+        "204": { description: "Eliminado. Si estaba generándose, lo gastado (uso gratis o crédito) no se devuelve." }
         "404": { description: Plan no encontrado }
+        "429": { description: "Solo saas: RATE_LIMITED con Retry-After (20/hora por usuario, ver components/responses/RateLimited)" }
 
   /sessions/{session_id}:
     get:
@@ -734,7 +737,9 @@ paths:
   /sessions/{session_id}/reinforcement/cancel:
     post:
       summary: Cancela un refuerzo en PROCESSING
-      description: El worker devuelve el uso gratis de la ejecución cancelada al descartar su resultado.
+      description: >-
+        Si la IA ya respondió, el uso (gratis o crédito) se queda gastado; solo se devuelve si la tarea aún
+        no había llamado a la IA o si el proveedor falla.
       parameters:
         - { name: session_id, in: path, required: true, schema: { type: integer } }
       responses:
@@ -744,15 +749,30 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/SessionDetail" }
         "404": { description: Sesión no encontrada }
+        "429": { description: "Solo saas: RATE_LIMITED con Retry-After (20/hora por usuario, ver components/responses/RateLimited)" }
 
   /sessions/{session_id}/complete:
     post:
       summary: Marca una sesión como completada
       parameters:
         - { name: session_id, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                flashcard_qualities:
+                  type: object
+                  description: >-
+                    question_id → calidad SM-2 (0–5). Solo cuentan los ids de preguntas del quiz de esta
+                    sesión; los demás se ignoran.
+                  additionalProperties: { type: integer, minimum: 0, maximum: 5 }
       responses:
         "200": { description: OK }
         "409": { description: CONTENT_VERSION_MISMATCH para contenido v2 }
+        "422": { description: "flashcard_qualities con una calidad fuera de 0–5, no entera o con clave no numérica" }
 
   /quizzes/{session_id}:
     get:
@@ -1076,7 +1096,7 @@ components:
     RateLimited:
       description: >-
         429 RATE_LIMITED (solo DEPLOYMENT_MODE=saas): demasiadas peticiones del mismo usuario (o IP en
-        rutas públicas) en la última hora. La cabecera `Retry-After` dice en cuántos segundos reintentar.
+        rutas públicas y altas de cuenta) en la ventana del cubo (una hora; un día para altas). La cabecera `Retry-After` dice en cuántos segundos reintentar.
       headers:
         Retry-After: { schema: { type: integer }, description: Segundos hasta poder reintentar }
       content:
@@ -1234,7 +1254,12 @@ components:
       properties:
         id: { type: integer }
         product_code: { type: string }
-        status: { type: string, enum: [pending, paid, failed, refunded] }
+        status:
+          type: string
+          enum: [pending, paid, failed, refunded]
+          description: >-
+            refunded = Mercado Pago reembolsó o contracargó el pago de una orden pagada; los créditos (o el
+            pase) se retiraron una vez, sin dejar saldo negativo.
         amount_cents: { type: integer }
         currency: { type: string, enum: [PEN] }
         created_at: { type: string, format: date-time }

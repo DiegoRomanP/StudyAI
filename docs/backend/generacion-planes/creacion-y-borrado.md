@@ -22,7 +22,11 @@ va por `charge_ledger_id`: ver [../pagos/creditos-y-cobros.md](../pagos/creditos
 `cascade="all, delete-orphan"` chain (`Plan` → `Session` → `Quiz` → `QuizQuestion`), and the SQLite FK
 cascade is inert (ver [../arquitectura/base-de-datos.md](../arquitectura/base-de-datos.md#sqlite)). The
 explicit bulk `delete(FlashcardReview)` matches the plan's question ids via a `Session`/`Quiz`/`QuizQuestion`
-join (it also covers review-session copies). It also deletes the plan's `assistant_messages`.
+join (it also covers review-session copies) and by the plan owner's `user_id`. It also deletes the plan's
+`assistant_messages`. Deleting a plan mid-generation keeps what it spent (no refund) and the route is
+rate-limited (`plan_delete`, 20/h per user; ver [../pagos/creditos-y-cobros.md](../pagos/creditos-y-cobros.md#cobro-y-reembolso)).
+Generation only retrieves from `plan.document_ids` that still belong to the owner (`find_for_user`); none
+left → no RAG context, never the whole index.
 
 ## Borrar una meta es soft delete y nunca toca sus planes
 

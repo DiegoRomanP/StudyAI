@@ -47,7 +47,7 @@ backend "real" pesado y un fallback en Python puro, elegido en `__init__`/llamad
 - `Chunker`: `RecursiveCharacterTextSplitter` de LangChain vs. splitter en Python puro.
 - `PDFProcessor`: `extract()` usa `pymupdf4llm` (Markdown con títulos/tablas, cada imagen escrita en
   `UPLOAD_DIR/assets/{document_id}`) y cae a texto plano PyMuPDF sin imágenes; ambos importados de forma
-  perezosa. Ver [documentos/ingesta-y-figuras.md](../documentos/ingesta-y-figuras.md).
+  perezosa y ejecutados en un subproceso aislado (`run_isolated`, con timeout y límite de memoria). Ver [documentos/ingesta-y-figuras.md](../documentos/ingesta-y-figuras.md).
 - `LLMProvider` (`app/llm/base.py`): proveedores reales (`AnthropicProvider`, `OpenAICompatibleProvider`,
   `OpenRouterProvider`, `NvidiaNimProvider`, agentes CLI) vs. `MockLLMProvider` (JSON falso,
   determinista y válido por `kind`). Nunca rompe el arranque ni con una clave mala (cae al mock con un
@@ -68,9 +68,22 @@ Antes de añadir lógica nueva, busca la existente (el mapa de abajo cubre lo qu
 | Cobrar/devolver 1 crédito (saas) | `app/services/credit_service.py` + `ai_charge.py` (ver [../pagos/creditos-y-cobros.md](../pagos/creditos-y-cobros.md)) |
 | Gastar/devolver un uso de la IA gratuita | `app/services/free_ai_quota.py` (`uses_free_ai`, ver [llm/resolucion-y-cuota-gratuita.md](../llm/resolucion-y-cuota-gratuita.md)) |
 | Registrar tokens/coste | `UsageRecorder` (`app/services/usage_recorder.py`) |
-| Limitar peticiones caras por usuario/IP (saas) | `rate_limit` / `rate_limit_by_ip` (`app/core/rate_limit.py`, ver [configuracion-y-despliegue.md](configuracion-y-despliegue.md#rate-limit-appcorerate_limitpy)) |
+| Limitar peticiones caras por usuario/IP (saas) | `rate_limit` / `rate_limit_by_ip` / `limit_ip` (`app/core/rate_limit.py`, ver [configuracion-y-despliegue.md](configuracion-y-despliegue.md#rate-limit-appcorerate_limitpy)) |
 | Errores de dominio con código | `StudyAIError`, `NotFoundError`, `ValidationError` (`app/core/`) |
-| Validar una URL saliente | `assert_safe_outbound_url` (`app/core/url_safety.py`) |
+| Validar una URL saliente o una IP | `assert_safe_outbound_url` / `is_public_ip` (`app/core/url_safety.py`) |
+| Ejecutar código sobre un archivo del usuario con timeout y límite de memoria | `run_isolated` (`app/processors/pdf_processor.py`) |
+| Filtrar `plan.document_ids` a los del dueño antes de RAG | `DocumentRepository(db).find_for_user(user_id, ids)` |
+| Limitar tareas de fondo concurrentes | `task_slots.run` (`app/core/task_slots.py`, ver abajo) |
 | Cifrar/enmascarar secretos | `encrypt_secret`/`decrypt_secret`/`mask_secret` (`app/core/security.py`) |
 | Leer configuración | `get_settings()` (`app/core/config.py`) |
 | Recuperar trabajos en segundo plano tras reinicio | `recover_interrupted_plans` / `recover_interrupted_reinforcements` |
+
+## Tareas de fondo (`core/task_slots.py`)
+
+El límite se aplica en las **rutas**, no en los services: `routes/documents.py` (subida), `routes/plans.py`
+(generar y reanudar) y `routes/sessions.py` (refuerzo) encolan `add_task(task_slots.run, user.id, tarea, ...)`
+en vez de la tarea directa. `TaskSlots.run` reserva uno de `BACKGROUND_TASK_SLOTS` (8) huecos globales y de
+`BACKGROUND_TASK_SLOTS_PER_USER` (2) por usuario. Sin hueco, la tarea **espera en cola** (no se rechaza): el
+documento/plan/refuerzo sigue en su estado de proceso, la espera no tiene sesión de BD abierta y ocupa un hilo
+del threadpool mientras espera. Como el rate limit, vive en memoria del proceso (válido con un solo worker).
+Una ruta nueva que lance trabajo de fondo debe encolarlo igual.

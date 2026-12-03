@@ -13,6 +13,11 @@ cp .env.example .env
 uvicorn main:app --reload --port 8001    # http://localhost:8001, Swagger at /docs
 ```
 
+`APP_ENV` vale `production` si no se define. En `self_hosted` da igual, pero un `.env` local con
+`DEPLOYMENT_MODE=saas` necesita `APP_ENV=development` (o `test`/`qa`): si no, arranca con la validación de
+producción y exige Mercado Pago, S3, Postgres, etc. (ver
+[arquitectura/configuracion-y-despliegue.md](arquitectura/configuracion-y-despliegue.md#validación-al-arrancar-saas--producción)).
+
 Tests:
 
 ```bash

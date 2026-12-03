@@ -4,9 +4,17 @@ Estado: H3 y H4 de `plans/SaaS_SinCredenciales.md`. Los pasos de la VM están en
 
 ## Empaquetado (`backend/Dockerfile`)
 
-- `python:3.14-slim` (la misma versión que usa el repo), usuario no root (uid 10001), instala
-  `requirements.txt` + `requirements-saas.txt` (sin RAG pesado: en SaaS el vector store es pgvector y,
+- `python:3.14-slim` fijada por digest (`@sha256:…`), usuario no root (uid 10001), instala
+  `requirements.lock` con `pip install --require-hashes --no-deps`: `requirements.txt` +
+  `requirements-saas.txt` resueltos con versiones exactas y hashes (sin RAG pesado: en SaaS el vector store es pgvector y,
   sin `sentence-transformers`, el embedder es el de hashing). Imagen ~518 MB (2026-12-01).
+- **Regenerar `requirements.lock`** tras tocar `requirements.txt` o `requirements-saas.txt` (el comando está
+  en su cabecera; se resuelve para `x86_64-manylinux_2_28`, la plataforma verificada de la VM):
+  ```bash
+  cd backend && uv pip compile requirements.txt requirements-saas.txt --generate-hashes \
+    --python-version 3.14 --python-platform x86_64-manylinux_2_28 -o requirements.lock
+  ```
+  Para actualizar la imagen base o Caddy, cambia el digest a mano (`docker buildx imagetools inspect <imagen>`).
 - PDF: `requirements-saas.txt` trae `pymupdf` y `pymupdf4llm<1` (AGPL-3.0 o licencia comercial; las 1.x+
   arrastran `onnxruntime` y la imagen subía a ~848 MB).
 - `HEALTHCHECK` contra `/health` (con `python`, la imagen no trae `curl`).
@@ -20,11 +28,13 @@ Estado: H3 y H4 de `plans/SaaS_SinCredenciales.md`. Los pasos de la VM están en
 
 ## Despliegue (`deploy/`)
 
-- `docker-compose.yml`: `api` (`env_file: /opt/studyai/.env`, solo expuesto a la red interna) y `caddy`
-  (80/443, HTTPS automático, volumen `caddy_data` para no repetir certificados).
+- `docker-compose.yml`: `api` (`env_file: /opt/studyai/.env`, `APP_ENV: production` fijado en
+  `environment`, que gana al `.env`; solo expuesto a la red interna) y `caddy` (imagen fijada por digest,
+  80/443, HTTPS automático, volumen `caddy_data` para no repetir certificados).
 - `Caddyfile`: `api.{$DOMAIN}` -> `api:8001`. `DOMAIN` sale del `.env` del servidor.
-- `deploy.sh usuario@host`: `rsync` sin `.env`, `/storage`, `/backend/storage`, `node_modules` ni
-  `frontend/` y `docker compose up -d --build` por ssh. El `.env` de producción vive solo en la VM. Las
+- `deploy.sh usuario@host`: `rsync` sin `.env`, `/storage`, `/backend/storage`, `*.db*` (SQLite y sus
+  `-wal`/`-shm`), `node_modules` ni `frontend/`, y por ssh `docker compose build --pull` seguido de
+  `up -d`. El `.env` de producción vive solo en la VM. Las
   exclusiones de datos van ancladas con `/` para no omitir el paquete `app/storage`
   (`tests/test_deploy_files.py`).
 - DNS `api` en modo "DNS only" (si no, Caddy no emite el certificado).
@@ -57,7 +67,8 @@ línea de React. Si cambia el dominio de la API o se añade un origen nuevo, edi
 
 Se ejecuta en cada PR y en `main`: `backend-sqlite` (`pytest -q`), `backend-postgres`
 (`pgvector/pgvector:pg17` + `TEST_DATABASE_URL`), `frontend` (`npm ci`, lint, test, build) y `audit`
-(`pip-audit` y `npm audit --audit-level=high`, no bloquea).
+(`pip-audit --require-hashes` sobre `requirements.lock`, **bloqueante**; `npm audit --audit-level=high`
+sigue sin bloquear).
 
 ## Pendiente
 

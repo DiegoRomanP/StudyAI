@@ -19,7 +19,8 @@ the pure `app/algorithms/adaptive_route.py` (mastery = moving average, Leitner b
 - `EventBus` de-duplicates handlers and runs each in a SAVEPOINT: a failing handler never loses the
   `QuizResult` or leaves a half-built review. `register_handlers()` may run many times in tests.
 - Review questions are copies keyed by `source_question_id`: SM-2 uses `source_question_id or id`, so a card
-  keeps one schedule. `delete_plan` already clears reviews by every question id of the plan.
+  keeps one schedule. Every `FlashcardReview` delete (plan delete, reinforcement publication) also filters by
+  `user_id`. `delete_plan` already clears reviews by every question id of the plan.
 - "Hoy" is UTC in the backend and local in the browser (±1 day near midnight, accepted).
 
 ## Refuerzo con IA
@@ -28,7 +29,9 @@ the pure `app/algorithms/adaptive_route.py` (mastery = moving average, Leitner b
 `NONE → PROCESSING → READY|FAILED` via conditional UPDATEs, so a double POST starts one task and spends one
 use. Cuota gratuita: ver [../llm/resolucion-y-cuota-gratuita.md](../llm/resolucion-y-cuota-gratuita.md);
 en `saas` cobra 1 crédito por intento (402 sin saldo, el estado vuelve a NONE; ver [../pagos/creditos-y-cobros.md](../pagos/creditos-y-cobros.md))
-(**only the background task refunds**). Same `session_content` kind and output budget as plan generation, so
+(**only the background task refunds**, and only when the provider fails or the task finds the session gone
+or no longer PROCESSING before calling the AI; a cancel after the AI answered keeps the use spent).
+`.../cancel` is rate-limited (`reinforce_cancel`, 20/h per user). Same `session_content` kind and output budget as plan generation, so
 model routing and the runtime report are unchanged. A reinforcement left PROCESSING by a restart is set to
 FAILED at startup (no refund). V2: ver [../generacion-planes/contenido-adaptativo-v2.md](../generacion-planes/contenido-adaptativo-v2.md).
 

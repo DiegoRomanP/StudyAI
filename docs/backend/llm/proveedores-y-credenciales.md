@@ -74,11 +74,16 @@ entries remain suggestions for generic providers; NVIDIA's curated registry is e
 an override for them. Anthropic historical overrides must fail with `LLM_UNSUPPORTED_CONFIGURATION` before
 the SDK is constructed, so the user can explicitly clear the stored value. For supported OpenAI-compatible
 providers it is a free-text override that ends up as the `base_url` of a real outbound `httpx.Client`.
-`app/core/url_safety.py::assert_safe_outbound_url` resolves the hostname and rejects
-private/loopback/link-local/reserved ranges (covers `169.254.169.254`) — called both at save time
+`app/core/url_safety.py::assert_safe_outbound_url` resolves the hostname and requires every address to
+pass `is_public_ip`: only `ip.is_global`, minus CGNAT `100.64.0.0/10` and NAT64 (`64:ff9b::/96`,
+`64:ff9b:1::/48`); an IPv6 with an embedded IPv4 (IPv4-mapped, 6to4, Teredo) fails if that IPv4 is not
+public. This covers RFC1918, loopback, link-local and `169.254.169.254`. It is called both at save time
 (`LLMSettingsService.upsert_credential`) and again right before use
-(`factory.build_provider_from_credential`), since DNS can resolve differently between the two. Never
-reintroduce a bare `startswith("http")` check.
+(`factory.build_provider_from_credential`), since DNS can resolve differently between the two. Because DNS
+can still change between that check and the connection, `OpenAICompatibleProvider` adds an httpx `response`
+event hook that reads the peer address of the socket actually used and raises `LLMError` if it is not
+public. Ollama passes `allow_private_peers=True` (it is local by design and has no custom `base_url`).
+Never reintroduce a bare `startswith("http")` check.
 
 ## Seguridad de claves
 

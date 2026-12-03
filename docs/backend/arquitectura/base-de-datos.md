@@ -49,16 +49,20 @@ servidor la tiene (la tabla `document_chunks` la crea el propio `_PgVectorStore`
 writes don't fail with "database is locked" while a generation commits; expect `studyai.db-wal`/`-shm`
 next to the database (git-ignored).
 
+`documents` lleva `sqlite_autoincrement` (`AUTOINCREMENT`): SQLite no reutiliza el id de un documento borrado,
+al que planes antiguos aún apuntan en `document_ids`. Solo afecta a tablas creadas de nuevo (`create_all`); una
+base SQLite existente conserva la tabla sin `AUTOINCREMENT` (no hay backfill). Postgres no cambia (secuencias).
+
 **`PRAGMA foreign_keys` stays off on purpose.** Consecuencia: **todo `ondelete="CASCADE"` del modelo es
 inerte en SQLite**. Cualquier fila que no sea hija en una cadena ORM `cascade="all, delete-orphan"` se
 borra **explícitamente** en el servicio. Casos actuales (mantenlos al tocar borrados):
 
 | Al borrar | Se borra explícitamente | Dónde |
 |---|---|---|
-| Un plan | `FlashcardReview` por los ids de pregunta del plan (join `Session`/`Quiz`/`QuizQuestion`) — si no, reseñas huérfanas inflan para siempre los repasos pendientes del dashboard | `PlanService.delete_plan` |
+| Un plan | `FlashcardReview` por los ids de pregunta del plan (join `Session`/`Quiz`/`QuizQuestion`) **y por `user_id` del dueño** — si no, reseñas huérfanas inflan para siempre los repasos pendientes del dashboard | `PlanService.delete_plan` |
 | Un plan | `assistant_messages` (sin FK a plan ni sesión) | `PlanService.delete_plan` |
 | Un documento | filas `DocumentAsset` y la carpeta `UPLOAD_DIR/assets/{id}` | `delete_document` |
-| Un plan | **nada** del ledger: `credit_ledger` es contable y sobrevive (enlace blando); un reembolso pendiente usa el id capturado por la tarea | `_refund_plan_use` |
+| Un plan | **nada** del ledger: `credit_ledger` es contable y sobrevive (enlace blando); borrado a mitad de generación no se reembolsa | `_refund_plan_use` |
 | Una meta | **nada**: es soft delete (ver [generacion-planes/creacion-y-borrado.md](../generacion-planes/creacion-y-borrado.md)) | `GoalRepository` |
 
 `llm_usage` no tiene FK a planes a propósito: sus filas sobreviven a un plan borrado.
