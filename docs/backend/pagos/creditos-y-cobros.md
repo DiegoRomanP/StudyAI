@@ -1,4 +1,25 @@
-# Créditos y cobros (saas)
+# Créditos y cobros (ARCHIVADO)
+
+> **Archivado: los cobros están desactivados** hasta validar demanda (producto gratuito BYOK). Nada de este
+> documento desde «Diseño archivado» describe el comportamiento actual; sirve para reactivarlos.
+> Leer antes de tocar `credit_service.py`, `models/billing.py`, `models/credit_ledger.py` o `/account/credits`.
+
+## Estado actual
+
+- Retirados: `/billing/*` (404), `routes/billing.py`, `services/billing/`, `services/ai_charge.py`, el cobro
+  en planes y refuerzos, el bono de alta, el ajuste de créditos en admin y las variables `PAYMENT_GATEWAY`,
+  `MP_*` y `SIGNUP_BONUS_CREDITS`.
+- Conservados por reversibilidad: `CreditService`, las tablas `orders`, `products`, `payment_events`,
+  `credit_ledger` y las columnas de crédito (sin `DROP`), `GET /account/credits` y `/account/credits/history`,
+  `scripts/topup_beta_credits.py` y las cifras históricas de `/admin`.
+- En uso: `GET /account/credits` entrega a `/cuenta` los límites (`max_documents`, `max_active_goals`,
+  `documents_used`, `active_goals_used`). En `saas` se aplican `FREE_MAX_DOCUMENTS_PER_USER` (15) y
+  `FREE_MAX_ACTIVE_GOALS_PER_USER` (10) en `DocumentService` y `routes/goals.py`.
+- Reactivar = recuperar el código retirado desde git (antes de `6c660f9`); los datos siguen ahí.
+
+---
+
+# Diseño archivado
 
 Leer antes de tocar `credit_service.py`, `ai_charge.py`, el cobro en `plan_service.py` /
 `reinforcement_service.py`, los límites por nivel, `/account/*`, `app/services/billing/` o `/billing/*`. Decisiones de producto:

@@ -15,7 +15,7 @@ petición del reintento: una sesión que pidió un visual reintenta sin él.
 
 `_llm_call` proactively sleeps `Settings.LLM_REQUEST_PACING_SECONDS` (default 2s) between successive calls
 (and before that retry), skipped entirely when the provider's `requires_request_pacing` is false (the
-mock, Ollama, agent CLIs — **keep this check**, or the whole test suite gets slow). Pacing is *proactive*;
+mock y `UnavailableLLMProvider` — **keep this check**, or the whole test suite gets slow). Pacing is *proactive*;
 it complements the *reactive* retry-on-429 below.
 
 ## 429 tiene su propio presupuesto de reintentos, separado de 5xx
@@ -34,7 +34,7 @@ connection, write, full response read, waits and parsing.
 `LLM_TIMEOUT_SECONDS` (`Settings`, default 180s) is threaded into `OpenAICompatibleProvider` via
 `factory.build_provider_from_credential` — don't regress to a hardcoded value in the provider's
 `__init__`. A trivial `test_connection()` uses its request-profile budget: 32 tokens for conventional
-chat/Ollama and 256 for confirmed OpenAI o-series models. A real generation call (`max_tokens=4096`, full
+chat and 256 for OpenAI o-series, xAI reasoning and Gemini 3+ (Gemini 4: 1024). A real generation call (`max_tokens=4096`, full
 prompt) on a large hosted model can legitimately take over a minute — a too-short timeout reads to the
 user as "the key works but generation still fails".
 

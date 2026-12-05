@@ -13,53 +13,49 @@ primitives shared, but **do not add vendor branches to the factory, settings ser
 or verification fingerprint**. Adding a provider requires its own definition, registry entry,
 `LLMProviderName` member/database migration, and contract tests.
 
-- `OpenAICompatibleProvider` (`app/llm/openai_compatible_provider.py`, raw `httpx`, no `openai` SDK)
-  serves OpenAI and DeepSeek (`https://api.deepseek.com`). OpenRouter uses its direct adapter, NVIDIA NIM
-  uses `NvidiaNimProvider` and Anthropic its native SDK adapter. Agentes CLI: [agentes-cli.md](agentes-cli.md).
-- Unlike the `.env` path (which splits Opus-for-plan / Haiku-for-quiz via `AnthropicProvider._model_for`,
-  con `"assessment_grading"` incluido en `AnthropicProvider._QUIZ_KINDS`), a user-configured credential
-  always uses **one fixed model for every call kind** — deliberate product decision, not an oversight. En
-  `saas`, `GeminiDefinition.build_server_provider()` enruta `"assessment_grading"` al modelo rápido
-  `SAAS_LLM_FAST_MODEL` (`gemini-3.8-flash` por defecto, vía `model_overrides` y `profile_overrides`
-  cuando difiere de `SAAS_LLM_MODEL`) usando `interactive_grading_policy`. `OLLAMA_CHAT_PROFILE`
-  (`providers/ollama.py`) y los perfiles Gemini incluyen `"assessment_grading"` en `json_response_kinds`.
-  En modo demo, `MockLLMProvider._grade_assessment` devuelve una evaluación determinista por solapamiento
-  de palabras clave con `simulated=True`.
-- `PROVIDER_CATALOG.common_models` is `ModelOption(id, free)` tuples ordered free-tier first, then
-  cheapest-to-priciest — preserve that order (`common_models[0].free`).
-- `ProviderMeta.key_placeholder` (default `"sk-..."`, e.g. `"nvapi-..."`, `"AIza..."`) is UI-only.
-- Zhipu GLM and Hugging Face were removed; ver [../arquitectura/base-de-datos.md](../arquitectura/base-de-datos.md).
+Hay **exactamente 5 proveedores**, todos con API key propia del usuario (BYOK), en `self_hosted` y en
+`saas`:
 
-## NVIDIA NIM no es genérico
+| `LLMProviderName` | Adaptador | Endpoint | Modelo por defecto · sugeridos | Clave |
+|---|---|---|---|---|
+| `ANTHROPIC` | `AnthropicProvider` (SDK `anthropic`) | el del SDK | `claude-haiku-4-5` · `claude-sonnet-5`, `claude-opus-4-8` | `sk-ant-...` |
+| `OPENAI` | `OpenAICompatibleProvider` (`httpx`, sin SDK) | `https://api.openai.com/v1` | `gpt-4o-mini` · `o4-mini`, `gpt-4.1-mini`, `gpt-4.1`, `gpt-4o` | `sk-...` |
+| `GEMINI` | `GeminiProvider` (GenerateContent nativo) | `https://generativelanguage.googleapis.com/v1beta` | `gemini-3.8-flash` (`free=True`) · `gemini-4-hydrogen` | `AIza...` |
+| `DEEPSEEK` | `OpenAICompatibleProvider` | `https://api.deepseek.com` | `deepseek-flash` · `deepseek-v4-pro` | `sk-...` |
+| `XAI` | `OpenAICompatibleProvider` | `https://api.x.ai/v1` | `grok-4.20-0309-non-reasoning` · `grok-4.3`, `grok-4.7` | `xai-...` |
 
-Its public catalog includes non-generative APIs, and hosted asynchronous responses can return `202` after
-accepting billable work. The source-controlled `app/llm/nvidia_models.py` registry is the authorization
-boundary for NVIDIA models and stores the payload contract, output limit and verification version per
-model. `NvidiaNimProvider` fixes the endpoint to `https://integrate.api.nvidia.com/v1`, sends
-`stream: false`, disallows custom model IDs and URLs, and polls the documented NVCF status endpoint without
-ever reissuing the POST. If NVCF returns metadata instead of a completion, it raises
-`LLM_ASYNC_RESULT_UNAVAILABLE`; never guess a retrieval endpoint or retry the original request.
+`OPENROUTER`, `NVIDIA`, `OLLAMA`, `CLAUDE_CODE`, `OPENCODE`, `PI`, `CODEX`, `GLM` y `HUGGINGFACE` están en
+`RETIRED_PROVIDER_NAMES` (`models/llm_credential.py`): la migración `0005_byok_five_providers` (saas) y
+`init_db` (self_hosted) borran sus credenciales; ver [../arquitectura/base-de-datos.md](../arquitectura/base-de-datos.md).
+**Por qué:** un servicio multiusuario no puede ejecutar CLIs ligados a la suscripción personal del operador
+(`CLAUDE_CODE` viola los términos de Anthropic) ni depender de modelos locales o URL arbitrarias.
+
+- A user-configured credential always uses **one fixed model for every call kind** — deliberate product
+  decision. Only the `.env` Anthropic path splits Opus-for-plan / Haiku-for-quiz
+  (`AnthropicProvider._QUIZ_KINDS`, includes `assessment_grading`). `assessment_grading` uses
+  `interactive_grading_policy` in all three adapters. En modo demo, `MockLLMProvider` devuelve una
+  evaluación determinista con `simulated=True`.
+- `common_models` is `ModelOption(id, free)`; custom model IDs are allowed (`allows_custom_model`).
+  Ninguno admite descubrimiento de modelos (no existe `GET /llm-settings/{p}/models`).
+- `ProviderMeta.key_placeholder` is UI-only.
 
 ## Razonamiento apagado o mínimo
 
 Reasoning models spend hidden tokens that eat each call's sized `max_tokens` budget (the cause of old
-`LLM_OUTPUT_LIMIT` failures) and slow every request. Fixed vendor fields go through
-`RequestProfile.extra_parameters` (or NVIDIA's `static_parameters`), never a branch in the transport:
+`LLM_OUTPUT_LIMIT` failures). Fixed vendor fields go through `RequestProfile.extra_parameters`, never a
+branch in the transport:
 
 | Provider | Where | Field |
 |---|---|---|
-| Ollama | `providers/ollama.py` | `"reasoning_effort": "none"` |
-| NVIDIA NIM | `nvidia_models.py` | `"reasoning_effort": "none"` |
-| Gemini 3.x Flash / Pro | `providers/gemini.py` (`gemini-3*` profiles) | `thinkingConfig.thinkingLevel` `"minimal"` / `"low"` |
-| Gemini 3.8 (`gemini-3.8-flash`) | `providers/gemini.py` (`GEMINI_3_8_REQUEST_PROFILE`) | `thinkingLevel` `"low"` (nunca `"minimal"`) + `thinking_headroom_tokens` (1024) |
+| Gemini 3.x Flash / Pro | `providers/gemini.py` (`gemini-3*`) | `thinkingConfig.thinkingLevel` `"minimal"` / `"low"` |
+| Gemini 3.8 | `GEMINI_3_8_REQUEST_PROFILE` | `"low"` (nunca `"minimal"`) + `thinking_headroom_tokens` 1024 |
+| Gemini 4 | `GEMINI_4_REQUEST_PROFILE` | `"low"` + `thinking_headroom_tokens` 4096 |
 | DeepSeek | `providers/deepseek.py` | `"thinking": {"type": "disabled"}` |
-| Gemini 4 | `providers/gemini.py` (`gemini-4*` profile) | `thinkingLevel` `"low"` (`"minimal"` is rejected) plus `thinking_headroom_tokens` (4096) added to `maxOutputTokens` |
-| Gemma, Gemini 2.x, OpenRouter, OpenAI, Anthropic | — | unchanged |
+| xAI (modelos que no terminan en `-non-reasoning`) | `XAI_REASONING_PROFILE` | `"reasoning_effort": "low"`, `test_max_tokens` 256 |
+| OpenAI o-series y `gpt-5*` | `OPENAI_O_SERIES_PROFILE` | `max_completion_tokens`, `test_max_tokens` 256 |
 
-Changing a profile's identity (`identifier`/`version`, NVIDIA `contract_version`) invalidates every
-verified credential using it, so do it **only** when the new field can break an already verified
-configuration. A field documented as accepted or ignored by every model of the profile goes into
-`extra_parameters` without a version bump.
+Changing a profile's identity (`identifier`/`version`) invalidates every verified credential using it, so
+do it **only** when the new field can break an already verified configuration.
 
 ## Flujo de credenciales revisionado (impuesto en backend)
 
@@ -72,25 +68,20 @@ evidence, while changing a model or URL creates a new revision and deactivates i
 
 **Model changes never inherit verification evidence.** `update_model` stays a no-network draft write so
 users can recover from unavailable models, but it invalidates the prior revision atomically. The UI then
-tests the saved draft and only enables activation after the server returns matching evidence. Catalog
-entries remain suggestions for generic providers; NVIDIA's curated registry is enforced.
+tests the saved draft and only enables activation after the server returns matching evidence.
 
-## `base_url` es superficie SSRF
+Las rutas `/llm-settings/*` exigen usuario autenticado y funcionan igual en ambos modos; cada fila se
+filtra por dueño. En `saas`, `POST .../test` está limitado a 20 por hora y usuario (`llm_test`).
 
-`ProviderMeta.supports_custom_base_url` is false for Anthropic, DeepSeek, NVIDIA and Ollama; never accept
-an override for them. Anthropic historical overrides must fail with `LLM_UNSUPPORTED_CONFIGURATION` before
-the SDK is constructed, so the user can explicitly clear the stored value. For supported OpenAI-compatible
-providers it is a free-text override that ends up as the `base_url` of a real outbound `httpx.Client`.
-`app/core/url_safety.py::assert_safe_outbound_url` resolves the hostname and requires every address to
-pass `is_public_ip`: only `ip.is_global`, minus CGNAT `100.64.0.0/10` and NAT64 (`64:ff9b::/96`,
-`64:ff9b:1::/48`); an IPv6 with an embedded IPv4 (IPv4-mapped, 6to4, Teredo) fails if that IPv4 is not
-public. This covers RFC1918, loopback, link-local and `169.254.169.254`. It is called both at save time
-(`LLMSettingsService.upsert_credential`) and again right before use
-(`factory.build_provider_from_credential`), since DNS can resolve differently between the two. Because DNS
-can still change between that check and the connection, `OpenAICompatibleProvider` adds an httpx `response`
-event hook that reads the peer address of the socket actually used and raises `LLMError` if it is not
-public. Ollama passes `allow_private_peers=True` (it is local by design and has no custom `base_url`).
-Never reintroduce a bare `startswith("http")` check.
+## `base_url` y SSRF
+
+`supports_custom_base_url` es `False` en los 5: guardar un `base_url` no vacío falla y los adaptadores usan
+el endpoint fijo del registro. Anthropic con un override histórico falla con
+`LLM_UNSUPPORTED_CONFIGURATION` antes de construir el SDK. Las defensas se mantienen para cualquier
+proveedor futuro que lo admita: `core/url_safety.py::assert_safe_outbound_url` exige que toda IP resuelta
+pase `is_public_ip` (solo `ip.is_global`, sin CGNAT, NAT64 ni IPv4 privadas embebidas en IPv6), al guardar y
+antes de usar; y `OpenAICompatibleProvider` comprueba la IP real del peer en un hook de respuesta. Never
+reintroduce a bare `startswith("http")` check.
 
 ## Seguridad de claves
 
