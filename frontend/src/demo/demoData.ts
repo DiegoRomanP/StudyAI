@@ -118,9 +118,9 @@ export const DEMO_STATS: Record<
 };
 
 export const DEMO_PROVIDERS = [
-  { id: "openai", label: "OpenAI" },
   { id: "anthropic", label: "Anthropic (Claude)" },
+  { id: "openai", label: "OpenAI" },
   { id: "gemini", label: "Google (Gemini)" },
-  { id: "ollama", label: "Ollama (Local)" },
-  { id: "openrouter", label: "OpenRouter" },
+  { id: "deepseek", label: "DeepSeek" },
+  { id: "xai", label: "xAI (Grok)" },
 ] as const;

@@ -1,35 +1,30 @@
 import { useEffect, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 
-import { useAppConfig } from "../hooks/useAppConfig";
 import { Logo } from "./brand/Logo";
+import { SupportLink } from "./support/SupportLink";
 
 export const LEGAL_LINKS = [
   { to: "/terminos", label: "Términos" },
   { to: "/privacidad", label: "Privacidad" },
-  { to: "/reclamaciones", label: "Libro de Reclamaciones" },
+  { to: "/contacto", label: "Contacto" },
 ] as const;
 
 /** Legal links for footers (landing, public pages, app shell in saas). */
 export function LegalLinks({ className = "" }: { className?: string }) {
-  const { isSaas, billingEnabled } = useAppConfig();
   return (
     <nav aria-label="Información legal" className={`flex flex-wrap justify-center gap-x-4 text-xs text-text-muted ${className}`.trim()}>
-      {isSaas && (
-        <Link to="/precios" className="inline-flex min-h-11 items-center underline hover:text-text-primary">
-          {billingEnabled ? "Precios" : "Beta gratuita"}
-        </Link>
-      )}
       {LEGAL_LINKS.map((link) => (
         <Link key={link.to} to={link.to} className="inline-flex min-h-11 items-center underline hover:text-text-primary">
           {link.label}
         </Link>
       ))}
+      <SupportLink />
     </nav>
   );
 }
 
-/** Frame of the public pages outside the app (pricing, legal): logo, content, legal footer. */
+/** Frame of the public pages outside the app (legal, contact): logo, content, legal footer. */
 export function PublicLayout({ title, children }: { title: string; children: ReactNode }) {
   useEffect(() => {
     document.title = `${title} | StudyInFlow`;

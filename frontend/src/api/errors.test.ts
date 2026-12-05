@@ -13,7 +13,7 @@ describe("getApiErrorMessage", () => {
             data: {
               detail: "El proveedor rechazó el acceso.",
               code: "LLM_ACCESS_DENIED",
-              provider: "NVIDIA",
+              provider: "XAI",
               upstream_status: 403,
               retryable: false,
               retry_after_seconds: null,
@@ -47,7 +47,8 @@ describe("getApiErrorMessage", () => {
     ).toBe("Google Gemini rechazó la clave.");
   });
 
-  it.each(["CLAUDE_CODE", "OPENCODE", "PI", "CODEX"])("renders typed errors from the %s terminal CLI", (provider) => {
+  it.each(["ANTHROPIC", "OPENAI", "GEMINI", "DEEPSEEK", "XAI", "OLLAMA", "OPENROUTER"])("trusts typed errors only from the 5 providers (%s)", (provider) => {
+    const retired = provider === "OLLAMA" || provider === "OPENROUTER";
     expect(
       getApiErrorMessage(
         {
@@ -55,7 +56,7 @@ describe("getApiErrorMessage", () => {
           response: {
             status: 502,
             data: {
-              detail: "La CLI no tiene una sesión iniciada.",
+              detail: "Diagnóstico seguro.",
               code: "LLM_AUTHENTICATION_FAILED",
               provider,
               upstream_status: null,
@@ -64,9 +65,9 @@ describe("getApiErrorMessage", () => {
             },
           },
         },
-        "No se pudo verificar.",
+        "Error seguro.",
       ),
-    ).toBe("La CLI no tiene una sesión iniciada.");
+    ).toBe(retired ? "Error seguro." : "Diagnóstico seguro.");
   });
 
   it.each(["LLM_OUTPUT_LIMIT", "LLM_REFUSED", "LLM_UNSUPPORTED_CONFIGURATION"])("renders the safe %s detail", (code) => {

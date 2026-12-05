@@ -50,6 +50,7 @@ describe("legal pages", () => {
   it.each([
     ["/terminos", "Términos y condiciones"],
     ["/privacidad", "Política de privacidad"],
+    ["/contacto", "Contacto y reporte de problemas"],
     ["/reclamaciones", "Contacto y reporte de problemas"],
   ])("%s renders without a session, with the draft notice and without legacy billing text", (path, title) => {
     const { container } = renderAt(path);
@@ -129,5 +130,7 @@ describe("legal pages", () => {
     renderAt("/");
     expect(screen.getByRole("link", { name: "Términos" })).toHaveAttribute("href", "/terminos");
     expect(screen.getByRole("link", { name: "Privacidad" })).toHaveAttribute("href", "/privacidad");
+    expect(screen.getByRole("link", { name: "Contacto" })).toHaveAttribute("href", "/contacto");
+    expect(screen.queryByRole("link", { name: /Precios|Beta gratuita/ })).not.toBeInTheDocument();
   });
 });
