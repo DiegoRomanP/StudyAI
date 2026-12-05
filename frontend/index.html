@@ -5,30 +5,64 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta
       name="description"
-      content="StudyInFlow convierte tus apuntes en un plan de estudio con sesiones, preguntas y repasos espaciados. Find your flow. Master what matters."
+      content="Sube apuntes en PDF o Markdown y obtén un plan de estudio con tests y repasos espaciados. 10 créditos gratis de IA; tu API key es opcional. 18+."
     />
     <meta name="theme-color" content="#080D1C" />
     <link rel="canonical" href="https://studyinflow.app/" />
-    <meta
-      property="og:title"
-      content="StudyInFlow · Planificador y tutor de estudio con IA"
-    />
+    <meta property="og:title" content="StudyInFlow · Planificador de estudio con IA" />
     <meta
       property="og:description"
-      content="StudyInFlow convierte tus apuntes en un plan de estudio con sesiones, preguntas y repasos espaciados. Find your flow. Master what matters."
+      content="Sube apuntes en PDF o Markdown y obtén un plan de estudio con tests y repasos espaciados. 10 créditos gratis de IA; tu API key es opcional. 18+."
     />
     <meta property="og:url" content="https://studyinflow.app/" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="StudyInFlow" />
     <meta property="og:locale" content="es_ES" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap"
-      rel="stylesheet"
-    />
-    <title>StudyInFlow · Planificador y tutor de estudio con IA</title>
+    <link rel="preload" href="/fonts/inter-latin-v20.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/manrope-latin-v23.woff2" as="font" type="font/woff2" crossorigin />
+    <title>StudyInFlow · Planificador de estudio con IA</title>
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "Organization",
+            "@id": "https://studyinflow.app/#organization",
+            "name": "StudyInFlow",
+            "url": "https://studyinflow.app/",
+            "logo": "https://studyinflow.app/favicon.svg"
+          },
+          {
+            "@type": "WebSite",
+            "@id": "https://studyinflow.app/#website",
+            "name": "StudyInFlow",
+            "url": "https://studyinflow.app/",
+            "inLanguage": "es",
+            "publisher": { "@id": "https://studyinflow.app/#organization" }
+          },
+          {
+            "@type": "WebApplication",
+            "@id": "https://studyinflow.app/#app",
+            "name": "StudyInFlow",
+            "url": "https://studyinflow.app/",
+            "description": "Planificador de estudio con IA: sube apuntes en PDF o Markdown y obtén un plan con sesiones, tests y repasos espaciados.",
+            "inLanguage": "es",
+            "applicationCategory": "EducationalApplication",
+            "operatingSystem": "Web",
+            "isAccessibleForFree": true,
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "PEN",
+              "description": "Gratis y sin compras. Al registrarte recibes 10 créditos gratis de IA; los créditos no se venden. Usar tu propia API key (Anthropic, OpenAI, Google Gemini, DeepSeek o xAI) es opcional y su consumo lo factura ese proveedor."
+            },
+            "audience": { "@type": "PeopleAudience", "suggestedMinAge": 18 },
+            "publisher": { "@id": "https://studyinflow.app/#organization" }
+          }
+        ]
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>

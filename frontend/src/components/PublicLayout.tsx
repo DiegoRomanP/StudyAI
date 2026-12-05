@@ -1,5 +1,7 @@
-import { useEffect, type ReactNode } from "react";
-import { Link } from "react-router-dom";
+import type { ReactNode } from "react";
+import { Link, useLocation } from "react-router-dom";
+
+import { usePageMeta } from "../lib/pageMeta";
 
 import { Logo } from "./brand/Logo";
 import { SupportLink } from "./support/SupportLink";
@@ -9,6 +11,12 @@ export const LEGAL_LINKS = [
   { to: "/privacidad", label: "Privacidad" },
   { to: "/contacto", label: "Contacto" },
 ] as const;
+
+const PAGE_DESCRIPTIONS: Record<string, string> = {
+  "/terminos": "Condiciones de uso de StudyInFlow: edad mínima de 18 años, créditos gratuitos de IA, uso de tu propia API key y reglas sobre tu material.",
+  "/privacidad": "Qué datos recoge StudyInFlow, qué proveedores los tratan, cuánto se conservan y cómo ejercer tus derechos o eliminar tu cuenta.",
+  "/contacto": "Escribe a StudyInFlow para resolver dudas, reportar un error técnico o enviar una sugerencia. Recibirás un código de seguimiento.",
+};
 
 /** Legal links for footers (landing, public pages, app shell in saas). */
 export function LegalLinks({ className = "" }: { className?: string }) {
@@ -26,9 +34,8 @@ export function LegalLinks({ className = "" }: { className?: string }) {
 
 /** Frame of the public pages outside the app (legal, contact): logo, content, legal footer. */
 export function PublicLayout({ title, children }: { title: string; children: ReactNode }) {
-  useEffect(() => {
-    document.title = `${title} | StudyInFlow`;
-  }, [title]);
+  const { pathname } = useLocation();
+  usePageMeta({ title: `${title} | StudyInFlow`, description: PAGE_DESCRIPTIONS[pathname], path: pathname });
 
   return (
     <div className="flex min-h-screen flex-col">

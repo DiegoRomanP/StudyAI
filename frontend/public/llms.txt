@@ -1,0 +1,23 @@
+# StudyInFlow
+
+> StudyInFlow (https://studyinflow.app) es una plataforma web educativa y gratuita que genera planes de estudio con inteligencia artificial a partir de documentos PDF o Markdown subidos por el usuario.
+
+## Datos principales
+
+- Metas de estudio: examen, aprendizaje o memorización.
+- Funciones: sesiones de estudio, repasos espaciados (SM-2), flashcards, preguntas de opción múltiple y práctica tipo examen.
+- Priorización de temas tipo Pareto: es una heurística, no garantiza resultados.
+- Archivos admitidos: PDF y Markdown (.md), hasta 25 MB cada uno.
+- IA incluida: cada usuario registrado recibe 10 créditos gratuitos de IA. Generar un plan con la IA incluida gasta 1 crédito, que se devuelve si la generación falla.
+- Clave propia (BYOK), opcional: Anthropic, OpenAI, Google Gemini, DeepSeek o xAI. El proveedor factura el consumo directamente al usuario.
+- Precio: gratis. No hay compras; los créditos no se venden.
+- Edad mínima: 18 años.
+- El contenido generado por IA puede contener errores.
+
+## Páginas
+
+- [Inicio](https://studyinflow.app/)
+- [Demostración simulada](https://studyinflow.app/demo)
+- [Términos y condiciones](https://studyinflow.app/terminos)
+- [Política de privacidad](https://studyinflow.app/privacidad)
+- [Contacto](https://studyinflow.app/contacto)
