@@ -5,6 +5,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -12,6 +13,7 @@ from sqlalchemy import func, select
 
 import main
 import worker_handler
+from app.core.auth import AuthClaims
 from app.core.config import get_settings
 from app.core.exceptions import LLMError
 from app.db.session import SessionLocal
@@ -20,15 +22,17 @@ from app.llm.gemini_provider import GeminiProvider
 from app.llm.mock_provider import MockLLMProvider
 from app.llm.openai_compatible_provider import OpenAICompatibleProvider
 from app.llm.unavailable_provider import UnavailableLLMProvider
-from app.models.credit_ledger import CreditLedger
+from app.models.credit_ledger import CreditLedger, CreditReason
 from app.models.free_ai_usage import FreeAiUsage
 from app.models.llm_credential import LLMProviderName
 from app.models.plan import Plan, PlanStatus
 from app.models.user import User
 from app.services import plan_service, reinforcement_service
 from app.services.ai_charge import AiCharge
+from app.services.credit_service import CreditService
 from app.services.plan_service import _refund_plan_use, recover_interrupted_plans
 from app.services.reinforcement_service import generate_reinforcement_task, recover_interrupted_reinforcements
+from app.services.user_service import get_or_create_supabase_user
 from tests.helpers import indexed_doc
 from tests.test_adaptive_assessment import _submit, assessment  # noqa: F401 - fixture
 from tests.test_reinforcement import _review, tasks  # noqa: F401 - fixture
@@ -577,3 +581,30 @@ def test_the_assistant_on_the_server_key_is_limited_per_day_and_needs_credits(cl
     refused = client.post(f"/sessions/{review}/assistant", json=ask)
     assert (refused.status_code, refused.json()["code"]) == (502, "LLM_UNAVAILABLE")
     assert _daily_uses(FreeAiUsage.assistant_uses) == 1
+
+
+def _signup(email: str) -> int:
+    with SessionLocal() as db:
+        return get_or_create_supabase_user(db, AuthClaims(sub=uuid4().hex, email=email)).id
+
+
+def _balance(user_id: int) -> int:
+    with SessionLocal() as db:
+        return CreditService(db).available(user_id)
+
+
+def test_a_new_saas_account_receives_the_signup_credits_once_per_inbox(client, saas, monkeypatch):
+    monkeypatch.setattr(saas, "NEW_ACCOUNTS_PER_IP_PER_DAY", 0)
+    inbox = f"alumno{uuid4().hex[:8]}"
+
+    first = _signup(f"{inbox}@gmail.com")
+    alias = _signup(f"{inbox}+otra@gmail.com")
+    throwaway = _signup(f"{inbox}@mailinator.com")
+
+    assert (_balance(first), _balance(alias), _balance(throwaway)) == (10, 0, 0)
+
+
+def test_self_hosted_accounts_receive_no_credits(client, monkeypatch):
+    monkeypatch.setattr(get_settings(), "NEW_ACCOUNTS_PER_IP_PER_DAY", 0)
+
+    assert _balance(_signup(f"{uuid4().hex}@example.com")) == 0
