@@ -3,22 +3,29 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from typing import Any
 
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import NullPool
 
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
+
+
+def build_engine_options(settings: Settings) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Return SQLAlchemy ``connect_args`` and pool options for ``settings``."""
+    if settings.DATABASE_URL.startswith("sqlite"):
+        return {"check_same_thread": False, "timeout": 30}, {}
+    if settings.DB_POOL_MODE == "null" or settings.RUNNING_IN_LAMBDA:
+        return {"prepare_threshold": None}, {"poolclass": NullPool}
+    if settings.DB_POOL_MODE == "small":
+        return {}, {"pool_pre_ping": True, "pool_size": 2, "max_overflow": 2}
+    return {}, {"pool_pre_ping": True, "pool_size": 5, "max_overflow": 5}
+
 
 _settings = get_settings()
-
 _is_sqlite = _settings.DATABASE_URL.startswith("sqlite")
-# SQLite needs check_same_thread=False to be used across FastAPI's threadpool; a writer
-# waits up to 30 s for another one instead of failing with "database is locked".
-_connect_args = {"check_same_thread": False, "timeout": 30} if _is_sqlite else {}
-
-# Postgres (Supabase session pooler): drop dead pooled connections, stay well under the
-# pooler's per-user connection cap.
-_pool_args = {} if _is_sqlite else {"pool_pre_ping": True, "pool_size": 5, "max_overflow": 5}
+_connect_args, _pool_args = build_engine_options(_settings)
 
 engine = create_engine(
     _settings.DATABASE_URL,

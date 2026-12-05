@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, Depends, status
@@ -11,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user
 from app.core import task_slots
 from app.core.rate_limit import rate_limit
+from app.core.task_dispatcher import get_task_dispatcher
 from app.db.session import get_db
 from app.models.user import User
 from app.schemas.quiz import QuizResultResponse
@@ -77,7 +79,25 @@ def start_reinforcement(
         arguments = (session.id, user.id, spent)
         if run_token is not None:
             arguments = (*arguments, run_token)
-        background_tasks.add_task(task_slots.run, user.id, generate_reinforcement_task, *arguments)
+        spent_payload: str | dict[str, int] | None = None
+        if isinstance(spent, date):
+            spent_payload = spent.isoformat()
+        elif hasattr(spent, "ledger_id"):
+            spent_payload = {"ledger_id": int(spent.ledger_id)}
+        get_task_dispatcher().dispatch(
+            "generate_reinforcement",
+            {
+                "session_id": session.id,
+                "user_id": user.id,
+                "spent": spent_payload,
+                "run_token": run_token,
+            },
+            background_tasks,
+            task_slots.run,
+            user.id,
+            generate_reinforcement_task,
+            *arguments,
+        )
     return SessionService.detail_response(session)
 
 

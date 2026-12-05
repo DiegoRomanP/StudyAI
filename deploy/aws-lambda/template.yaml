@@ -1,0 +1,198 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: StudyAI serverless API and Worker on AWS Lambda (arm64, zero-CloudWatch)
+
+Parameters:
+  LambdaPackageUri:
+    Type: String
+    Default: dist/studyai-lambda.zip
+  DatabaseUrl:
+    Type: String
+    NoEcho: true
+  SecretKey:
+    Type: String
+    NoEcho: true
+  OriginVerifySecret:
+    Type: String
+    NoEcho: true
+  SupabaseUrl:
+    Type: String
+  SupabaseJwksUrl:
+    Type: String
+  SupabasePublishableKey:
+    Type: String
+    Default: ""
+  PublicAppUrl:
+    Type: String
+    Default: https://studyinflow.app
+  PublicApiUrl:
+    Type: String
+    Default: https://api.studyinflow.app
+  CorsOrigins:
+    Type: String
+    Default: https://studyinflow.app
+  S3EndpointUrl:
+    Type: String
+  S3Bucket:
+    Type: String
+  S3AccessKeyId:
+    Type: String
+    NoEcho: true
+  S3SecretAccessKey:
+    Type: String
+    NoEcho: true
+  S3Region:
+    Type: String
+    Default: auto
+  BudgetAlertEmail:
+    Type: String
+
+Resources:
+  WorkerFunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+
+  WorkerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "${AWS::StackName}-worker"
+      Runtime: python3.14
+      Architectures:
+        - arm64
+      Handler: worker_handler.handler
+      CodeUri: !Ref LambdaPackageUri
+      MemorySize: 1024
+      Timeout: 900
+      ReservedConcurrentExecutions: 2
+      EventInvokeConfig:
+        MaximumRetryAttempts: 1
+        MaximumEventAgeInSeconds: 3600
+      Role: !GetAtt WorkerFunctionRole.Arn
+      Environment:
+        Variables:
+          DEPLOYMENT_MODE: saas
+          AUTH_MODE: supabase
+          APP_ENV: production
+          STORAGE_BACKEND: s3
+          VECTOR_BACKEND: pgvector
+          DB_POOL_MODE: "null"
+          RUNNING_IN_LAMBDA: "true"
+          LOG_LEVEL: WARNING
+          DATABASE_URL: !Ref DatabaseUrl
+          SECRET_KEY: !Ref SecretKey
+          SUPABASE_URL: !Ref SupabaseUrl
+          SUPABASE_JWKS_URL: !Ref SupabaseJwksUrl
+          SUPABASE_PUBLISHABLE_KEY: !Ref SupabasePublishableKey
+          PUBLIC_APP_URL: !Ref PublicAppUrl
+          PUBLIC_API_URL: !Ref PublicApiUrl
+          CORS_ORIGINS: !Ref CorsOrigins
+          S3_ENDPOINT_URL: !Ref S3EndpointUrl
+          S3_BUCKET: !Ref S3Bucket
+          S3_ACCESS_KEY_ID: !Ref S3AccessKeyId
+          S3_SECRET_ACCESS_KEY: !Ref S3SecretAccessKey
+          S3_REGION: !Ref S3Region
+
+  ApiFunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: InvokeWorkerOnly
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - lambda:InvokeFunction
+                Resource: !GetAtt WorkerFunction.Arn
+
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "${AWS::StackName}-api"
+      Runtime: python3.14
+      Architectures:
+        - arm64
+      Handler: lambda_handler.handler
+      CodeUri: !Ref LambdaPackageUri
+      MemorySize: 512
+      Timeout: 60
+      ReservedConcurrentExecutions: 5
+      Role: !GetAtt ApiFunctionRole.Arn
+      FunctionUrlConfig:
+        AuthType: NONE
+      Environment:
+        Variables:
+          DEPLOYMENT_MODE: saas
+          AUTH_MODE: supabase
+          APP_ENV: production
+          STORAGE_BACKEND: s3
+          VECTOR_BACKEND: pgvector
+          DB_POOL_MODE: "null"
+          RUNNING_IN_LAMBDA: "true"
+          TASK_DISPATCHER: lambda_async
+          LAMBDA_WORKER_FUNCTION_NAME: !Ref WorkerFunction
+          LOG_LEVEL: WARNING
+          DATABASE_URL: !Ref DatabaseUrl
+          SECRET_KEY: !Ref SecretKey
+          ORIGIN_VERIFY_SECRET: !Ref OriginVerifySecret
+          SUPABASE_URL: !Ref SupabaseUrl
+          SUPABASE_JWKS_URL: !Ref SupabaseJwksUrl
+          SUPABASE_PUBLISHABLE_KEY: !Ref SupabasePublishableKey
+          PUBLIC_APP_URL: !Ref PublicAppUrl
+          PUBLIC_API_URL: !Ref PublicApiUrl
+          CORS_ORIGINS: !Ref CorsOrigins
+          S3_ENDPOINT_URL: !Ref S3EndpointUrl
+          S3_BUCKET: !Ref S3Bucket
+          S3_ACCESS_KEY_ID: !Ref S3AccessKeyId
+          S3_SECRET_ACCESS_KEY: !Ref S3SecretAccessKey
+          S3_REGION: !Ref S3Region
+
+  MonthlyBudgetAlert:
+    Type: AWS::Budgets::Budget
+    Properties:
+      Budget:
+        BudgetName: !Sub "${AWS::StackName}-monthly-budget"
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit:
+          Amount: 5
+          Unit: USD
+      NotificationsWithSubscribers:
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            Threshold: 20
+            ThresholdType: PERCENTAGE
+          Subscribers:
+            - SubscriptionType: EMAIL
+              Address: !Ref BudgetAlertEmail
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            Threshold: 100
+            ThresholdType: PERCENTAGE
+          Subscribers:
+            - SubscriptionType: EMAIL
+              Address: !Ref BudgetAlertEmail
+
+Outputs:
+  ApiFunctionUrl:
+    Description: Lambda Function URL behind Cloudflare Worker proxy
+    Value: !GetAtt ApiFunctionUrl.FunctionUrl
+  WorkerFunctionName:
+    Description: Asynchronous Worker Lambda function name
+    Value: !Ref WorkerFunction
