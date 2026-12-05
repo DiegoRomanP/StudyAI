@@ -52,6 +52,7 @@ class AnthropicProvider(LLMProvider):
         self._fixed_model = model
         self._generation_policy = self._settings.external_generation_policy
         self._test_policy = self._settings.external_test_policy
+        self._grading_policy = self._settings.interactive_grading_policy
         # max_retries=0: we implement our own backoff loop below for clarity and
         # testability.
         self._client = anthropic.AsyncAnthropic(
@@ -86,7 +87,12 @@ class AnthropicProvider(LLMProvider):
         self, kind: str, system: str, prompt: str, max_tokens: int
     ) -> str:
         model = self._model_for(kind)
-        policy = self._test_policy if kind == "test" else self._generation_policy
+        if kind == "test":
+            policy = self._test_policy
+        elif kind == "assessment_grading":
+            policy = self._grading_policy
+        else:
+            policy = self._generation_policy
         loop = asyncio.get_running_loop()
         deadline = loop.time() + policy.total_budget_seconds
         attempt = 0

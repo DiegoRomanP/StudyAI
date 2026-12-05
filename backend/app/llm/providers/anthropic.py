@@ -22,6 +22,8 @@ class AnthropicDefinition(ProviderDefinition):
             ModelOption("claude-sonnet-5"),
             ModelOption("claude-opus-4-8"),
         ),
+        supports_custom_base_url=False,
+        key_placeholder="sk-ant-...",
     )
 
     def validate_base_url(self, base_url: str) -> None:

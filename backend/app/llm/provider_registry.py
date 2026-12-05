@@ -7,6 +7,7 @@ from app.llm.providers.base import ProviderDefinition, ProviderMeta
 from app.llm.providers.deepseek import definition as deepseek
 from app.llm.providers.gemini import definition as gemini
 from app.llm.providers.openai import definition as openai
+from app.llm.providers.xai import definition as xai
 from app.models.llm_credential import LLMProviderName
 
 
@@ -19,8 +20,9 @@ PROVIDER_REGISTRY: dict[LLMProviderName, ProviderDefinition] = {
     for definition in (
         anthropic,
         openai,
-        deepseek,
         gemini,
+        deepseek,
+        xai,
     )
 }
 

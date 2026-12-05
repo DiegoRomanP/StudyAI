@@ -57,6 +57,8 @@ class ProviderDefinition(ABC):
         assert_safe_outbound_url(base_url)
 
     def effective_base_url(self, credential: LLMCredential) -> str:
+        if not self.meta.supports_custom_base_url:
+            return self.meta.default_base_url or ""
         return credential.base_url or self.meta.default_base_url or ""
 
     @abstractmethod

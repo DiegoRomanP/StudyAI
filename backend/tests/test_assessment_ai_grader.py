@@ -3,18 +3,17 @@ from __future__ import annotations
 import json
 
 import pytest
-from fastapi.testclient import TestClient
 
-import main
 from app.core.config import Settings
 from app.core.exceptions import LLMError
+from app.db.init_db import init_db
 from app.db.session import SessionLocal
 from app.llm.anthropic_provider import AnthropicProvider
 from app.llm.base import LLMProvider
 from app.llm.mock_provider import MockLLMProvider
 from app.llm.output_budget import OUTPUT_BUDGETS
 from app.llm.prompts.assessment_grading import build_assessment_grading_prompt
-from app.llm.providers.ollama import OLLAMA_CHAT_PROFILE
+from app.llm.providers.gemini import GEMINI_REQUEST_PROFILE
 from app.llm.usage import LLMUsage
 from app.models.llm_usage import LLMUsageRecord
 from app.pedagogy.contracts import AssessmentRubricCriterion
@@ -24,8 +23,8 @@ from app.services.usage_recorder import UsageRecorder
 
 @pytest.fixture(scope="module")
 def _db_ready():
-    with TestClient(main.app):
-        yield
+    init_db()
+    yield
 
 
 class _FakeLLM(LLMProvider):
@@ -93,7 +92,6 @@ def _sample_items() -> list[OpenAnswerGradingItem]:
 
 def test_config_and_profiles_include_assessment_grading():
     settings = Settings(_env_file=None)
-    assert settings.SAAS_LLM_FAST_MODEL == "gemini-3.8-flash"
     assert settings.FREE_AI_GRADING_DAILY_LIMIT == 30
     policy = settings.interactive_grading_policy
     assert policy.connect_timeout_seconds == 5.0
@@ -101,7 +99,7 @@ def test_config_and_profiles_include_assessment_grading():
     assert policy.total_budget_seconds == 40.0
     assert policy.max_attempts == 2
     assert OUTPUT_BUDGETS["assessment_grading"] == 2048
-    assert "assessment_grading" in OLLAMA_CHAT_PROFILE.json_response_kinds
+    assert "assessment_grading" in GEMINI_REQUEST_PROFILE.json_response_kinds
 
 
 def test_anthropic_routes_assessment_grading_to_quiz_model(monkeypatch):

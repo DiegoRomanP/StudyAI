@@ -17,7 +17,7 @@ from collections.abc import Awaitable, Callable, Mapping
 
 import httpx
 
-from app.core.config import LLMCallPolicy
+from app.core.config import LLMCallPolicy, get_settings
 from app.core.exceptions import LLMError
 from app.core.logging import get_logger, safe_model_identifier
 from app.core.url_safety import PRIVATE_ADDRESS_MESSAGE, is_public_ip
@@ -55,6 +55,7 @@ class OpenAICompatibleProvider(LLMProvider):
         max_rate_limit_retries: int = _MAX_RATE_LIMIT_RETRIES,
         generation_policy: LLMCallPolicy | None = None,
         test_policy: LLMCallPolicy | None = None,
+        grading_policy: LLMCallPolicy | None = None,
         requires_request_pacing: bool = True,
         provider: str = "OPENAI",
         payload_builder: Callable[[str, str, str, int], dict] | None = None,
@@ -77,6 +78,7 @@ class OpenAICompatibleProvider(LLMProvider):
         )
         self._generation_policy = generation_policy or default_policy
         self._test_policy = test_policy or default_policy
+        self._grading_policy = grading_policy or get_settings().interactive_grading_policy
         self.requires_request_pacing = requires_request_pacing
         self._request_profile = request_profile
         self._payload_builder = payload_builder
@@ -132,7 +134,12 @@ class OpenAICompatibleProvider(LLMProvider):
         }
 
     async def _complete_async(self, kind: str, payload: dict) -> str:
-        policy = self._test_policy if kind == "test" else self._generation_policy
+        if kind == "test":
+            policy = self._test_policy
+        elif kind == "assessment_grading":
+            policy = self._grading_policy
+        else:
+            policy = self._generation_policy
         loop = asyncio.get_running_loop()
         deadline = loop.time() + policy.total_budget_seconds
         attempt = 0

@@ -70,7 +70,10 @@ class GeminiDefinition(ProviderDefinition):
         default_base_url="https://generativelanguage.googleapis.com/v1beta",
         requires_model_selection=True,
         default_model="gemini-3.8-flash",
-        common_models=(ModelOption("gemini-3.8-flash"),),
+        common_models=(
+            ModelOption("gemini-3.8-flash", free=True),
+            ModelOption("gemini-4-hydrogen"),
+        ),
         requires_api_key=True,
         supports_model_discovery=False,
         supports_custom_base_url=False,
@@ -100,31 +103,6 @@ class GeminiDefinition(ProviderDefinition):
         self, credential: LLMCredential, *, api_key: str, model: str
     ) -> GeminiProvider:
         return self._build(api_key=api_key, model=model)
-
-    def build_server_provider(self) -> tuple[GeminiProvider, dict[str, str]]:
-        settings = get_settings()
-        model = settings.SAAS_LLM_MODEL
-        fast_model = settings.saas_llm_fast_model
-        self.validate_model(model)
-        self.validate_model(fast_model)
-        models = {
-            "topic_analysis": model,
-            "session_plan": model,
-            "session_content": model,
-        }
-        model_overrides = {"assessment_grading": fast_model} if fast_model != model else None
-        profile_overrides = (
-            {"assessment_grading": self.request_profile(fast_model)} if fast_model != model else None
-        )
-        return (
-            self._build(
-                api_key=settings.saas_llm_key,
-                model=model,
-                model_overrides=model_overrides,
-                profile_overrides=profile_overrides,
-            ),
-            models,
-        )
 
     def _build(
         self,

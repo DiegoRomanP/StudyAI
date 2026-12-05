@@ -3,86 +3,88 @@
 import pytest
 
 from app.core.exceptions import ValidationError
-from app.llm.nvidia_provider import NvidiaNimProvider
-from app.llm.openai_compatible_provider import OpenAICompatibleProvider
-from app.llm.openrouter_provider import OpenRouterProvider
 from app.llm.provider_registry import PROVIDER_REGISTRY, get_provider_definition, provider_catalog
 from app.models.llm_credential import LLMCredential, LLMProviderName
 
 
-def test_registry_covers_every_persisted_provider_name():
-    assert set(PROVIDER_REGISTRY) == set(LLMProviderName)
+def test_registry_covers_exact_five_byok_providers():
+    expected = {
+        LLMProviderName.ANTHROPIC,
+        LLMProviderName.OPENAI,
+        LLMProviderName.GEMINI,
+        LLMProviderName.DEEPSEEK,
+        LLMProviderName.XAI,
+    }
+    assert set(PROVIDER_REGISTRY) == expected
+    assert set(LLMProviderName) == expected
     assert all(definition.meta.provider == provider for provider, definition in PROVIDER_REGISTRY.items())
 
 
 def test_catalog_is_derived_from_provider_owned_metadata():
     catalog = provider_catalog()
 
-    assert catalog[LLMProviderName.NVIDIA].allows_custom_model is False
-    assert catalog[LLMProviderName.OLLAMA].supports_model_discovery is True
-    # Ollama models must be picked from the discovered installed list, never typed freely.
-    assert catalog[LLMProviderName.OLLAMA].allows_custom_model is False
-    assert catalog[LLMProviderName.OPENAI].supports_custom_base_url is True
+    assert len(catalog) == 5
+    for meta in catalog.values():
+        assert meta.supports_custom_base_url is False
+        assert meta.requires_api_key is True
+
+    assert catalog[LLMProviderName.ANTHROPIC].key_placeholder == "sk-ant-..."
+    assert catalog[LLMProviderName.XAI].key_placeholder == "xai-..."
+    assert catalog[LLMProviderName.GEMINI].key_placeholder == "AIza..."
 
 
 def test_each_provider_resolves_its_own_request_contract():
-    assert (
-        get_provider_definition(LLMProviderName.OPENAI)
-        .request_profile("o4-mini")
-        .token_limit_parameter
-        == "max_completion_tokens"
-    )
-    assert (
-        get_provider_definition(LLMProviderName.OLLAMA)
-        .request_profile("qwen3.5:9b")
-        .requires_usage
-        is False
-    )
-    assert (
-        get_provider_definition(LLMProviderName.NVIDIA)
-        .request_profile("nvidia/nemotron-3-super-120b-a12b")
-        .identifier
-        == "nvidia-standard-chat"
-    )
+    openai_def = get_provider_definition(LLMProviderName.OPENAI)
+    assert openai_def.request_profile("o4-mini").token_limit_parameter == "max_completion_tokens"
+    assert openai_def.request_profile("gpt-5").token_limit_parameter == "max_completion_tokens"
+    assert openai_def.request_profile("gpt-5-mini").token_limit_parameter == "max_completion_tokens"
+    assert openai_def.request_profile("gpt-4o-mini").token_limit_parameter == "max_tokens"
+
+    xai_def = get_provider_definition(LLMProviderName.XAI)
+    assert "reasoning_effort" not in xai_def.request_profile("grok-4.20-0309-non-reasoning").extra_parameters
+    assert xai_def.request_profile("grok-4.3").extra_parameters["reasoning_effort"] == "low"
+    assert xai_def.request_profile("grok-4.7").extra_parameters["reasoning_effort"] == "low"
+
+    deepseek_def = get_provider_definition(LLMProviderName.DEEPSEEK)
+    assert deepseek_def.request_profile("deepseek-flash").extra_parameters["thinking"] == {"type": "disabled"}
 
 
-def test_nvidia_contract_rejects_models_outside_its_own_registry():
-    definition = get_provider_definition(LLMProviderName.NVIDIA)
-
-    with pytest.raises(ValidationError, match="NVIDIA NIM en StudyInFlow"):
-        definition.validate_model("nvidia/embedding-model")
-    with pytest.raises(ValidationError, match="NVIDIA NIM en StudyInFlow"):
-        definition.request_profile("nvidia/embedding-model")
-
-
-def test_fixed_endpoint_provider_never_derives_its_runtime_url_from_a_draft():
+@pytest.mark.parametrize(
+    ("provider", "expected_url"),
+    [
+        (LLMProviderName.ANTHROPIC, ""),
+        (LLMProviderName.OPENAI, "https://api.openai.com/v1"),
+        (LLMProviderName.GEMINI, "https://generativelanguage.googleapis.com/v1beta"),
+        (LLMProviderName.DEEPSEEK, "https://api.deepseek.com"),
+        (LLMProviderName.XAI, "https://api.x.ai/v1"),
+    ],
+)
+def test_fixed_endpoint_provider_never_derives_its_runtime_url_from_a_draft(
+    provider: LLMProviderName, expected_url: str
+):
+    definition = get_provider_definition(provider)
     credential = LLMCredential(
         user_id=1,
-        provider=LLMProviderName.NVIDIA,
+        provider=provider,
         encrypted_api_key="unused",
         base_url="https://untrusted.example/v1",
     )
 
-    assert (
-        get_provider_definition(LLMProviderName.NVIDIA).effective_base_url(credential)
-        == "https://integrate.api.nvidia.com/v1"
-    )
-
-
-def test_vendor_adapters_compose_instead_of_inheriting_generic_transport():
-    assert not issubclass(NvidiaNimProvider, OpenAICompatibleProvider)
-    assert not issubclass(OpenRouterProvider, OpenAICompatibleProvider)
+    assert definition.effective_base_url(credential) == expected_url
+    with pytest.raises(ValidationError):
+        definition.validate_base_url("https://untrusted.example/v1")
 
 
 def test_gemini_owns_a_native_fixed_endpoint_contract():
-    provider = getattr(LLMProviderName, "GEMINI", None)
-    assert provider is not None
-    definition = get_provider_definition(provider)
+    definition = get_provider_definition(LLMProviderName.GEMINI)
     meta = definition.meta
 
     assert meta.default_base_url == "https://generativelanguage.googleapis.com/v1beta"
     assert meta.default_model == "gemini-3.8-flash"
-    assert [model.id for model in meta.common_models] == ["gemini-3.8-flash"]
+    assert [(model.id, model.free) for model in meta.common_models] == [
+        ("gemini-3.8-flash", True),
+        ("gemini-4-hydrogen", False),
+    ]
     assert meta.requires_api_key is True
     assert meta.supports_custom_base_url is False
     assert meta.supports_model_discovery is False
@@ -112,17 +114,6 @@ def test_gemini_owns_a_native_fixed_endpoint_contract():
         }
     definition.validate_model("tunedModels/biology-v2")
 
-    credential = LLMCredential(
-        user_id=1,
-        provider=provider,
-        encrypted_api_key="encrypted-test-key",
-        model=meta.default_model,
-        base_url="https://attacker.example/v1",
-    )
-    assert definition.effective_base_url(credential) == meta.default_base_url
-    with pytest.raises(ValidationError):
-        definition.validate_base_url("https://attacker.example/v1")
-
 
 def test_existing_openai_profile_payload_shapes_remain_unchanged():
     definition = get_provider_definition(LLMProviderName.OPENAI)
@@ -132,3 +123,6 @@ def test_existing_openai_profile_payload_shapes_remain_unchanged():
 
     reasoning = definition.request_profile("o4-mini")
     assert reasoning.payload_parameters("quiz", 91) == {"max_completion_tokens": 91}
+
+    gpt5 = definition.request_profile("gpt-5")
+    assert gpt5.payload_parameters("quiz", 91) == {"max_completion_tokens": 91}
