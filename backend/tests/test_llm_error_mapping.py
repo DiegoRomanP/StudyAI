@@ -20,19 +20,19 @@ def _response(
 
 def test_authentication_error_does_not_expose_the_provider_body():
     error = map_http_error(
-        "NVIDIA",
+        "XAI",
         _response(401, {"error": {"message": "key secret-test-key was rejected"}}),
     )
 
     assert error.code == "LLM_AUTHENTICATION_FAILED"
-    assert error.provider == "NVIDIA"
+    assert error.provider == "XAI"
     assert error.upstream_status == 401
     assert error.retryable is False
     assert "secret-test-key" not in str(error)
 
 
 def test_access_quota_and_rate_limit_have_distinct_actions():
-    access = map_http_error("NVIDIA", _response(403))
+    access = map_http_error("XAI", _response(403))
     quota = map_http_error(
         "OPENAI", _response(429, {"error": {"code": "insufficient_quota"}})
     )
@@ -131,10 +131,25 @@ def test_known_quota_codes_are_classified_outside_429(status):
     assert (error.code, error.retryable) == ("LLM_QUOTA_EXHAUSTED", False)
 
 
-def test_provider_rules_do_not_trust_openai_codes_from_unknown_proxies():
-    error = map_http_error("UNKNOWN_PROXY", _response(400, {"error": {"code": "invalid_api_key"}}))
+@pytest.mark.parametrize("retired_provider", ["NVIDIA", "OPENROUTER", "OLLAMA", "UNKNOWN_PROXY"])
+def test_provider_rules_do_not_trust_openai_codes_from_unknown_or_retired_providers(retired_provider):
+    error = map_http_error(retired_provider, _response(400, {"error": {"code": "invalid_api_key"}}))
 
     assert error.code == "LLM_PROVIDER_ERROR"
+
+
+def test_xai_uses_openai_compatible_error_codes():
+    auth = map_http_error("XAI", _response(400, {"error": {"code": "invalid_api_key"}}))
+    quota = map_http_error("XAI", _response(402))
+    model = map_http_error("XAI", _response(404, {"error": {"code": "model_not_found"}}))
+    rate = map_http_error("XAI", _response(429, headers={"retry-after": "5"}))
+    server = map_http_error("XAI", _response(503))
+
+    assert auth.code == "LLM_AUTHENTICATION_FAILED"
+    assert quota.code == "LLM_QUOTA_EXHAUSTED"
+    assert model.code == "LLM_MODEL_UNAVAILABLE"
+    assert (rate.code, rate.retryable, rate.retry_after_seconds) == ("LLM_RATE_LIMITED", True, 5.0)
+    assert (server.code, server.retryable) == ("LLM_PROVIDER_UNAVAILABLE", True)
 
 
 def test_410_model_and_unsupported_parameter_have_specific_codes():

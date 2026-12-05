@@ -441,3 +441,25 @@ def test_anthropic_exposes_separate_generation_and_test_policies():
 
     assert provider._generation_policy.total_budget_seconds == 600.0
     assert provider._test_policy.total_budget_seconds == 45.0
+    assert provider._grading_policy.total_budget_seconds == 40.0
+
+
+def test_anthropic_assessment_grading_uses_interactive_grading_policy():
+    received_timeouts = []
+
+    class Messages:
+        async def create(self, **kwargs):
+            received_timeouts.append(kwargs["timeout"])
+            return SimpleNamespace(
+                stop_reason="end_turn",
+                usage=_usage(),
+                content=[SimpleNamespace(type="text", text="ok")],
+            )
+
+    provider = AnthropicProvider(api_key="test-key", model="claude-haiku-4-5")
+    provider._client = SimpleNamespace(messages=Messages())
+
+    provider.complete(kind="assessment_grading", system="sys", prompt="grade")
+
+    assert received_timeouts[0].connect == 5.0
+    assert received_timeouts[0].read == 25.0

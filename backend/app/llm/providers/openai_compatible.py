@@ -28,6 +28,7 @@ class StandardChatDefinition(ProviderDefinition):
             max_rate_limit_retries=settings.LLM_MAX_RATE_LIMIT_RETRIES,
             generation_policy=settings.external_generation_policy,
             test_policy=settings.external_test_policy,
+            grading_policy=settings.interactive_grading_policy,
             request_profile=self.request_profile(model),
             provider=self.meta.provider.value,
         )
