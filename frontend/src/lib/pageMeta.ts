@@ -2,7 +2,7 @@ import { useEffect } from "react";
 
 export const SITE_URL = "https://studyinflow.app";
 
-type PageMeta = { title: string; description?: string; path?: string; noindex?: boolean };
+export type PageMeta = { title: string; description?: string; path?: string; noindex?: boolean };
 type HeadTag = ["meta" | "link", "name" | "property" | "rel", string, "content" | "href"];
 
 const DESCRIPTION: HeadTag = ["meta", "name", "description", "content"];
@@ -26,7 +26,10 @@ function setHeadTag([tag, key, id, attr]: HeadTag, value: string | null) {
   element.setAttribute(attr, value);
 }
 
+export const serverPageMeta: { current?: PageMeta } = {};
+
 export function usePageMeta({ title, description, path, noindex = false }: PageMeta) {
+  if (import.meta.env.SSR) serverPageMeta.current = { title, description, path, noindex };
   useEffect(() => {
     document.title = title;
     setHeadTag(OG_TITLE, title);
