@@ -15,7 +15,7 @@ directamente: usan un hook. Lógica pura en `src/lib/` (con tests).
 ## Rutas (`App.tsx`)
 
 Públicas: `/` (landing), `/login`, `/registro`, `/recuperar`, `/restablecer` (ver «Capa de autenticación»), `/demo` (recorrido simulado con datos locales — **nunca importa el cliente de
-API**), `/terminos`, `/privacidad`, `/contacto` (alias `/reclamaciones`) (marco `components/PublicLayout.tsx`; ver [funcionalidades/precios-pagos-y-legal.md](funcionalidades/precios-pagos-y-legal.md)). Dentro de `AppShell`: `/inicio` (home + asistente de configuración + coordinador «Estudiar»,
+API**), `/terminos`, `/privacidad`, `/contacto` (`/reclamaciones` ya no es ruta de la SPA: 301 a `/contacto` en `public/_redirects`) (marco `components/PublicLayout.tsx`; ver [funcionalidades/precios-pagos-y-legal.md](funcionalidades/precios-pagos-y-legal.md)). Dentro de `AppShell`: `/inicio` (home + asistente de configuración + coordinador «Estudiar»,
 `useStudyStart`), `/plan`, `/plan/:planId`, `/session/:sessionId` (`?fase=test` abre el test; se renderiza
 con `AppShell chrome="focus"`: solo `<main>`, sin navegación), `/practica` (práctica de solo lectura; nunca
 escribe), `/temas` («Temas clave»), `/documents` («Recursos»), `/goals`, `/dashboard` («Estadísticas»),
@@ -75,6 +75,7 @@ Un botón principal deshabilitado siempre muestra su motivo visible enlazado con
 ## Carga
 
 - **Esqueleto con la forma del contenido**, nunca spinner de página completa: cada página pasa a `AsyncState` (`loading`) o pinta directamente `Skeleton` con la geometría real (filas de plan/meta/documento, rejilla de temas, 4 tiles + bloque del dashboard, proveedores). El fallback de `Suspense` en `App.tsx` es `components/PageSkeleton.tsx`.
+- **Carga diferida (`lazy`)**: el chunk de entrada solo lleva la portada, las legales, login/registro y la 404. Todas las páginas de `AppShell` y `/demo` son `lazy` (las de `AppShell` comparten el `Suspense` del `Outlet` en `AppLayout`). Markdown (react-markdown + KaTeX, `SafeMarkdown`) y Recharts quedan fuera del chunk de entrada. Medido con `npm run build` (2026-12-05): `index-*.js` 575,05 kB (183,62 kB gzip) → 459,55 kB (149,66 kB gzip), −20 % raw / −18,5 % gzip. Una página nueva de la app se añade como `lazy`; sus tests usan `findBy*`.
 - Los textos de carga siguen en un contenedor `role="status"` con su nombre (`loadingLabel`, «Cargando plan…», «Cargando proveedores…»…): los tests y lectores de pantalla dependen de ellos.
 - `Skeleton` lleva `skeleton-delay` (aparece tras 150 ms: sin destello en cargas rápidas).
 - `AsyncState` anima el contenedor con `useEnterAnimation(ref, "content", hasData, { skipFirst: true })`: solo en «cargando → datos», no en refetch ni con caché.
