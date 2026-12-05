@@ -43,9 +43,11 @@ con las reglas antiabuso de «Regalo de bienvenida». `GET /config` expone `free
 `signup_bonus_credits`; el saldo es `total` en `GET /account/credits`.
 
 **Cuentas existentes**: `python scripts/topup_signup_credits.py --dry-run` y, revisado el recuento, sin la
-opción. Completa a 10 el `credit_balance` de cada usuario registrado (omite demo y correos desechables) con un
-asiento `admin_adjustment` de clave `signup_topup:{user_id}:10`, todo en una transacción y una sola vez por
-usuario. Modifica la BD: requiere aprobación explícita.
+opción. Completa a 10 el `credit_balance` de **una cuenta registrada por bandeja** (`normalize_email`): la que
+recibió el bono de alta o, si ninguna, la más antigua; omite demo y correos desechables. Asiento
+`admin_adjustment`, todo en una transacción y una sola vez por bandeja. Su clave es
+`signup_bonus:{bandeja}` si la bandeja no tenía bono (así un alias registrado después tampoco lo recibe) y
+`signup_topup:{bandeja}:10` si ya lo tenía. Modifica la BD: requiere aprobación explícita.
 
 - Retirados: `/billing/*` (404), `routes/billing.py`, `services/billing/`, el ajuste de créditos en admin y las
   variables `PAYMENT_GATEWAY` y `MP_*`.
