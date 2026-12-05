@@ -4,7 +4,8 @@ import { useId, useRef, useState, type ChangeEvent, type DragEvent } from "react
 import type { DocumentDTO, DocumentStatus } from "../../api/types";
 import { getApiErrorMessage } from "../../api/errors";
 import { Spinner } from "../ui";
-import { MAX_DOCUMENT_SIZE_MB, validateDocumentFile } from "../../lib/documentValidation";
+import { MAX_DIRECT_UPLOAD_MB, MAX_DOCUMENT_SIZE_MB, validateDocumentFile } from "../../lib/documentValidation";
+import { needsPdfConversion, pdfToMarkdown } from "../../lib/pdfToMarkdown";
 
 type UploadAttemptStatus = DocumentStatus | "UPLOADING" | "REJECTED";
 
@@ -120,13 +121,24 @@ export function DocumentUpload({
           continue;
         }
 
+        let payload = file;
+        if (needsPdfConversion(file)) {
+          updateAttempt(attemptId, { message: `Convirtiendo ${file.name} a texto…` });
+          try {
+            payload = await pdfToMarkdown(file);
+          } catch (error) {
+            updateAttempt(attemptId, { status: "REJECTED", message: (error as Error).message });
+            continue;
+          }
+        }
+
         updateAttempt(attemptId, {
           status: "UPLOADING",
           message: `Subiendo ${file.name}…`,
         });
 
         try {
-          const uploadedDocument = await onUpload(file);
+          const uploadedDocument = await onUpload(payload);
           const message =
             uploadedDocument.status === "PENDING"
               ? "Archivo subido. Lo estamos preparando…"
@@ -220,7 +232,8 @@ export function DocumentUpload({
           <span className="text-lg font-semibold text-text-primary">Arrastra tus archivos aquí</span>
           <span className="text-sm font-medium text-action">o haz clic para elegirlos</span>
           <span id={helpId} className="text-sm text-text-muted">
-            PDF o Markdown · máx. {MAX_DOCUMENT_SIZE_MB} MB
+            PDF o Markdown · máx. {MAX_DOCUMENT_SIZE_MB} MB. Los PDF de más de {MAX_DIRECT_UPLOAD_MB} MB se
+            suben como texto.
           </span>
         </label>
       </div>

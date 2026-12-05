@@ -3,7 +3,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { DocumentDTO, DocumentStatus } from "../api/types";
 import { DocumentUpload } from "../components/documents/DocumentUpload";
-import { MAX_DOCUMENT_SIZE_BYTES } from "../lib/documentValidation";
+import { MAX_DIRECT_UPLOAD_BYTES, MAX_DOCUMENT_SIZE_BYTES, MAX_PDF_SIZE_MB } from "../lib/documentValidation";
+import { pdfToMarkdown } from "../lib/pdfToMarkdown";
+
+vi.mock("../lib/pdfToMarkdown", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../lib/pdfToMarkdown")>()),
+  pdfToMarkdown: vi.fn(),
+}));
 
 function makeDocument(id: number, filename: string, status: DocumentStatus): DocumentDTO {
   return {
@@ -58,7 +64,7 @@ describe("DocumentUpload", () => {
 
   it("accepts a file at the exact byte limit and rejects one byte over", async () => {
     expect(MAX_DOCUMENT_SIZE_BYTES).toBe(25 * 1024 * 1024);
-    const acceptedFile = makeFile("limite.pdf", MAX_DOCUMENT_SIZE_BYTES);
+    const acceptedFile = makeFile("limite.markdown", MAX_DOCUMENT_SIZE_BYTES);
     const oversizedFile = makeFile("exceso.markdown", MAX_DOCUMENT_SIZE_BYTES + 1);
     onUpload.mockResolvedValueOnce(makeDocument(11, acceptedFile.name, "INDEXED"));
 
@@ -71,6 +77,51 @@ describe("DocumentUpload", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(/supera el máximo de 25 mb/i);
     expect(onUpload).toHaveBeenCalledOnce();
     expect(onUpload).toHaveBeenCalledWith(acceptedFile);
+  });
+
+  it("converts a heavy PDF, even over the 25 MB upload cap, and uploads the .md instead", async () => {
+    const heavy = makeFile("libro.pdf", MAX_DOCUMENT_SIZE_BYTES + 1);
+    const light = makeFile("ligero.pdf", MAX_DIRECT_UPLOAD_BYTES);
+    const markdown = makeFile("libro.md");
+    let finish: (file: File) => void = () => {};
+    vi.mocked(pdfToMarkdown).mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    onUpload.mockResolvedValue(makeDocument(15, markdown.name, "INDEXED"));
+
+    render(<DocumentUpload onUpload={onUpload} />);
+    fireEvent.change(screen.getByLabelText("Selecciona uno o varios documentos"), {
+      target: { files: [heavy, light] },
+    });
+
+    expect(await screen.findByRole("status", { name: /convirtiendo libro\.pdf a texto/i })).toBeInTheDocument();
+    expect(onUpload).not.toHaveBeenCalled();
+    finish(markdown);
+
+    await waitFor(() => expect(onUpload).toHaveBeenCalledTimes(2));
+    expect(onUpload.mock.calls[0][0]).toBe(markdown);
+    expect(onUpload.mock.calls[1][0]).toBe(light);
+    expect(pdfToMarkdown).toHaveBeenCalledOnce();
+  });
+
+  it("shows why a PDF could not be converted and uploads nothing", async () => {
+    vi.mocked(pdfToMarkdown).mockRejectedValue(new Error("El PDF no tiene texto seleccionable."));
+
+    render(<DocumentUpload onUpload={onUpload} />);
+    fireEvent.change(screen.getByLabelText("Selecciona uno o varios documentos"), {
+      target: { files: [makeFile("escaneado.pdf", MAX_DIRECT_UPLOAD_BYTES + 1)] },
+    });
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("El PDF no tiene texto seleccionable.");
+    expect(onUpload).not.toHaveBeenCalled();
+  });
+
+  it("rejects a PDF too heavy to convert in the browser", async () => {
+    render(<DocumentUpload onUpload={onUpload} />);
+    fireEvent.change(screen.getByLabelText("Selecciona uno o varios documentos"), {
+      target: { files: [makeFile("enorme.pdf", MAX_PDF_SIZE_MB * 1024 * 1024 + 1)] },
+    });
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/supera el máximo de 100 mb/i);
+    expect(pdfToMarkdown).not.toHaveBeenCalled();
   });
 
   it("rejects empty files before sending them to the server", async () => {

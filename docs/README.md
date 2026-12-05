@@ -28,7 +28,7 @@ Organizada por **lado** (backend / frontend) y dentro por **funcionalidad**. Cad
 | Tipografía, espaciado, radios, movimiento, maquetación | [frontend/diseno/sistema-visual.md](frontend/diseno/sistema-visual.md) |
 | Pintar salida del LLM (Markdown, SVG, enlaces, figuras) | [frontend/seguridad.md](frontend/seguridad.md) |
 | `SettingsPage`, `components/llm/`, `useAppConfig`, paso «Elige tu IA» | [frontend/funcionalidades/conectar-ia.md](frontend/funcionalidades/conectar-ia.md) |
-| `usePlan`, `GenerationProgress`, `PlanDetailPage`, `useStudyStart` | [frontend/funcionalidades/generacion-y-plan.md](frontend/funcionalidades/generacion-y-plan.md) |
+| `usePlan`, `GenerationProgress`, `PlanDetailPage`, `useStudyStart`, `DocumentUpload`, `lib/pdfToMarkdown.ts` | [frontend/funcionalidades/generacion-y-plan.md](frontend/funcionalidades/generacion-y-plan.md) |
 | `SessionPage`, `QuizPhase`, `SessionTimeline`, `AssistantPanel`, `VisualPlayer`, `components/session/explainers/` | [frontend/funcionalidades/sesion-y-test.md](frontend/funcionalidades/sesion-y-test.md) |
 | `components/help/`, `EmptyState`, `StudySetup` | [frontend/funcionalidades/ayuda-y-onboarding.md](frontend/funcionalidades/ayuda-y-onboarding.md) |
 | `AccountPage`, `pages/legal/`, `PublicLayout`, `components/support/`, `useContact` | [frontend/funcionalidades/precios-pagos-y-legal.md](frontend/funcionalidades/precios-pagos-y-legal.md) |
