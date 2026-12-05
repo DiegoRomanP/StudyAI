@@ -12,11 +12,12 @@
 
 | Ruta | Dónde | Título | Indexable |
 |---|---|---|---|
-| `/` | `index.html` (y `LandingPage`) | StudyInFlow · Planificador de estudio con IA | Sí |
+| `/` | `LandingPage` | StudyInFlow · Planificador de estudio con IA | Sí |
 | `/terminos`, `/privacidad`, `/contacto` | `PublicLayout` (descripción por `pathname`) | `<título> \| StudyInFlow` | Sí, canonical propio |
 | `/registro` | `AuthLayout` | Crea tu cuenta gratis \| StudyInFlow | No |
 | `/login`, `/recuperar`, `/restablecer` | `AuthLayout` | `<título> \| StudyInFlow` | No |
 | Rutas de la app | `AppShell` (`pageTitle`) | `<sección> \| StudyInFlow` | No |
+| `/demo` | `DemoPage` | Demo del planificador de estudio con IA \| StudyInFlow | Sí, canonical propio |
 | 404 | `NotFoundPage` | Página no encontrada \| StudyInFlow | No |
 
 Los textos deben ser veraces: app gratuita, 10 créditos gratis de IA al registrarse, API key propia opcional
@@ -29,9 +30,33 @@ Un único `<script type="application/ld+json">` en `index.html` con `@graph`: `O
 precios distintos de 0, `aggregateRating` o reseñas. La CSP (`script-src 'self'`) no lo bloquea: es un bloque
 de datos, no se ejecuta.
 
-## Redirecciones (`public/_redirects`)
+## Prerender en build (`entry-server.tsx`, `scripts/prerender.mjs`)
 
-`/precios` → `/` y `/reclamaciones` → `/contacto` con 301, **antes** del comodín `/* /index.html 200`.
+`npm run build` = `tsc` → `vite build` → `vite build --ssr src/entry-server.tsx --outDir .ssr` →
+`node scripts/prerender.mjs` (borra `.ssr/`; nunca llega a `dist/`). `prerender()` renderiza con
+`renderToPipeableStream` (`onAllReady`, así resuelve las rutas `lazy`) bajo `StaticRouter` y los mismos
+providers que `main.tsx`, sin red. El `<head>` sale de `usePageMeta`: en SSR (`import.meta.env.SSR`) guarda
+sus datos en `serverPageMeta` y `applyHead` reescribe `title`, `description`, `canonical`, `og:*` y `robots`.
+
+| Archivo en `dist/` | Contenido |
+|---|---|
+| `index.html`, `terminos.html`, `privacidad.html`, `contacto.html`, `demo.html` | Rutas de `PRERENDERED_ROUTES` con HTML en `#root` |
+| `404.html` | `NotFoundPage`, `noindex`, sin canonical |
+| `spa.html` | Plantilla vacía con `noindex` para las rutas solo cliente |
+
+Se escribe `ruta.html` y no `ruta/index.html` porque Cloudflare Pages sirve `x.html` en `/x` (200) y
+`x/index.html` en `/x/` (redirige `/x` → `/x/`), lo que contradiría los canonical sin barra final.
+`main.tsx` sigue con `createRoot` (sin hidratación): React sustituye el HTML prerenderizado al arrancar.
+Para añadir una ruta pública indexable: añádela a `PRERENDERED_ROUTES` y a `sitemap.xml`.
+
+## Redirecciones y 404 (`public/_redirects`)
+
+Primero los 301 `/precios` → `/` y `/reclamaciones` → `/contacto`; después una reescritura `200` a `/spa`
+por cada ruta solo cliente de `App.tsx` (`/plan/*` y `/session/*` para las de parámetro). No hay comodín
+`/*`: en Cloudflare Pages las reglas de `_redirects` se aplican **aunque exista el asset**, y con un
+`404.html` en la raíz Pages desactiva el fallback SPA y responde 404 a lo que no existe.
+`src/__tests__/redirects.test.ts` falla si una ruta de `App.tsx` (salvo `*` y las prerenderizadas) no tiene
+reescritura. Ruta nueva en `App.tsx` → línea nueva en `_redirects`.
 
 ## Fuentes autoalojadas
 
