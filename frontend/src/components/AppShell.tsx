@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { Link, matchPath, useLocation } from "react-router-dom";
 
+import { usePageMeta } from "../lib/pageMeta";
 import { LogoMark } from "./brand/Logo";
 import { AdSlot } from "./support/AdSlot";
 import { Button } from "./ui";
@@ -172,9 +173,7 @@ export function AppShell({
     isNavigationItemActive(item, pathname),
   );
 
-  useEffect(() => {
-    document.title = pageTitle(pathname, showAdmin);
-  }, [pathname, showAdmin]);
+  usePageMeta({ title: pageTitle(pathname, showAdmin), noindex: true });
 
   useEffect(() => {
     const pathChanged = previousPathname.current !== pathname;
