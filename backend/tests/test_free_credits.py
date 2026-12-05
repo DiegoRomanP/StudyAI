@@ -21,6 +21,7 @@ from app.llm.mock_provider import MockLLMProvider
 from app.llm.openai_compatible_provider import OpenAICompatibleProvider
 from app.llm.unavailable_provider import UnavailableLLMProvider
 from app.models.credit_ledger import CreditLedger
+from app.models.free_ai_usage import FreeAiUsage
 from app.models.llm_credential import LLMProviderName
 from app.models.plan import Plan, PlanStatus
 from app.models.user import User
@@ -29,6 +30,7 @@ from app.services.ai_charge import AiCharge
 from app.services.plan_service import _refund_plan_use, recover_interrupted_plans
 from app.services.reinforcement_service import generate_reinforcement_task, recover_interrupted_reinforcements
 from tests.helpers import indexed_doc
+from tests.test_adaptive_assessment import _submit, assessment  # noqa: F401 - fixture
 from tests.test_reinforcement import _review, tasks  # noqa: F401 - fixture
 
 USER_ID = 1
@@ -518,3 +520,60 @@ def test_the_lambda_payload_carries_the_credit(client, review, saas, monkeypatch
 
     assert isinstance(received[0][2], AiCharge)
     assert credits() == 0
+
+
+def _open_answers(card_id, legacy_id) -> list[dict]:
+    return [
+        {"question_id": f"legacy:{card_id}", "kind": "short_answer", "text": "Mi respuesta abierta."},
+        {"question_id": f"legacy:{legacy_id}", "kind": "multiple_choice", "selected_option": "Segunda"},
+        {"question_id": "number", "kind": "numeric", "value": "0,75"},
+        {"question_id": "boolean", "kind": "true_false", "answer": True},
+    ]
+
+
+def _daily_uses(column) -> int:
+    with SessionLocal() as db:
+        return db.scalar(select(func.coalesce(func.sum(column), 0)).where(FreeAiUsage.user_id == USER_ID))
+
+
+@pytest.fixture
+def fresh_quota():
+    with SessionLocal() as db:
+        db.execute(FreeAiUsage.__table__.delete())
+        db.commit()
+
+
+def test_open_grading_on_the_server_key_is_limited_per_day_without_spending_credits(
+    client, assessment, saas, fresh_quota, monkeypatch
+):
+    _, quiz_id, card_id, legacy_id = assessment
+    set_credits(2)
+    monkeypatch.setattr(saas, "FREE_AI_GRADING_DAILY_LIMIT", 0)
+    refused = _submit(client, quiz_id, _open_answers(card_id, legacy_id))
+    assert (refused.status_code, refused.json()["code"]) == (429, "FREE_AI_GRADING_LIMIT")
+    assert "Conectar IA" in refused.json()["detail"]
+
+    monkeypatch.setattr(saas, "FREE_AI_GRADING_DAILY_LIMIT", 30)
+    with monkeypatch.context() as broken:
+        _break_gemini(broken)
+        assert _submit(client, quiz_id, _open_answers(card_id, legacy_id)).status_code == 502
+    assert _daily_uses(FreeAiUsage.grading_uses) == 0
+
+    assert _submit(client, quiz_id, _open_answers(card_id, legacy_id)).status_code == 200
+    assert _daily_uses(FreeAiUsage.grading_uses) == 1
+    assert credits() == 2 and ledger_rows() == 0
+
+
+def test_the_assistant_on_the_server_key_is_limited_per_day_and_needs_credits(client, review, saas, fresh_quota):
+    ask = {"message": "¿Qué repaso?"}
+    set_credits(1)
+
+    answered = client.post(f"/sessions/{review}/assistant", json=ask)
+
+    assert answered.status_code == 200, answered.text
+    assert answered.json()["remaining"] == saas.FREE_AI_ASSISTANT_DAILY_LIMIT - 1
+    assert credits() == 1 and ledger_rows() == 0
+    set_credits(0)
+    refused = client.post(f"/sessions/{review}/assistant", json=ask)
+    assert (refused.status_code, refused.json()["code"]) == (502, "LLM_UNAVAILABLE")
+    assert _daily_uses(FreeAiUsage.assistant_uses) == 1
