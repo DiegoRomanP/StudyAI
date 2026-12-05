@@ -9,7 +9,7 @@ from sqlalchemy import Enum, ForeignKey, Integer, JSON, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
-from app.models.mixins import TimestampMixin
+from app.models.mixins import ActivityMixin, TimestampMixin
 
 
 class SessionStatus(str, enum.Enum):
@@ -29,7 +29,7 @@ class ReinforcementStatus(str, enum.Enum):
     FAILED = "FAILED"
 
 
-class Session(TimestampMixin, Base):
+class Session(ActivityMixin, TimestampMixin, Base):
     __tablename__ = "sessions"
 
     id: Mapped[int] = mapped_column(primary_key=True)

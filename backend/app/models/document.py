@@ -8,7 +8,7 @@ from sqlalchemy import Enum, ForeignKey, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
-from app.models.mixins import TimestampMixin
+from app.models.mixins import ActivityMixin, TimestampMixin
 
 
 class DocumentStatus(str, enum.Enum):
@@ -19,7 +19,7 @@ class DocumentStatus(str, enum.Enum):
     FAILED = "FAILED"        # processing error
 
 
-class Document(TimestampMixin, Base):
+class Document(ActivityMixin, TimestampMixin, Base):
     __tablename__ = "documents"
     # SQLite would otherwise reuse a deleted document's id, which old plans still point at.
     __table_args__ = {"sqlite_autoincrement": True}

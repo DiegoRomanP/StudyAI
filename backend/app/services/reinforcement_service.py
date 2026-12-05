@@ -13,7 +13,7 @@ background task, or a double POST can never apply two writes or spend two uses.
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
@@ -58,11 +58,11 @@ _NOT_AVAILABLE = ConflictError("Este repaso no admite refuerzo con IA.", "REINFO
 _GENERIC_FAILURE = "No se pudo generar el refuerzo. Inténtalo de nuevo."
 
 
-def recover_interrupted_reinforcements(db: Session) -> None:
+def recover_interrupted_reinforcements(db: Session, before: datetime | None = None) -> None:
     """At startup no task is alive: mark interrupted reinforcements as failed (a free use is not given back)."""
     result = db.execute(
         update(StudySession)
-        .where(StudySession.reinforcement_status == Status.PROCESSING)
+        .where(StudySession.reinforcement_status == Status.PROCESSING, StudySession.stale(before))
         .values(
             reinforcement_status=Status.FAILED,
             reinforcement_error="El refuerzo se interrumpió porque el servidor se reinició. Inténtalo de nuevo.",

@@ -23,7 +23,7 @@ Cron del Worker (cada 4 días, 09:00 UTC) → GET /health/db (evita la pausa de 
 | Función | Handler | Memoria · timeout | Concurrencia reservada | Reintentos |
 |---|---|---|---|---|
 | `<stack>-api` | `lambda_handler.handler` (Mangum, `lifespan="off"`) | 512 MB · 60 s | 5 | — |
-| `<stack>-worker` | `worker_handler.handler` (`index_document`, `generate_plan`, `generate_reinforcement`) | 1024 MB · 900 s | 2 | 1, evento válido 1 h |
+| `<stack>-worker` | `worker_handler.handler` (`index_document`, `generate_plan`, `generate_reinforcement`) | 1024 MB · 900 s | 2 | 0, evento válido 15 min |
 
 - **Sin CloudWatch:** ningún rol tiene permisos `logs:*`; no se crean log groups.
 - **Presupuesto:** `AWS::Budgets::Budget` mensual de 5 USD con avisos por correo al 20 % (1 USD) y al 100 %
@@ -69,8 +69,10 @@ Resolver o aceptar antes del corte:
 - **Cuerpo máximo de 6 MB** por petición síncrona en Lambda (menos en binario, que viaja en base64);
   `MAX_UPLOAD_MB` es 25. Las subidas grandes fallarán.
 - **60 s** de timeout en la API: las llamadas síncronas al LLM (asistente) que tarden más se cortan.
-- **Sin recuperación de tareas interrumpidas:** si la Worker agota 900 s o muere, el plan, refuerzo o
-  corrección puede quedar en proceso; `recover_interrupted_*` no corre en Lambda.
+- **Recuperación de tareas interrumpidas diferida:** la Worker no reintenta (gastaría de nuevo los tokens del
+  usuario) y descarta eventos de más de 15 min. Cada invocación de la Worker marca su fila (`updated_at`) y
+  pasa a FAILED (corrección: `open`) lo que lleve más de 15 min sin escribirse, incluidos documentos
+  `PENDING`. Sin otra invocación, lo atascado sigue en proceso.
 - **Rate limit** en memoria por instancia y la IP vista es la de Cloudflare, no la del cliente: los límites
   por IP (`complaints`, `new_account`) pasan a ser casi globales.
 - `task_slots` no limita en la Worker; solo la concurrencia reservada.

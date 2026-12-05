@@ -213,7 +213,8 @@ def test_lambda_packaging_and_sam_template_constraints(tmp_path):
         "AuthType: NONE",
         "ReservedConcurrentExecutions: 5",
         "ReservedConcurrentExecutions: 2",
-        "MaximumRetryAttempts: 1",
+        "MaximumRetryAttempts: 0",
+        "MaximumEventAgeInSeconds: 900",
         "lambda:InvokeFunction",
     ):
         assert required in template

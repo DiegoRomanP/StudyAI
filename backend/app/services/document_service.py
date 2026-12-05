@@ -5,8 +5,10 @@ from __future__ import annotations
 import re
 import tempfile
 import uuid
+from datetime import datetime
 from pathlib import Path
 
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -121,6 +123,16 @@ class DocumentService:
 
         remove_document_assets(self.db, document_id)
         self.repo.delete(document)
+
+
+def recover_interrupted_documents(db: Session, before: datetime) -> None:
+    """Fail documents whose indexing task was lost or killed."""
+    db.execute(
+        update(Document)
+        .where(Document.status == DocumentStatus.PENDING, Document.stale(before))
+        .values(status=DocumentStatus.FAILED, error_message=INDEX_FAILED_MESSAGE)
+    )
+    db.commit()
 
 
 def index_document_task(document_id: int) -> None:
