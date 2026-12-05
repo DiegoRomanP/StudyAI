@@ -28,8 +28,15 @@ Pasos que se hacen **una sola vez** en la VM. Después, cada despliegue es `depl
    AUTH_MODE=supabase
    STORAGE_BACKEND=s3
    NEW_ACCOUNTS_PER_IP_PER_DAY=20     # máximo de altas nuevas por IP/día (0 desactiva el límite)
-   # SUPABASE_* y S3_* según backend/.env.example. Sin claves de IA ni de pagos: cada usuario usa la suya.
+   GEMINI_API_KEY=<clave de pago; sin ella los créditos gratis quedan desactivados sin ningún error>
+   SIGNUP_BONUS_CREDITS=10
+   TASK_DISPATCHER=background
+   FREE_MAX_DOCUMENTS_PER_USER=15
+   FREE_MAX_ACTIVE_GOALS_PER_USER=10
+   # SUPABASE_* y S3_* según backend/.env.example.
    ```
+   Retirar si existen: `PAYMENT_GATEWAY`, `MP_*` y `SAAS_LLM_*`. En [AI Studio](https://aistudio.google.com) >
+   **Spend**, fijar un «Monthly spend cap» de US$ 20 para el proyecto de `GEMINI_API_KEY`.
 5. **Supabase** (panel de Authentication, fuera del código): proveedor Email con **Confirm email** activado
    (el backend da por verificado todo token no anónimo). **Advertencia — NO activar CAPTCHA / Cloudflare Turnstile todavía:**
    mantener CAPTCHA **desactivado** en el panel de Supabase hasta implementar soporte de Turnstile en el frontend en una fase posterior; activarlo antes rompería el registro, login y recuperación por correo. El antiabuso se apoya en «Confirm email», el bloqueo de dominios desechables, la clave por bandeja normalizada y `NEW_ACCOUNTS_PER_IP_PER_DAY` (por defecto `20`).
@@ -53,6 +60,52 @@ Notas: `deploy.sh` no sube `frontend/` (va por Cloudflare Pages). El contenedor 
       `requirements*.txt`, regenera el lock (comando en su cabecera y en `docs/backend/despliegue/operacion.md`).
 - [ ] Tras desplegar: `curl https://api.studyinflow.app/health` y `docker compose logs api` sin errores.
 
+## Publicar una versión (orden obligatorio)
+
+Un push a `release/saas-launch` despliega solo: el backend al quedar `CI` en verde y el frontend por Cloudflare
+Pages. El contenedor nuevo ejecuta las migraciones al arrancar. Por tanto, **antes** de cualquier push:
+
+1. Respaldo desde tu máquina: `deploy/backup-db.sh ubuntu@<host>`.
+2. En la VM, copiar `/opt/studyai/.env` (`cp -p /opt/studyai/.env ~/studyai.env.bak`) y editarlo (paso 4).
+3. Push.
+4. `curl https://api.studyinflow.app/health` y `curl https://api.studyinflow.app/config`: debe devolver
+   `"free_credits_enabled": true` y `"signup_bonus_credits": 10`. `false` significa que falta `GEMINI_API_KEY`.
+5. Solo con aprobación, en la VM desde `/opt/studyai`:
+   `docker compose -f deploy/docker-compose.yml exec api python scripts/topup_signup_credits.py --dry-run`
+   y, revisado el recuento, sin `--dry-run`.
+6. Borrar `~/studyai.env.bak` cuando ya no haga falta revertir.
+
+## Respaldo y restauración
+
+`deploy/backup-db.sh usuario@host` se ejecuta en tu máquina (la VM necesita `docker`, `gpg`, `python3` y `cron`):
+
+- Vuelca `llm_credentials` y `credit_*` con `pg_dump` 17 usando el `DATABASE_URL` de `/opt/studyai/.env`, cifra con
+  `gpg` (AES256) y guarda `~/studyai-backups/studyai-<UTC>.dump.gpg` en la VM (`700`/`600`).
+- La passphrase vive solo en `~/.config/studyai/backup.pass` (se genera si falta). Guarda otra copia: sin ella el
+  respaldo no se abre.
+- Instala en la VM un cron diario que borra los respaldos de más de 29 días (la Privacidad promete máximo 30).
+- No incluye `users`: los saldos (`users.credit_balance`) se reconstruyen desde `credit_ledger`.
+
+Restauración (modifica la BD: requiere aprobación). En tu máquina:
+
+```bash
+scp ubuntu@<host>:studyai-backups/<archivo>.dump.gpg .
+umask 077
+gpg --batch --pinentry-mode loopback --passphrase-file ~/.config/studyai/backup.pass \
+  --decrypt <archivo>.dump.gpg > backup.dump
+docker run --rm -i postgres:17-alpine pg_restore --data-only --table=llm_credentials -f - < backup.dump \
+  | sed 's/^COPY public\.llm_credentials /COPY restore_llm_credentials /' > data.sql
+{ echo 'BEGIN; CREATE TEMP TABLE restore_llm_credentials (LIKE public.llm_credentials) ON COMMIT DROP;'
+  cat data.sql
+  echo 'INSERT INTO public.llm_credentials SELECT * FROM restore_llm_credentials ON CONFLICT DO NOTHING; COMMIT;'
+} > restore.sql
+```
+
+Ejecutar `restore.sql` con `psql -v ON_ERROR_STOP=1` contra la base y borrar `backup.dump`, `data.sql` y
+`restore.sql`. Para `credit_ledger`, repetir cambiando el nombre de la tabla. Las filas de proveedores retirados
+por `0005` solo las lee el código antiguo: restaurarlas únicamente tras un rollback (la versión nueva falla al
+leerlas).
+
 ## CD automático y reversión
 
 - `.github/workflows/deploy-backend.yml` despliega al terminar `CI` en verde sobre `release/saas-launch`, o a mano con
@@ -61,7 +114,12 @@ Notas: `deploy.sh` no sube `frontend/` (va por Cloudflare Pages). El contenedor 
 - `deploy.sh` valida el `.env` con un contenedor efímero antes de `up -d`, espera 60 s a `healthy` y etiqueta la
   imagen previa como `studyai-api:rollback`. Reversión en la VM, desde `/opt/studyai`:
   ```bash
-  docker tag studyai-api:rollback studyai-api:latest && docker compose -f deploy/docker-compose.yml up -d --no-build api
+  docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.rollback.yml up -d --no-build api
   ```
-- La reversión no deshace migraciones: mantenerlas aditivas (expand/contract).
+  El override arranca la imagen anterior **sin** `alembic upgrade head` (no conoce las revisiones nuevas y no
+  arrancaría) y fija `PAYMENT_GATEWAY=none`, que esa imagen exige.
+- La reversión no deshace migraciones. Límites al volver desde `0006`: las credenciales que borró `0005` solo
+  vuelven desde el respaldo, y el código antiguo falla (`LookupError`) al leer filas `XAI`.
+- No relances `deploy.sh` antes de revertir: volvería a etiquetar como `rollback` la imagen que falla. Cualquier
+  `up` sin el override recrea el contenedor con la imagen nueva.
 - Flujo de ramas, checks requeridos y CI: `docs/backend/despliegue/operacion.md`.
