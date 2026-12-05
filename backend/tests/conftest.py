@@ -28,6 +28,8 @@ os.environ["ANTHROPIC_API_KEY"] = ""
 # The operator's free-tier key must never reach a test run (no network, no quota).
 # An environment variable beats both .env files, including the repo-root one.
 os.environ["DEEPSEEK_API_KEY"] = ""
+os.environ["GEMINI_API_KEY"] = ""
+os.environ["SIGNUP_BONUS_CREDITS"] = "10"
 os.environ["CLAUDE_API_KEY"] = ""
 os.environ["VISUALS_PER_PLAN"] = "4"
 for _k in (

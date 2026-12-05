@@ -78,6 +78,11 @@ class CreditService:
             active_goals_used=GoalRepository(self.db).count_active(user_id),
         )
 
+    def available(self, user_id: int) -> int:
+        row = self._columns(user_id)
+        pass_valid = row.pass_expires_at is not None and row.pass_expires_at > _now()
+        return row.credit_balance + (row.pass_credits if pass_valid else 0)
+
     def ensure_document_slot(self, user_id: int) -> None:
         limit = self.balance(user_id).max_documents
         if limit is not None and DocumentRepository(self.db).count_for_user(user_id) >= limit:
@@ -256,12 +261,10 @@ class CreditService:
         actor_user_id: int | None = None, note: str | None = None,
     ) -> int:
         """Insert the ledger row in the same transaction as the balance change, then commit both."""
-        row = self._columns(user_id)
-        pass_valid = row.pass_expires_at is not None and row.pass_expires_at > _now()
         entry = CreditLedger(
             user_id=user_id, delta=delta, reason=reason, source=source, reference_type=reference_type,
             reference_id=reference_id, idempotency_key=idempotency_key,
-            balance_after=row.credit_balance + (row.pass_credits if pass_valid else 0),
+            balance_after=self.available(user_id),
             actor_user_id=actor_user_id,
             note=note,
         )

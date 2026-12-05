@@ -34,6 +34,7 @@ from app.llm.provider_registry import get_provider_definition
 from app.llm.unavailable_provider import UnavailableLLMProvider
 from app.models.llm_credential import LLMCredential, LLMProviderName
 from app.repositories.llm_credential_repository import LLMCredentialRepository
+from app.services.credit_service import CreditService
 
 logger = get_logger(__name__)
 
@@ -100,7 +101,35 @@ def _unavailable_resolution() -> ProviderResolution:
     )
 
 
-def resolve_llm_provider(db: Session, user_id: int) -> ProviderResolution:
+def _server_credit_resolution(user_fallback: bool) -> ProviderResolution:
+    definition = get_provider_definition(LLMProviderName.GEMINI)
+    model = definition.meta.default_model
+    try:
+        provider = definition.build_provider(
+            LLMCredential(provider=LLMProviderName.GEMINI),
+            api_key=get_settings().GEMINI_API_KEY.strip(),
+            model=model,
+        )
+    except Exception:  # noqa: BLE001 - a bad server key must not crash a request
+        logger.error("Could not initialise the server Gemini provider.")
+        return _unavailable_resolution()
+    return ProviderResolution(
+        provider=provider,
+        runtime=LLMRuntimeState(
+            source="ENV",
+            provider=LLMProviderName.GEMINI,
+            models={kind: model for kind in _RUNTIME_KINDS},
+            fallback_reason=(
+                "La configuración activa no está disponible; se usan tus créditos gratis."
+                if user_fallback
+                else None
+            ),
+            bundled=True,
+        ),
+    )
+
+
+def resolve_llm_provider(db: Session, user_id: int, prepaid: bool | None = None) -> ProviderResolution:
     """Resolve and construct the effective provider without performing network I/O."""
     credential = LLMCredentialRepository(db).find_active_for_user(user_id)
     user_fallback = False
@@ -133,6 +162,10 @@ def resolve_llm_provider(db: Session, user_id: int) -> ProviderResolution:
 
     settings = get_settings()
     if settings.is_saas:
+        if settings.free_credits_enabled and (
+            CreditService(db).available(user_id) > 0 if prepaid is None else prepaid
+        ):
+            return _server_credit_resolution(user_fallback)
         return _unavailable_resolution()
     if settings.has_llm_key:
         try:
@@ -204,6 +237,6 @@ def resolve_llm_provider(db: Session, user_id: int) -> ProviderResolution:
     )
 
 
-def get_llm_provider(db: Session, user_id: int) -> LLMProvider:
+def get_llm_provider(db: Session, user_id: int, prepaid: bool | None = None) -> LLMProvider:
     """Build the provider selected by ``resolve_llm_provider``."""
-    return resolve_llm_provider(db, user_id).provider
+    return resolve_llm_provider(db, user_id, prepaid).provider

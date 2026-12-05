@@ -103,6 +103,8 @@ class Settings(BaseSettings):
     # Study assistant messages per user and UTC day on the free AI (separate from plan uses).
     FREE_AI_ASSISTANT_DAILY_LIMIT: int = Field(default=20, ge=1)
     FREE_AI_GRADING_DAILY_LIMIT: int = Field(default=30, ge=0)
+    GEMINI_API_KEY: str = ""
+    SIGNUP_BONUS_CREDITS: int = Field(default=10, ge=0)
     # The free tier gets a short leash so a stalled provider fails fast.
     DEFAULT_AI_READ_TIMEOUT_SECONDS: float = Field(default=60.0, gt=0, allow_inf_nan=False)
     DEFAULT_AI_TOTAL_BUDGET_SECONDS: float = Field(default=120.0, gt=0, allow_inf_nan=False)
@@ -254,6 +256,10 @@ class Settings(BaseSettings):
     @property
     def has_free_ai(self) -> bool:
         return bool(self.DEEPSEEK_API_KEY.strip())
+
+    @property
+    def free_credits_enabled(self) -> bool:
+        return self.is_saas and bool(self.GEMINI_API_KEY.strip())
 
     @property
     def default_ai_policy(self) -> LLMCallPolicy:
