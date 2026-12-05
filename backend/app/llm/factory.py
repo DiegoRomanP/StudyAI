@@ -88,36 +88,20 @@ def build_provider_from_credential(
         ) from exc
 
 
-def _resolve_saas_provider() -> ProviderResolution:
-    """SaaS: only the server's key. A paying user never gets the mock or a stranger's key."""
-    settings = get_settings()
-    name = LLMProviderName[settings.SAAS_LLM_PROVIDER.upper()]
-    if settings.saas_llm_key:
-        try:
-            provider, models = get_provider_definition(name).build_server_provider()
-            return ProviderResolution(
-                provider=provider,
-                runtime=LLMRuntimeState(source="ENV", provider=name, models=models),
-            )
-        except Exception:  # noqa: BLE001 - a bad key must not crash a request
-            logger.error("SaaS mode: could not initialise the %s provider.", name.value)
-    else:
-        logger.error("SaaS mode: %s_API_KEY is not set; generation is unavailable.", name.value)
+def _unavailable_resolution() -> ProviderResolution:
     return ProviderResolution(
         provider=UnavailableLLMProvider(),
         runtime=LLMRuntimeState(
             source="UNAVAILABLE",
             provider=None,
             models={kind: "no disponible" for kind in _RUNTIME_KINDS},
-            fallback_reason="El servicio de IA no está disponible en este momento.",
+            fallback_reason="Conecta tu API key en Conectar IA para generar planes.",
         ),
     )
 
 
 def resolve_llm_provider(db: Session, user_id: int) -> ProviderResolution:
     """Resolve and construct the effective provider without performing network I/O."""
-    if get_settings().is_saas:
-        return _resolve_saas_provider()
     credential = LLMCredentialRepository(db).find_active_for_user(user_id)
     user_fallback = False
     if credential is not None and is_verified(credential):
@@ -148,6 +132,8 @@ def resolve_llm_provider(db: Session, user_id: int) -> ProviderResolution:
         user_fallback = True
 
     settings = get_settings()
+    if settings.is_saas:
+        return _unavailable_resolution()
     if settings.has_llm_key:
         try:
             from app.llm.anthropic_provider import AnthropicProvider

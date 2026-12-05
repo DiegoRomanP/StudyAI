@@ -23,7 +23,7 @@ class UnavailableLLMProvider(LLMProvider):
         max_tokens: int = 4096,
     ) -> str:
         raise LLMError(
-            "El servicio de IA no está disponible en este momento. Te devolvimos el crédito.",
+            "El servicio de IA no está disponible en este momento. Conecta tu API key en Conectar IA.",
             code="LLM_UNAVAILABLE",
             retryable=False,
         )

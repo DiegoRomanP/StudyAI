@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, StringConstraints, field_validator
+from pydantic import BaseModel, ConfigDict
 
 from app.models.billing import OrderStatus, PaymentGatewayName
 from app.models.credit_ledger import CreditReason, CreditSource
@@ -164,25 +164,3 @@ class AdminUserDetailResponse(BaseModel):
     orders: list[AdminUserOrderSummary]
     plans: list[AdminUserPlanSummary]
     llm_totals: AdminUserLLMTotals
-
-
-class AdminCreditAdjustRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    delta: int
-    note: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=255)]
-    idempotency_key: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
-
-    @field_validator("delta")
-    @classmethod
-    def _delta_nonzero(cls, value: int) -> int:
-        if value == 0:
-            raise ValueError("delta debe ser distinto de cero.")
-        return value
-
-
-class AdminCreditAdjustResponse(BaseModel):
-    ledger_entry: AdminCreditLedgerEntryResponse
-    credit_balance: int
-    pass_credits: int
-    total_credits: int

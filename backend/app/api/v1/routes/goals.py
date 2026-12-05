@@ -9,15 +9,24 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
 from app.core.config import get_settings
-from app.core.exceptions import NotFoundError
+from app.core.exceptions import NotFoundError, PlanLimitError
 from app.db.session import get_db
 from app.models.goal import Goal
 from app.models.user import User
 from app.repositories.goal_repository import GoalRepository
 from app.schemas.goal import GoalCreate, GoalResponse, GoalUpdate
-from app.services.credit_service import CreditService
 
 router = APIRouter(prefix="/goals", tags=["goals"])
+
+
+def _ensure_goal_slot(repo: GoalRepository, user_id: int) -> None:
+    settings = get_settings()
+    if settings.is_saas:
+        limit = settings.FREE_MAX_ACTIVE_GOALS_PER_USER
+        if repo.count_active(user_id) >= limit:
+            raise PlanLimitError(
+                f"Tu plan permite hasta {limit} metas activas. Archiva una para crear otra."
+            )
 
 
 @router.post("", response_model=GoalResponse, status_code=status.HTTP_201_CREATED)
@@ -27,8 +36,7 @@ def create_goal(
     user: User = Depends(get_current_user),
 ) -> GoalResponse:
     repo = GoalRepository(db)
-    if get_settings().is_saas:
-        CreditService(db).ensure_goal_slot(user.id)
+    _ensure_goal_slot(repo, user.id)
     goal = Goal(
         user_id=user.id,
         goal_type=payload.goal_type,
@@ -112,8 +120,7 @@ def unarchive_goal(
 ) -> GoalResponse:
     goal = _get_owned_goal(db, user.id, goal_id)
     if goal.archived_at is not None:  # idempotent; reactivating needs a free active slot
-        if get_settings().is_saas:
-            CreditService(db).ensure_goal_slot(user.id)
+        _ensure_goal_slot(GoalRepository(db), user.id)
         goal.archived_at = None
         GoalRepository(db).save(goal)
     return GoalResponse.model_validate(goal)

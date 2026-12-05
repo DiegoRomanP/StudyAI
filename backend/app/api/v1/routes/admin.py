@@ -8,10 +8,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import require_admin
 from app.core.rate_limit import rate_limit
 from app.db.session import get_db
-from app.models.user import User
 from app.schemas.admin import (
-    AdminCreditAdjustRequest,
-    AdminCreditAdjustResponse,
     AdminOverviewResponse,
     AdminUserDetailResponse,
     AdminUsersPageResponse,
@@ -21,7 +18,6 @@ from app.services.admin_service import AdminService
 router = APIRouter(prefix="/admin", tags=["admin"], dependencies=[Depends(require_admin)])
 
 ADMIN_READ_LIMIT = rate_limit("admin_read", limit=60, window_seconds=60)
-ADMIN_CREDIT_ADJUST_LIMIT = rate_limit("admin_credit_adjust", limit=30, window_seconds=60)
 
 
 class OverviewDays(int, enum.Enum):
@@ -55,23 +51,3 @@ def get_user_detail(
     db: Session = Depends(get_db),
 ) -> AdminUserDetailResponse:
     return AdminService(db).get_user_detail(user_id)
-
-
-@router.post(
-    "/users/{user_id}/credits/adjust",
-    response_model=AdminCreditAdjustResponse,
-    dependencies=[Depends(ADMIN_CREDIT_ADJUST_LIMIT)],
-)
-def adjust_user_credits(
-    user_id: int,
-    body: AdminCreditAdjustRequest,
-    db: Session = Depends(get_db),
-    admin: User = Depends(require_admin),
-) -> AdminCreditAdjustResponse:
-    return AdminService(db).adjust_credits(
-        user_id,
-        delta=body.delta,
-        note=body.note,
-        idempotency_key=body.idempotency_key,
-        actor_user_id=admin.id,
-    )
