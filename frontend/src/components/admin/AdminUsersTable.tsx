@@ -1,10 +1,7 @@
-import { formatPrice } from "../../hooks/useBilling";
 import { parseApiDate } from "../../lib/studyProgress";
 import type {
   AdminUserDetailDTO,
-  AdminUserRowDTO,
   AdminUsersPageDTO,
-  OrderStatus,
   PlanStatus,
 } from "../../api/types";
 import { AsyncState } from "../AsyncState";
@@ -24,13 +21,6 @@ function planStatusBadge(status: PlanStatus) {
   if (status === "READY") return <Badge color="green">Listo</Badge>;
   if (status === "PROCESSING") return <Badge color="amber">En proceso</Badge>;
   return <Badge color="red">Fallido</Badge>;
-}
-
-function orderStatusBadge(status: OrderStatus) {
-  if (status === "paid") return <Badge color="green">Pagada</Badge>;
-  if (status === "pending") return <Badge color="amber">Pendiente</Badge>;
-  if (status === "failed") return <Badge color="red">Fallida</Badge>;
-  return <Badge color="slate">Reembolsada</Badge>;
 }
 
 function UsersTableSkeleton() {
@@ -60,7 +50,6 @@ export function AdminUsersTable({
   isDetailLoading,
   isDetailError,
   onRetryDetail,
-  onOpenAdjust,
 }: {
   search: string;
   onSearchChange: (value: string) => void;
@@ -78,7 +67,6 @@ export function AdminUsersTable({
   isDetailLoading: boolean;
   isDetailError: boolean;
   onRetryDetail: () => void;
-  onOpenAdjust: (user: AdminUserRowDTO) => void;
 }) {
   return (
     <section aria-labelledby="admin-users-heading" className="space-y-4">
@@ -129,17 +117,14 @@ export function AdminUsersTable({
                     <tr>
                       <th className="py-2 pr-3 font-medium">Usuario</th>
                       <th className="py-2 pr-3 font-medium">Estado</th>
-                      <th className="py-2 pr-3 font-medium">Saldo</th>
                       <th className="py-2 pr-3 font-medium">Planes</th>
                       <th className="py-2 pr-3 font-medium">LLM USD</th>
-                      <th className="py-2 pr-3 font-medium">Pagos</th>
                       <th className="py-2 font-medium text-right">Acciones</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-line">
                     {page.items.map((user) => {
                       const isSelected = selectedUserId === user.id;
-                      const totalCredits = user.credit_balance + user.pass_credits;
                       return (
                         <tr
                           key={user.id}
@@ -148,7 +133,7 @@ export function AdminUsersTable({
                           <td className="py-3 pr-3">
                             <span className="block font-medium text-text-primary">{user.email}</span>
                             <span className="text-xs text-text-muted">
-                              ID {user.id} · {user.tier}
+                              ID {user.id}
                             </span>
                           </td>
                           <td className="py-3 pr-3">
@@ -162,12 +147,6 @@ export function AdminUsersTable({
                             </div>
                           </td>
                           <td className="py-3 pr-3">
-                            <span className="block font-medium text-text-primary">{totalCredits}</span>
-                            <span className="text-xs text-text-muted">
-                              {user.credit_balance} compra · {user.pass_credits} pase
-                            </span>
-                          </td>
-                          <td className="py-3 pr-3">
                             <span className="text-text-primary">{user.plans_ready} listos</span>
                             {user.plans_failed > 0 && (
                               <span className="ml-2 inline-block">
@@ -177,14 +156,6 @@ export function AdminUsersTable({
                           </td>
                           <td className="py-3 pr-3 text-text-primary">
                             ${user.llm_cost_usd.toFixed(4)}
-                          </td>
-                          <td className="py-3 pr-3">
-                            <span className="block text-text-primary">
-                              {formatPrice(user.total_spent_cents)}
-                            </span>
-                            <span className="text-xs text-text-muted">
-                              {user.paid_orders_count} órdenes
-                            </span>
                           </td>
                           <td className="py-3 text-right">
                             <Button
@@ -243,28 +214,16 @@ export function AdminUsersTable({
           >
             {(detail) => (
               <div className="space-y-5">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="space-y-1">
-                    <h3
-                      id="admin-user-detail-heading"
-                      className="font-display text-lg font-semibold text-text-primary"
-                    >
-                      Detalle de {detail.user.email}
-                    </h3>
-                    <p className="text-sm text-text-muted tabular-nums">
-                      ID {detail.user.id} · Alta {formatShortDate(detail.user.created_at)} · Saldo compra{" "}
-                      <span className="font-medium text-text-primary">{detail.user.credit_balance}</span>
-                      {" · "}Pase{" "}
-                      <span className="font-medium text-text-primary">{detail.user.pass_credits}</span>
-                    </p>
-                  </div>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    onClick={() => onOpenAdjust(detail.user)}
+                <div className="space-y-1">
+                  <h3
+                    id="admin-user-detail-heading"
+                    className="font-display text-lg font-semibold text-text-primary"
                   >
-                    Ajustar créditos
-                  </Button>
+                    Detalle de {detail.user.email}
+                  </h3>
+                  <p className="text-sm text-text-muted tabular-nums">
+                    ID {detail.user.id} · Alta {formatShortDate(detail.user.created_at)}
+                  </p>
                 </div>
 
                 <p className="text-sm text-text-muted tabular-nums">
@@ -278,92 +237,26 @@ export function AdminUsersTable({
                   </span>
                 </p>
 
-                <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                  <div className="space-y-2">
-                    <h4 className="text-sm font-semibold text-text-primary">Planes recientes</h4>
-                    {detail.plans.length === 0 ? (
-                      <p className="text-sm text-text-muted">Sin planes registrados.</p>
-                    ) : (
-                      <ul className="divide-y divide-line">
-                        {detail.plans.map((plan) => (
-                          <li key={plan.id} className="flex items-center justify-between gap-3 py-2 text-sm">
-                            <div className="min-w-0">
-                              <span className="block truncate font-medium text-text-primary">
-                                {plan.title}
-                              </span>
-                              <span className="text-xs text-text-muted">
-                                #{plan.id} · {formatShortDate(plan.created_at)}
-                              </span>
-                            </div>
-                            {planStatusBadge(plan.status)}
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-
-                  <div className="space-y-2">
-                    <h4 className="text-sm font-semibold text-text-primary">Órdenes</h4>
-                    {detail.orders.length === 0 ? (
-                      <p className="text-sm text-text-muted">Sin órdenes registradas.</p>
-                    ) : (
-                      <ul className="divide-y divide-line">
-                        {detail.orders.map((order) => (
-                          <li key={order.id} className="flex items-center justify-between gap-3 py-2 text-sm">
-                            <div className="min-w-0">
-                              <span className="block font-medium text-text-primary">
-                                {order.product_code} · {formatPrice(order.amount_cents)}
-                              </span>
-                              <span className="text-xs text-text-muted">
-                                #{order.id} · {order.gateway} · {formatShortDate(order.created_at)}
-                              </span>
-                            </div>
-                            {orderStatusBadge(order.status)}
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-                </div>
-
                 <div className="space-y-2">
-                  <h4 className="text-sm font-semibold text-text-primary">Movimientos de créditos</h4>
-                  {detail.ledger.length === 0 ? (
-                    <p className="text-sm text-text-muted">Sin movimientos registrados.</p>
+                  <h4 className="text-sm font-semibold text-text-primary">Planes recientes</h4>
+                  {detail.plans.length === 0 ? (
+                    <p className="text-sm text-text-muted">Sin planes registrados.</p>
                   ) : (
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-left text-sm tabular-nums">
-                        <thead className="border-b border-line text-xs text-text-muted">
-                          <tr>
-                            <th className="py-2 pr-3 font-medium">Fecha</th>
-                            <th className="py-2 pr-3 font-medium">Motivo</th>
-                            <th className="py-2 pr-3 font-medium">Delta</th>
-                            <th className="py-2 pr-3 font-medium">Saldo</th>
-                            <th className="py-2 font-medium">Nota / Actor</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-line">
-                          {detail.ledger.map((entry) => (
-                            <tr key={entry.id}>
-                              <td className="py-2 pr-3 text-text-muted">
-                                {formatShortDate(entry.created_at)}
-                              </td>
-                              <td className="py-2 pr-3 text-text-primary">
-                                {entry.reason} ({entry.source})
-                              </td>
-                              <td className="py-2 pr-3 font-semibold text-text-primary">
-                                {entry.delta > 0 ? `+${entry.delta}` : entry.delta}
-                              </td>
-                              <td className="py-2 pr-3 text-text-muted">{entry.balance_after}</td>
-                              <td className="py-2 text-text-muted">
-                                {entry.note ? entry.note : "—"}
-                                {entry.actor_user_id !== null && ` (admin #${entry.actor_user_id})`}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
+                    <ul className="divide-y divide-line">
+                      {detail.plans.map((plan) => (
+                        <li key={plan.id} className="flex items-center justify-between gap-3 py-2 text-sm">
+                          <div className="min-w-0">
+                            <span className="block truncate font-medium text-text-primary">
+                              {plan.title}
+                            </span>
+                            <span className="text-xs text-text-muted">
+                              #{plan.id} · {formatShortDate(plan.created_at)}
+                            </span>
+                          </div>
+                          {planStatusBadge(plan.status)}
+                        </li>
+                      ))}
+                    </ul>
                   )}
                 </div>
               </div>
