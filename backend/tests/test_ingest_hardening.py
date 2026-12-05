@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import inspect
 import io
+import multiprocessing.synchronize
 import time
 
 import pytest
@@ -83,3 +84,16 @@ def test_parser_timeout_marks_document_failed_with_fixed_message(client, monkeyp
     assert time.monotonic() - started < 4
     assert body["status"] == "FAILED"
     assert body["error_message"] == pdf_processor.PARSE_TIMEOUT_MESSAGE
+
+
+def test_pdf_parsing_works_without_posix_semaphores_like_in_lambda(monkeypatch):
+    fitz = pytest.importorskip("fitz")
+
+    def no_dev_shm(*_args, **_kwargs):
+        raise OSError(38, "Function not implemented")
+
+    monkeypatch.setattr(multiprocessing.synchronize.SemLock, "__init__", no_dev_shm)
+    document = fitz.open()
+    document.new_page()
+
+    assert pdf_processor.inspect_pdf(document.tobytes()) == (False, 1)

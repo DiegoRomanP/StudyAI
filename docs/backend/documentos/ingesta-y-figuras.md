@@ -10,7 +10,8 @@ Chunk → Embed → Store (`app/processors/pipeline.py`). Cada paso pesado tiene
 [../arquitectura/capas-y-patrones.md](../arquitectura/capas-y-patrones.md#dual-implementation-with-fallback-invariante-del-modo-demo)).
 
 - Parseo aislado: todo uso de PyMuPDF sobre un PDF del usuario (`inspect_pdf`, texto plano y `pymupdf4llm`)
-  corre en un subproceso `spawn` de vida corta (`run_isolated`, `pdf_processor.py`) con
+  corre en un subproceso `spawn` de vida corta (`run_isolated`, `pdf_processor.py`; `Process` + `Pipe`, nunca
+  `Pool`/`Queue`: AWS Lambda no tiene `/dev/shm` para semáforos) con
   `PDF_PARSE_TIMEOUT_SECONDS` (120 s por defecto) y `RLIMIT_AS` de 4 GiB (espacio de direcciones virtual, no memoria residente;
   holgado a propósito porque las librerías nativas reservan mucho espacio sin usarlo). Al vencer el plazo se mata el
   proceso y es `ProcessingError` («El PDF tardó demasiado en procesarse o es demasiado complejo.»).
