@@ -11,24 +11,17 @@ import {
   useProviderCatalog,
 } from "../../hooks/queries";
 import { useDemoAccepted } from "../../hooks/useDemoAccepted";
-import {
-  KEY_SOURCES,
-  KEY_STEPS,
-  isAgentCli,
-  OLLAMA_COMMANDS,
-  OLLAMA_DOWNLOAD_URL,
-  OLLAMA_NOTES,
-} from "../../lib/aiSetupHelp";
+import { useAppConfig } from "../../hooks/useAppConfig";
+import { KEY_SOURCES, KEY_STEPS } from "../../lib/aiSetupHelp";
 import { getConfirmedRuntimeProvider, resolveLlmRuntime } from "../llm/LlmRuntimeSummary";
 import { ProviderSetup } from "../llm/ProviderSetup";
 import { Alert, Button, SegmentedControl, Spinner } from "../ui";
-import { CopyableCommand } from "./CopyableCommand";
 
 export type AiReadiness =
   | { status: "pending" }
   | { status: "unknown" }
   /** Nothing usable yet; `freeLimit` is set when the included AI ran out for today. */
-  | { status: "needs-setup"; freeLimit?: number }
+  | { status: "needs-setup"; freeLimit?: number; unavailable?: boolean }
   | { status: "ready"; title: string; detail: string; bundled: boolean };
 
 /** Today's allowance of the included AI, if the server sent a well-formed one. */
@@ -42,7 +35,7 @@ export function readFreeAi(runtime: unknown): FreeAiDTO | null {
 }
 
 /**
- * Whether the AI step is complete. A real provider (the learner's key, a local model or the
+ * Whether the AI step is complete. A real provider (the learner's key or the
  * included free AI while it has uses left) counts; the demo mode counts only after the learner
  * chose it on purpose, so nobody lands on example content without knowing it.
  */
@@ -55,6 +48,7 @@ export function useAiReadiness(): AiReadiness {
   if (runtimeQuery.error || catalogQuery.error) return { status: "unknown" };
   const resolved = resolveLlmRuntime(runtimeQuery.data, catalogQuery.data);
   if (resolved.kind === "unknown") return { status: "unknown" };
+  if (resolved.kind === "unavailable") return { status: "needs-setup", unavailable: true };
   if (resolved.kind === "mock") {
     return demoAccepted
       ? {
@@ -83,18 +77,19 @@ export function useAiReadiness(): AiReadiness {
   };
 }
 
-type Path = "free" | "key" | "ollama" | "terminal";
+type Path = "free" | "key";
 
 /**
- * Step "Elige tu IA" of the setup wizard: the included free AI (a few uses per day), the
- * learner's own API key, or a local Ollama. With nothing configured, demo mode is the last
- * resort. The save → test → activate flow of a key is the same as in Conectar IA.
+ * Step "Elige tu IA" of the setup wizard: the included free AI (self-hosted, a few uses per
+ * day) or the learner's own API key. In demo mode, continuing without AI is the last resort.
+ * The save → test → activate flow of a key is the same as in Conectar IA.
  */
 export function AiStep() {
   const catalogQuery = useProviderCatalog();
   const credentialsQuery = useLlmCredentials();
   const runtimeQuery = useLlmRuntime();
   const readiness = useAiReadiness();
+  const { isSaas } = useAppConfig();
   const { accept: acceptDemo } = useDemoAccepted();
   const useFree = useDeactivateAllLlmCredentials();
   const [chosenPath, setChosenPath] = useState<Path | null>(null);
@@ -107,28 +102,14 @@ export function AiStep() {
     error: runtimeQuery.error ?? catalogQuery.error,
   });
   const resolved = resolveLlmRuntime(runtimeQuery.data, catalog);
-  const freeAi = readFreeAi(runtimeQuery.data);
+  const freeAi = isSaas ? null : readFreeAi(runtimeQuery.data);
   const freeActive = resolved.kind === "env" && resolved.bundled;
   const usingOwn = resolved.kind === "user";
-  const cliProviders = (catalog ?? []).filter(isAgentCli);
-  const usingCli = usingOwn && cliProviders.some((entry) => entry.provider === resolved.provider);
-  const activePath: Path | null = freeActive
-    ? "free"
-    : usingOwn
-      ? resolved.provider === "OLLAMA"
-        ? "ollama"
-        : usingCli
-          ? "terminal"
-          : "key"
-      : null;
-  const path: Path = chosenPath ?? activePath ?? (freeAi ? "free" : "key");
+  const activePath: Path | null = freeActive ? "free" : usingOwn ? "key" : null;
+  const path: Path = chosenPath ?? (freeAi && !usingOwn ? "free" : "key");
 
-  const keyProviders = (catalog ?? []).filter((entry) => entry.requires_api_key);
-  const providerKey =
-    selectedProvider ?? (usingOwn && resolved.provider !== "OLLAMA" ? resolved.provider : null);
-  const selectedEntry = keyProviders.find((entry) => entry.provider === providerKey);
-  const selectedCli = cliProviders.find((entry) => entry.provider === providerKey);
-  const ollamaEntry = (catalog ?? []).find((entry) => entry.provider === "OLLAMA");
+  const providerKey = selectedProvider ?? (resolved.kind === "user" ? resolved.provider : null);
+  const selectedEntry = catalog?.find((entry) => entry.provider === providerKey);
 
   function credentialFor(entry: ProviderCatalogEntry) {
     return credentialsQuery.data?.find((item) => item.provider === entry.provider);
@@ -163,15 +144,12 @@ export function AiStep() {
   const options: { value: Path; label: string }[] = [
     ...(freeAi ? [{ value: "free" as const, label: `Gratis · ${freeAi.limit} al día${inUse("free")}` }] : []),
     { value: "key", label: `Mi API key${inUse("key")}` },
-    { value: "ollama", label: `En local (Ollama)${inUse("ollama")}` },
-    ...(cliProviders.length > 0
-      ? [{ value: "terminal" as const, label: `Mi suscripción (terminal)${inUse("terminal")}` }]
-      : []),
   ];
 
   return (
     <div className="space-y-4">
       {unknownBanner}
+      {resolved.kind === "unavailable" && <p className="text-sm text-state-warning">{resolved.detail}</p>}
       {readiness.status === "ready" && !readiness.bundled && (
         <p aria-live="polite" className="text-sm text-text-muted">
           <span className="font-medium text-text-primary">{readiness.title}</span> · {readiness.detail}
@@ -217,7 +195,7 @@ export function AiStep() {
             label="Proveedores disponibles"
             value={providerKey ?? ""}
             onChange={(value) => setSelectedProvider(value === "" ? null : (value as ProviderCatalogEntry["provider"]))}
-            options={keyProviders.map((entry) => ({
+            options={(catalog ?? []).map((entry) => ({
               value: entry.provider as string,
               label: confirmedProvider === entry.provider ? `${entry.label} (activo)` : entry.label,
             }))}
@@ -270,73 +248,7 @@ export function AiStep() {
         </div>
       )}
 
-      {path === "ollama" && (
-        <div className="space-y-4 rounded-surface border border-line bg-surface-subtle/50 p-3">
-          <div className="space-y-3">
-            {OLLAMA_COMMANDS.map((item) => (
-              <CopyableCommand key={item.id} label={item.label} command={item.command} />
-            ))}
-          </div>
-          <ul className="list-disc space-y-1 pl-5 text-sm text-text-muted">
-            {OLLAMA_NOTES.map((note) => (
-              <li key={note}>{note}</li>
-            ))}
-          </ul>
-          <a
-            href={OLLAMA_DOWNLOAD_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-action hover:underline"
-          >
-            Descargar Ollama
-            <ExternalLink aria-hidden="true" className="h-3.5 w-3.5" />
-            <span className="sr-only">(se abre en otra pestaña)</span>
-          </a>
-          {ollamaEntry && (
-            <div className="space-y-2">
-              <p className="text-sm font-medium text-text-primary">4. Elige el modelo</p>
-              <ProviderSetup
-                catalogEntry={ollamaEntry}
-                credential={credentialFor(ollamaEntry)}
-                isRuntimeActive={confirmedProvider === "OLLAMA"}
-                refreshCredentials={credentialsQuery.refetch}
-                variant="compact"
-              />
-            </div>
-          )}
-        </div>
-      )}
-
-      {path === "terminal" && (
-        <div className="space-y-3 rounded-surface border border-line bg-surface-subtle/50 p-3">
-          <p className="text-sm text-text-muted">
-            StudyInFlow usa la herramienta que ya tienes en este equipo con tu sesión iniciada: tu suscripción
-            (Claude, ChatGPT, OpenCode Go) o sus modelos gratuitos.
-          </p>
-          <SegmentedControl
-            appearance="chips"
-            label="Herramientas de terminal"
-            value={selectedCli?.provider ?? ""}
-            onChange={(value) => setSelectedProvider(value === "" ? null : (value as ProviderCatalogEntry["provider"]))}
-            options={cliProviders.map((entry) => ({
-              value: entry.provider as string,
-              label: `${entry.label}${confirmedProvider === entry.provider ? " (activo)" : entry.installed ? "" : " (no instalada)"}`,
-            }))}
-          />
-          {selectedCli && (
-            <ProviderSetup
-              key={selectedCli.provider}
-              catalogEntry={selectedCli}
-              credential={credentialFor(selectedCli)}
-              isRuntimeActive={confirmedProvider === selectedCli.provider}
-              refreshCredentials={credentialsQuery.refetch}
-              variant="compact"
-            />
-          )}
-        </div>
-      )}
-
-      {readiness.status === "needs-setup" && (
+      {readiness.status === "needs-setup" && resolved.kind === "mock" && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line pt-3 text-sm text-text-muted">
           <span>¿Solo probar?</span>
           <Button type="button" variant="ghost" className="!min-h-10" onClick={acceptDemo}>

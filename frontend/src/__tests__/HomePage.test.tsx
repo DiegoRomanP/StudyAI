@@ -28,25 +28,25 @@ const openAi: ProviderCatalogEntry = {
   allows_custom_model: true,
 };
 
-const nvidia: ProviderCatalogEntry = {
+const deepSeek: ProviderCatalogEntry = {
   ...openAi,
-  provider: "NVIDIA",
-  label: "NVIDIA NIM",
-  default_model: "nvidia/nemotron-3-super-120b-a12b",
-  default_base_url: "https://integrate.api.nvidia.com/v1",
-  common_models: [{ id: "nvidia/nemotron-3-super-120b-a12b", free: true }],
-  key_placeholder: "nvapi-...",
+  provider: "DEEPSEEK",
+  label: "DeepSeek",
+  default_model: "deepseek-v4-pro",
+  default_base_url: "https://api.deepseek.com",
+  common_models: [{ id: "deepseek-v4-pro", free: true }],
+  key_placeholder: "sk-...",
   supports_custom_base_url: false,
   allows_custom_model: false,
 };
 
 const bundledRuntime: LLMRuntimeDTO = {
   source: "ENV",
-  provider: "NVIDIA",
+  provider: "DEEPSEEK",
   models: {
-    topic_analysis: "nvidia/nemotron-3-super-120b-a12b",
-    session_plan: "nvidia/nemotron-3-super-120b-a12b",
-    session_content: "nvidia/nemotron-3-super-120b-a12b",
+    topic_analysis: "deepseek-v4-pro",
+    session_plan: "deepseek-v4-pro",
+    session_content: "deepseek-v4-pro",
   },
   fallback_reason: null,
   bundled: true,
@@ -268,14 +268,14 @@ describe("HomePage", () => {
     expect(await screen.findByRole("checkbox", { name: indexedDocument.filename })).toBeChecked();
   });
 
-  it("offers the free AI first, with today's uses left, next to the key and Ollama options", async () => {
-    mockApi({ documents: [indexedDocument], runtime: bundledRuntime, catalog: [nvidia, openAi] });
+  it("offers the free AI first, with today's uses left, next to the key option", async () => {
+    mockApi({ documents: [indexedDocument], runtime: bundledRuntime, catalog: [deepSeek, openAi] });
     renderHome();
     await reachAiStep();
 
     const options = screen.getByRole("group", { name: "Cómo usar la IA" });
     const labels = within(options).getAllByRole("button").map((button) => button.textContent);
-    expect(labels).toEqual(["Gratis · 3 al día (en uso)", "Mi API key", "En local (Ollama)"]);
+    expect(labels).toEqual(["Gratis · 3 al día (en uso)", "Mi API key"]);
     expect(screen.getByText("Cada plan o refuerzo con IA gasta 1 uso. Te quedan 2 de 3 hoy.")).toBeInTheDocument();
     expect(screen.getByText("En uso")).toBeInTheDocument();
     expect(screen.queryByText(/deepseek|nemotron/i)).not.toBeInTheDocument();
@@ -292,7 +292,7 @@ describe("HomePage", () => {
     mockApi({
       documents: [indexedDocument],
       runtime: { ...bundledRuntime, free_ai: { limit: 3, used: 3, remaining: 0 } },
-      catalog: [nvidia, openAi],
+      catalog: [deepSeek, openAi],
     });
     renderHome();
     await reachAiStep();
@@ -309,7 +309,7 @@ describe("HomePage", () => {
     mockApi({
       documents: [indexedDocument],
       runtime: { ...userRuntime, free_ai: { limit: 3, used: 0, remaining: 3 } },
-      catalog: [nvidia, openAi],
+      catalog: [deepSeek, openAi],
     });
     const deactivate = vi.spyOn(api, "deactivateAllLlmCredentials").mockResolvedValue(undefined as never);
     renderHome();
@@ -329,7 +329,6 @@ describe("HomePage", () => {
     await reachAiStep();
 
     expect(await screen.findByRole("button", { name: "Mi API key" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "En local (Ollama)" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Gratis/ })).not.toBeInTheDocument();
     const next = screen.getByRole("button", { name: "Continuar" });
     expect(next).toBeDisabled();
@@ -367,26 +366,51 @@ describe("HomePage", () => {
     expect(screen.getByRole("group", { name: "Proveedores disponibles" })).toBeInTheDocument();
   });
 
-  it("shows the Ollama commands and copies one to the clipboard", async () => {
-    const writeText = vi.fn().mockResolvedValue(undefined);
-    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
-    mockApi({ documents: [indexedDocument], runtime: mockRuntime });
+  it("offers exactly the five providers for the learner's own key", async () => {
+    const providers = ["ANTHROPIC", "OPENAI", "GEMINI", "DEEPSEEK", "XAI"] as const;
+    mockApi({
+      documents: [indexedDocument],
+      runtime: mockRuntime,
+      catalog: providers.map((provider) => ({ ...openAi, provider, label: provider })),
+    });
     renderHome();
     await reachAiStep();
 
-    fireEvent.click(await screen.findByRole("button", { name: "En local (Ollama)" }));
-    expect(screen.getByText("curl -fsSL https://ollama.com/install.sh | sh")).toBeInTheDocument();
-    expect(screen.getByText("ollama pull llama3.1")).toBeInTheDocument();
-    expect(screen.getByText("ollama list")).toBeInTheDocument();
-    expect(screen.getByText(/ejecuta «ollama serve»/)).toBeInTheDocument();
-    expect(screen.getByText("OLLAMA_CONTEXT_LENGTH=16384 ollama serve")).toBeInTheDocument();
-    expect(screen.getByText(/sudo systemctl edit ollama/)).toBeInTheDocument();
+    const chips = await screen.findByRole("group", { name: "Proveedores disponibles" });
+    expect(within(chips).getAllByRole("button").map((button) => button.textContent)).toEqual([...providers]);
+    fireEvent.click(screen.getByText("¿Cómo conseguir una API key?"));
+    const sources = screen.getByRole("list", { name: "Dónde conseguir una API key" });
+    expect(within(sources).getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
+      "https://console.anthropic.com/settings/keys",
+      "https://platform.openai.com/api-keys",
+      "https://aistudio.google.com/apikey",
+      "https://platform.deepseek.com/api_keys",
+      "https://console.x.ai",
+    ]);
+  });
 
-    fireEvent.click(screen.getByRole("button", { name: "Copiar comando: ollama pull llama3.1" }));
-    await waitFor(() => expect(writeText).toHaveBeenCalledWith("ollama pull llama3.1"));
-    expect(await screen.findByText("Copiado")).toBeInTheDocument();
-    // Commands alone do not complete the step: a connected model does.
-    expect(screen.getByRole("button", { name: "Continuar" })).toBeDisabled();
+  it("asks for an own key, without free AI or demo, when the SaaS runtime is unavailable", async () => {
+    mockApi({
+      documents: [indexedDocument],
+      runtime: {
+        source: "UNAVAILABLE",
+        provider: null,
+        models: { topic_analysis: "no disponible", session_plan: "no disponible", session_content: "no disponible" },
+        fallback_reason: "Conecta tu API key en Conectar IA para generar planes.",
+      },
+    });
+    vi.spyOn(api, "getAppConfig").mockResolvedValue({ deployment_mode: "saas", auth_mode: "supabase" } as never);
+    window.localStorage.setItem("studyai.onboarding.demo-ok", "1");
+    renderHome();
+    await reachAiStep();
+
+    expect(await screen.findByText("Conecta tu API key en Conectar IA para generar planes.")).toBeInTheDocument();
+    const options = screen.getByRole("group", { name: "Cómo usar la IA" });
+    expect(within(options).getAllByRole("button").map((button) => button.textContent)).toEqual(["Mi API key"]);
+    expect(screen.queryByRole("button", { name: "Seguir en modo demo" })).not.toBeInTheDocument();
+    const nextButton = screen.getByRole("button", { name: "Continuar" });
+    expect(nextButton).toBeDisabled();
+    expect(nextButton).toHaveAccessibleDescription("Conecta tu API key para continuar.");
   });
 
   it("offers the secure provider setup for the learner's own key", async () => {

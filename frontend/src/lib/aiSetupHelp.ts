@@ -25,19 +25,19 @@ export const KEY_SOURCES: KeySource[] = [
     note: "De pago.",
   },
   {
-    provider: "DEEPSEEK",
-    url: "https://platform.deepseek.com/api_keys",
-    note: "De pago, muy económico.",
-  },
-  {
     provider: "GEMINI",
     url: "https://aistudio.google.com/apikey",
     note: "Nivel gratuito limitado.",
   },
   {
-    provider: "OPENROUTER",
-    url: "https://openrouter.ai/keys",
-    note: "Algunos modelos gratis.",
+    provider: "DEEPSEEK",
+    url: "https://platform.deepseek.com/api_keys",
+    note: "De pago, muy económico.",
+  },
+  {
+    provider: "XAI",
+    url: "https://console.x.ai",
+    note: "De pago.",
   },
 ];
 
@@ -46,49 +46,3 @@ export const KEY_STEPS = [
   "Crea una clave y cópiala (solo se muestra una vez).",
   "Vuelve aquí, elige el proveedor en «Mi API key» y pégala.",
 ];
-
-export interface HelpCommand {
-  id: string;
-  label: string;
-  command: string;
-}
-
-export const OLLAMA_MODEL = "llama3.1";
-
-/** Ollama runs on the learner's machine: free, private, no key. */
-export const OLLAMA_COMMANDS: HelpCommand[] = [
-  {
-    id: "install",
-    label: "1. Instala Ollama (Linux y macOS)",
-    command: "curl -fsSL https://ollama.com/install.sh | sh",
-  },
-  { id: "pull", label: `2. Descarga un modelo`, command: `ollama pull ${OLLAMA_MODEL}` },
-  { id: "list", label: "3. Comprueba que aparece", command: "ollama list" },
-  {
-    id: "context",
-    label: "4. Dale más contexto (recomendado)",
-    command: "OLLAMA_CONTEXT_LENGTH=16384 ollama serve",
-  },
-];
-
-export const OLLAMA_DOWNLOAD_URL = "https://ollama.com/download";
-
-export const OLLAMA_NOTES = [
-  "En Windows, usa el instalador y luego los pasos 2 y 3.",
-  "Si no responde, ejecuta «ollama serve» en otra terminal.",
-  "El servidor debe llegar a Ollama (por defecto http://127.0.0.1:11434; se cambia con OLLAMA_BASE_URL).",
-  "Si Ollama corre como servicio, añade Environment=\"OLLAMA_CONTEXT_LENGTH=16384\" con «sudo systemctl edit ollama», reinícialo y compruébalo con «ollama ps» (columna CONTEXT).",
-];
-
-/** Agent CLIs launched by the backend with the learner's own terminal login (self-hosted only). */
-export function isAgentCli(entry: { installed?: boolean | null }): boolean {
-  return entry.installed !== undefined && entry.installed !== null;
-}
-
-/** How to sign in to each agent CLI in a terminal on the machine that runs StudyAI. */
-export const AGENT_CLI_LOGIN: Partial<Record<LLMProviderKey, string>> = {
-  CLAUDE_CODE: "claude  (y luego /login)",
-  OPENCODE: "opencode auth",
-  PI: "pi auth",
-  CODEX: "codex login",
-};

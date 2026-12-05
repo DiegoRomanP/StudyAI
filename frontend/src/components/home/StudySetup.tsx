@@ -23,10 +23,6 @@ import {
   useUploadDocument,
 } from "../../hooks/queries";
 import { parseApiDate } from "../../lib/studyProgress";
-import { useAppConfig } from "../../hooks/useAppConfig";
-import { useCredits } from "../../hooks/useCredits";
-import { CreditNotice, PRICING_PATH } from "../credits/CreditNotice";
-import { OutOfCreditsDialog } from "../credits/OutOfCreditsDialog";
 import { useStudyStart, type StudyStartInput } from "../../hooks/useStudyStart";
 import {
   GOAL_TEMPLATES,
@@ -85,7 +81,6 @@ export function StudySetup({
   const goals = goalsQuery.data ?? [];
   const plans = usePlans().data;
   const ai = useAiReadiness();
-  const { isSaas, billingEnabled, signupBonusCredits } = useAppConfig();
   const study = useStudyStart();
   const navigate = useNavigate();
   const readyPlanId = study.firstSessionReady && study.plan ? study.plan.id : null;
@@ -162,7 +157,7 @@ export function StudySetup({
         ? "Falta elegir una meta."
         : "Falta tu meta.",
     ia:
-      isSaas || ai.status === "ready"
+      ai.status === "ready"
         ? null
         : ai.status === "pending"
           ? "Consultando el proveedor de IA…"
@@ -170,24 +165,19 @@ export function StudySetup({
             ? "Pulsa «Reintentar» o elige otra IA."
             : ai.status === "needs-setup" && ai.freeLimit !== undefined
               ? `Hoy usaste tus ${ai.freeLimit} usos gratis. Conecta tu IA.`
-              : "Falta elegir una IA.",
+              : ai.status === "needs-setup" && ai.unavailable
+                ? "Conecta tu API key para continuar."
+                : "Falta elegir una IA.",
   };
-  const credits = useCredits();
-  const missing = [
-    ...(Object.values(reasons) as (string | null)[]),
-    credits.noCredits ? "Sin créditos para generar el plan." : null,
-  ].filter((item): item is string => item !== null);
-
-  // SaaS: the server picks the AI, so there is no step to choose one.
-  const steps = isSaas ? STEPS.filter((item) => item.id !== "ia") : STEPS;
-  const last = steps.length - 1;
+  const missing = Object.values(reasons).filter((item): item is string => item !== null);
+  const last = STEPS.length - 1;
 
   // A step is reachable once every step before it is done. Derived, so a step that
   // regresses (e.g. the chosen document is deleted) pulls the learner back to it.
-  const firstPending = steps.findIndex((item) => item.id !== "listo" && reasons[item.id] !== null);
+  const firstPending = STEPS.findIndex((item) => item.id !== "listo" && reasons[item.id] !== null);
   const reachable = firstPending === -1 ? last : firstPending;
   const active = Math.min(stepIndex, reachable);
-  const step = steps[active];
+  const step = STEPS[active];
   const prevActive = useRef(active);
   const direction = active < prevActive.current ? "back" : "forward";
   useEffect(() => {
@@ -269,9 +259,9 @@ export function StudySetup({
           <ol
             aria-label="Pasos para preparar tu plan"
             className="grid gap-2"
-            style={{ gridTemplateColumns: `repeat(${steps.length}, minmax(0, 1fr))` }}
+            style={{ gridTemplateColumns: `repeat(${STEPS.length}, minmax(0, 1fr))` }}
           >
-            {steps.map((item, index) => {
+            {STEPS.map((item, index) => {
               const done = item.id !== "listo" && !reasons[item.id];
               const current = index === active;
               const open = index <= reachable && !current;
@@ -324,12 +314,12 @@ export function StudySetup({
 
           <div ref={stepRef} className="space-y-4">
             <p aria-hidden="true" className="text-xs font-medium uppercase tracking-wide text-text-muted sm:hidden">
-              Paso {active + 1} de {steps.length}
+              Paso {active + 1} de {STEPS.length}
             </p>
             <StepTitle
               as={StepHeading}
               number={active + 1}
-              total={steps.length}
+              total={STEPS.length}
               icon={step.icon}
               title={step.title}
             />
@@ -492,13 +482,11 @@ export function StudySetup({
                   }
                   onChange={() => goTo(1)}
                 />
-                {!isSaas && (
-                  <RecapRow
-                    label="IA"
-                    value={ai.status === "ready" ? `${ai.title}. ${ai.detail}` : "—"}
-                    onChange={() => goTo(STEPS.findIndex((item) => item.id === "ia"))}
-                  />
-                )}
+                <RecapRow
+                  label="IA"
+                  value={ai.status === "ready" ? `${ai.title}. ${ai.detail}` : "—"}
+                  onChange={() => goTo(STEPS.findIndex((item) => item.id === "ia"))}
+                />
               </dl>
             )}
           </div>
@@ -518,20 +506,6 @@ export function StudySetup({
                   ))}
                 </ul>
               </div>
-            )}
-            {step.id === "listo" && credits.data && !credits.noCredits && <CreditNotice balance={credits.data} />}
-            {step.id === "listo" && credits.noCredits && (
-              billingEnabled ? (
-                <div>
-                  <ButtonLink to={PRICING_PATH} variant="secondary">
-                    Recargar créditos
-                  </ButtonLink>
-                </div>
-              ) : (
-                <p className="text-sm text-text-muted">
-                  Ya usaste los {signupBonusCredits} {signupBonusCredits === 1 ? "crédito" : "créditos"} incluidos en la beta gratuita. Puedes seguir estudiando tus planes actuales.
-                </p>
-              )
             )}
             <div className="flex flex-wrap items-center justify-between gap-3">
               {active > 0 ? (
@@ -642,12 +616,10 @@ function StudyStatus({
 }) {
   const runtime = useLlmRuntime();
   const reasonId = useId();
-  const creditsEnabled = useCredits().enabled;
-  const noFreeUses = !creditsEnabled && runtime.data?.bundled === true && runtime.data.free_ai?.remaining === 0;
+  const noFreeUses = runtime.data?.bundled === true && runtime.data.free_ai?.remaining === 0;
 
   return (
     <div aria-live="polite" className="space-y-3">
-      <OutOfCreditsDialog open={study.outOfCredits} onClose={study.dismissOutOfCredits} />
       {study.phase === "saving-goal" && <ActivityIndicator label="Guardando tu meta…" />}
       {study.phase === "requesting-plan" && <ActivityIndicator label="Solicitando tu plan…" />}
       {study.phase === "processing" && (
