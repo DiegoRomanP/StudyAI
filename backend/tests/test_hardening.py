@@ -85,12 +85,10 @@ def test_self_hosted_is_never_limited(client, monkeypatch):
 _PRODUCTION_OK = dict(
     DEPLOYMENT_MODE="saas", APP_ENV="production", AUTH_MODE="supabase",
     SUPABASE_URL="https://x.supabase.co", SUPABASE_JWKS_URL="https://x.supabase.co/auth/v1/.well-known/jwks.json",
-    PAYMENT_GATEWAY="mercadopago", MP_ACCESS_TOKEN="tok", MP_WEBHOOK_SECRET="sec",
     STORAGE_BACKEND="s3", S3_ENDPOINT_URL="https://r2.example", S3_BUCKET="b",
     S3_ACCESS_KEY_ID="k", S3_SECRET_ACCESS_KEY="s",
     SECRET_KEY="a-long-random-secret-of-at-least-32-chars", CORS_ORIGINS=["https://studyinflow.app"],
     DATABASE_URL="postgresql+psycopg://u:p@db.example:5432/postgres",
-    SAAS_LLM_PROVIDER="gemini", GEMINI_API_KEY="gem",
     PUBLIC_APP_URL="https://studyinflow.app", PUBLIC_API_URL="https://api.studyinflow.app",
 )
 
@@ -99,20 +97,9 @@ def test_complete_production_config_boots():
     Settings(_env_file=None, **_PRODUCTION_OK)
 
 
-def test_free_beta_production_config_boots_without_mercadopago_secrets():
-    cfg = Settings(
-        _env_file=None,
-        **{**_PRODUCTION_OK, "PAYMENT_GATEWAY": "none", "MP_ACCESS_TOKEN": "", "MP_WEBHOOK_SECRET": ""},
-    )
-    assert cfg.is_saas_production and cfg.billing_enabled is False
-
-
 @pytest.mark.parametrize(
     ("override", "message"),
     [
-        ({"PAYMENT_GATEWAY": "fake"}, "PAYMENT_GATEWAY=fake"),
-        ({"MP_ACCESS_TOKEN": ""}, "MP_ACCESS_TOKEN"),
-        ({"MP_WEBHOOK_SECRET": ""}, "MP_WEBHOOK_SECRET"),
         ({"AUTH_MODE": "demo"}, "AUTH_MODE=supabase"),
         ({"SUPABASE_URL": ""}, "SUPABASE_URL"),
         ({"SUPABASE_JWKS_URL": ""}, "SUPABASE_JWKS_URL"),
@@ -123,11 +110,9 @@ def test_free_beta_production_config_boots_without_mercadopago_secrets():
         ({"DATABASE_URL": " SQLite:///x.db"}, "DATABASE_URL"),
         ({"CORS_ORIGINS": ["*"]}, "CORS_ORIGINS"),
         ({"CORS_ORIGINS": ["http://localhost:5173"]}, "CORS_ORIGINS"),
-        ({"GEMINI_API_KEY": ""}, "GEMINI_API_KEY"),
         ({"PUBLIC_APP_URL": "http://localhost:5173"}, "PUBLIC_APP_URL"),
         ({"PUBLIC_API_URL": "http://api.studyinflow.app"}, "PUBLIC_API_URL"),
         ({"PUBLIC_API_URL": "https://127.0.0.1:8001"}, "PUBLIC_API_URL"),
-        ({"SAAS_LLM_PROVIDER": "anthropic", "ANTHROPIC_API_KEY": ""}, "ANTHROPIC_API_KEY"),
     ],
 )
 def test_incomplete_production_config_refuses_to_boot(override, message):
@@ -137,7 +122,7 @@ def test_incomplete_production_config_refuses_to_boot(override, message):
 
 def test_boot_error_does_not_echo_secrets():
     with pytest.raises(ValueError) as exc:
-        Settings(_env_file=None, **{**_PRODUCTION_OK, "PAYMENT_GATEWAY": "fake", "MP_ACCESS_TOKEN": "APP_USR-leak"})
+        Settings(_env_file=None, **{**_PRODUCTION_OK, "AUTH_MODE": "demo", "S3_SECRET_ACCESS_KEY": "APP_USR-leak"})
     assert "APP_USR-leak" not in str(exc.value) and "input_value" not in str(exc.value)
 
 

@@ -160,12 +160,12 @@ def test_routes_dispatch_through_lambda_async(monkeypatch):
                 plan.status = PlanStatus.READY
                 review_session = StudySession(
                     plan_id=plan_id,
-                    session_number=1,
+                    order_index=1,
                     topic_name="Repaso",
                     kind=SessionKind.REVIEW,
                     scheduled_date=date(2026, 12, 5),
                     status=SessionStatus.PENDING,
-                    review_points=["point A"],
+                    review_points=[{"prompt": "point A", "answer": "A"}],
                 )
                 db.add(review_session)
                 db.flush()

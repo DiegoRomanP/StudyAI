@@ -136,7 +136,7 @@ class Settings(BaseSettings):
     PUBLIC_APP_URL: str = "http://localhost:5173"
     PUBLIC_API_URL: str = "http://localhost:8001"
     # self_hosted: today's behaviour (demo user, own key, Ollama, mock allowed).
-    # saas: server-side SAAS_LLM_PROVIDER key only; never the mock, never a learner's own key.
+    # saas: the learner's own key only; never the mock, never a server key.
     DEPLOYMENT_MODE: Literal["self_hosted", "saas"] = "self_hosted"
     SECRET_KEY: str = DEFAULT_SECRET_KEY
     # NoDecode: pydantic-settings otherwise tries to json.loads() env values for

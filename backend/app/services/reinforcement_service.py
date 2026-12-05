@@ -43,7 +43,6 @@ from app.repositories.adaptive_content_repository import AdaptiveContentReposito
 from app.repositories.document_repository import DocumentRepository
 from app.services.adaptive_content_builder import AdaptiveBuiltContent, build_adaptive_session_content
 from app.services.adaptive_learning_service import AdaptiveLearningService
-from app.services.ai_charge import refund_charge
 from app.services.free_ai_quota import FreeAiQuota, uses_free_ai
 from app.services.session_content_builder import build_session_content
 from app.services.session_service import SessionService
@@ -168,8 +167,14 @@ class ReinforcementService:
 
 
 def _refund(db: Session, user_id: int, spent: date | None) -> None:
-    """Give the charge back: the free use on the day it was spent."""
-    refund_charge(db, user_id, spent)
+    """Give the free use back on the day it was spent. Never raises."""
+    if spent is None:
+        return
+    try:
+        FreeAiQuota(db).refund(user_id, spent)
+    except Exception:  # noqa: BLE001 - bookkeeping must never hide the real outcome
+        db.rollback()
+        logger.warning("Could not refund the AI charge for user %s", user_id)
 
 
 def _claim_publication(db: Session, session_id: int, run_token: str | None) -> bool:

@@ -18,9 +18,6 @@ from app.llm.anthropic_provider import AnthropicProvider
 from app.llm.factory import build_provider_from_credential, get_llm_provider
 from app.llm.mock_provider import MockLLMProvider
 from app.llm.openai_compatible_provider import OpenAICompatibleProvider
-from app.llm.nvidia_provider import NvidiaNimProvider
-from app.llm.openrouter_provider import OpenRouterProvider
-from app.llm.providers.ollama import OLLAMA_CHAT_PROFILE
 from app.llm.providers.openai import OPENAI_O_SERIES_PROFILE
 from app.llm.request_profiles import STANDARD_CHAT_PROFILE
 from app.models.llm_credential import LLMCredential, LLMProviderName
@@ -37,7 +34,6 @@ def client():
 @pytest.fixture(autouse=True)
 def successful_connection_test(monkeypatch):
     monkeypatch.setattr(OpenAICompatibleProvider, "test_connection", lambda self: None)
-    monkeypatch.setattr(NvidiaNimProvider, "test_connection", lambda self: None)
     monkeypatch.setattr(AnthropicProvider, "test_connection", lambda self: None)
 
 
@@ -105,13 +101,6 @@ def test_active_openai_o_series_credential_uses_its_request_profile(client: Test
     ("provider_name", "model", "url", "token_limit_parameter", "expected_extra"),
     [
         ("OPENAI", "o4-mini", "https://api.openai.com/v1/chat/completions", "max_completion_tokens", {}),
-        (
-            "OLLAMA",
-            "qwen3.5:9b",
-            "http://127.0.0.1:11434/v1/chat/completions",
-            "max_tokens",
-            {"reasoning_effort": "none"},
-        ),
     ],
 )
 @respx.mock
@@ -123,7 +112,7 @@ def test_factory_profile_controls_the_final_transport_payload(
     token_limit_parameter: str,
     expected_extra: dict[str, object],
 ):
-    _configure_and_activate(client, provider_name, model, {} if provider_name == "OLLAMA" else None)
+    _configure_and_activate(client, provider_name, model, None)
     credential = _credential_for_demo_user(LLMProviderName(provider_name))
     provider = build_provider_from_credential(credential)
     route = respx.post(url).mock(
@@ -153,47 +142,12 @@ def test_factory_profile_controls_the_final_transport_payload(
     assert set(payload) == {"model", "messages", token_limit_parameter, *expected_extra}
 
 
-def test_active_nvidia_credential_builds_the_dedicated_provider(client: TestClient):
-    _configure_and_activate(client, "NVIDIA", "nvidia/nemotron-3-super-120b-a12b")
-
-    provider = _provider_for_demo_user()
-    try:
-        assert isinstance(provider, NvidiaNimProvider)
-        assert provider._model == "nvidia/nemotron-3-super-120b-a12b"
-        assert str(provider._client.base_url).rstrip("/") == "https://integrate.api.nvidia.com/v1"
-    finally:
-        provider.close()
-
-
-def test_custom_openai_deployment_uses_standard_profile(client: TestClient, monkeypatch):
-    import socket
-
-    monkeypatch.setattr(
-        socket,
-        "getaddrinfo",
-        lambda host, port: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("8.8.8.8", 0))],
-    )
-    _configure_and_activate(
-        client,
-        "OPENAI",
-        "o4-custom-deployment",
-        {
-            "api_key": "sk-test-1234567890",
-            "base_url": "https://my-openai-gateway.example.com/v1",
-        },
-    )
-
-    provider = _provider_for_demo_user()
-    assert isinstance(provider, OpenAICompatibleProvider)
-    assert provider._request_profile == STANDARD_CHAT_PROFILE
-
-
 def test_unverified_active_credential_is_not_usable(client: TestClient):
     client.post("/llm-settings/deactivate-all")
-    saved = client.put("/llm-settings/NVIDIA", json={"api_key": "nvapi-1234567890abcdef"})
+    saved = client.put("/llm-settings/XAI", json={"api_key": "xai-1234567890abcdef"})
     draft = client.patch(
-        "/llm-settings/NVIDIA/model",
-        json={"model": "nvidia/nemotron-3-super-120b-a12b", "expected_revision": saved.json()["config_revision"]},
+        "/llm-settings/XAI/model",
+        json={"model": "grok-4.3", "expected_revision": saved.json()["config_revision"]},
     )
     assert draft.status_code == 200
 
@@ -201,7 +155,7 @@ def test_unverified_active_credential_is_not_usable(client: TestClient):
     db = SessionLocal()
     try:
         credential = db.query(LLMCredential).filter(
-            LLMCredential.provider == LLMProviderName.NVIDIA
+            LLMCredential.provider == LLMProviderName.XAI
         ).one()
         credential.is_active = True
         db.commit()
@@ -211,64 +165,12 @@ def test_unverified_active_credential_is_not_usable(client: TestClient):
     assert isinstance(_provider_for_demo_user(), MockLLMProvider)
 
 
-def test_active_openrouter_credential_uses_custom_base_url_override(client: TestClient, monkeypatch):
-    import socket
-
-    monkeypatch.setattr(
-        socket,
-        "getaddrinfo",
-        lambda host, port: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("8.8.8.8", 0))],
-    )
-    _configure_and_activate(
-        client,
-        "OPENROUTER",
-        "openai/gpt-4o-mini",
-        {
-            "api_key": "sk-or-v1-1234567890",
-            "base_url": "https://my-openrouter-proxy.example.com/v1",
-        },
-    )
-
-    provider = _provider_for_demo_user()
-    assert isinstance(provider, OpenRouterProvider)
-    assert str(provider._client.base_url).rstrip("/") == "https://my-openrouter-proxy.example.com/v1"
-
-
 def test_active_anthropic_credential_uses_single_fixed_model(client: TestClient):
     _configure_and_activate(client, "ANTHROPIC", "claude-haiku-4-5")
 
     provider = _provider_for_demo_user()
     assert isinstance(provider, AnthropicProvider)
     assert provider._fixed_model == "claude-haiku-4-5"
-
-
-def test_active_ollama_uses_local_settings_without_authentication(client: TestClient):
-    _configure_and_activate(client, "OLLAMA", "qwen3.5:9b", {})
-
-    provider = _provider_for_demo_user()
-    assert isinstance(provider, OpenAICompatibleProvider)
-    assert provider._model == "qwen3.5:9b"
-    assert "authorization" not in provider._client.headers
-    assert provider.requires_request_pacing is False
-    assert provider._request_profile == OLLAMA_CHAT_PROFILE
-    assert provider._generation_policy.max_attempts == 1
-    assert provider._generation_policy.max_rate_limit_retries == 0
-    assert provider._test_policy == provider._generation_policy
-
-
-@respx.mock
-def test_factory_ollama_policy_never_retries_a_429(client: TestClient):
-    _configure_and_activate(client, "OLLAMA", "qwen3.5:9b", {})
-    provider = _provider_for_demo_user()
-    route = respx.post("http://127.0.0.1:11434/v1/chat/completions").mock(
-        return_value=httpx.Response(429)
-    )
-
-    with pytest.raises(LLMError) as exc_info:
-        provider.complete(kind="quiz", system="sys", prompt="prompt")
-
-    assert exc_info.value.code == "LLM_RATE_LIMITED"
-    assert route.call_count == 1
 
 
 @pytest.mark.parametrize(

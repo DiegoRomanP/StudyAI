@@ -24,12 +24,6 @@ from app.repositories.document_repository import DocumentRepository
 from app.repositories.goal_repository import GoalRepository
 
 Tier = Literal["free", "credits", "pass"]
-# tier -> (max documents, max active goals); None = unlimited. Only enforced in saas.
-TIER_LIMITS: dict[str, tuple[int | None, int | None]] = {
-    "free": (3, 2),
-    "credits": (30, 10),
-    "pass": (100, None),
-}
 
 
 def _now() -> datetime:

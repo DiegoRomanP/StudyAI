@@ -88,7 +88,6 @@ def test_admin_endpoints_require_auth_in_supabase_mode(client: TestClient, monke
         ("GET", "/admin/overview"),
         ("GET", "/admin/users"),
         ("GET", "/admin/users/1"),
-        ("POST", "/admin/users/1/credits/adjust"),
     ):
         resp = client.request(method, path)
         assert resp.status_code == 401
@@ -106,7 +105,6 @@ def test_admin_endpoints_reject_non_admin_with_403(client: TestClient, db_sessio
         ("GET", "/admin/overview", {}),
         ("GET", "/admin/users", {}),
         ("GET", "/admin/users/1", {}),
-        ("POST", "/admin/users/1/credits/adjust", {"json": {"delta": 5, "note": "bonus", "idempotency_key": "k1"}}),
     ):
         resp = client.request(method, path, **kwargs)
         assert resp.status_code == 403
@@ -264,72 +262,6 @@ def test_admin_user_detail_and_privacy_minimization(client: TestClient, db_sessi
         assert resp.json()["plans"][0]["title"] == "Study Plan A"
 
         assert client.get("/admin/users/9999999").status_code == 404
-    finally:
-        _set_default_user_admin(db_session, False)
-
-
-def test_admin_credit_adjust_and_student_history_non_leakage(client: TestClient, db_session):
-    _set_default_user_admin(db_session, True)
-    try:
-        target_id = _make_user(db_session, credit_balance=5)
-        grant_resp = client.post(
-            f"/admin/users/{target_id}/credits/adjust",
-            json={"delta": 10, "note": "Bono soporte", "idempotency_key": "adj-grant-1"},
-        )
-        assert grant_resp.status_code == 200
-        grant_data = grant_resp.json()
-        assert grant_data["credit_balance"] == 15
-        assert grant_data["total_credits"] == 15
-        assert grant_data["ledger_entry"]["delta"] == 10
-        assert grant_data["ledger_entry"]["actor_user_id"] == 1
-        assert grant_data["ledger_entry"]["note"] == "Bono soporte"
-
-        replay_resp = client.post(
-            f"/admin/users/{target_id}/credits/adjust",
-            json={"delta": 10, "note": "Bono soporte", "idempotency_key": "adj-grant-1"},
-        )
-        assert replay_resp.status_code == 200
-        assert replay_resp.json()["ledger_entry"]["id"] == grant_data["ledger_entry"]["id"]
-        assert replay_resp.json()["credit_balance"] == 15
-
-        deduct_resp = client.post(
-            f"/admin/users/{target_id}/credits/adjust",
-            json={"delta": -4, "note": "Corrección", "idempotency_key": "adj-deduct-1"},
-        )
-        assert deduct_resp.status_code == 200
-        assert deduct_resp.json()["credit_balance"] == 11
-
-        insufficient = client.post(
-            f"/admin/users/{target_id}/credits/adjust",
-            json={"delta": -100, "note": "Demasiado", "idempotency_key": "adj-fail-1"},
-        )
-        assert insufficient.status_code == 400
-
-        assert client.post(
-            f"/admin/users/{target_id}/credits/adjust",
-            json={"delta": 0, "note": "Cero", "idempotency_key": "adj-zero"},
-        ).status_code == 422
-
-        assert client.post(
-            f"/admin/users/{target_id}/credits/adjust",
-            json={"delta": 1, "note": "ab", "idempotency_key": "adj-short-note"},
-        ).status_code == 422
-
-        assert client.post(
-            "/admin/users/9999999/credits/adjust",
-            json={"delta": 1, "note": "No existe", "idempotency_key": "adj-404"},
-        ).status_code == 404
-
-        self_adjust = client.post(
-            "/admin/users/1/credits/adjust",
-            json={"delta": 3, "note": "Nota privada admin", "idempotency_key": f"self-{uuid.uuid4().hex}"},
-        )
-        assert self_adjust.status_code == 200
-        hist_resp = client.get("/account/credits/history")
-        assert hist_resp.status_code == 200
-        for entry in hist_resp.json():
-            assert "note" not in entry
-            assert "actor_user_id" not in entry
     finally:
         _set_default_user_admin(db_session, False)
 
