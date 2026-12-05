@@ -6,7 +6,6 @@ import type { LLMCredentialDTO, ProviderCatalogEntry } from "../../api/types";
 
 const api = vi.hoisted(() => ({
   saveLlmCredential: vi.fn(),
-  listProviderModels: vi.fn(),
   updateLlmCredentialModel: vi.fn(),
   testLlmCredential: vi.fn(),
   activateLlmCredential: vi.fn(),
@@ -152,64 +151,6 @@ describe("ProviderSetup", () => {
     );
   });
 
-  it("configures a discovered-model provider without requesting an API key", async () => {
-    const ollamaCatalog: ProviderCatalogEntry = {
-      ...openAiCatalog,
-      provider: "OLLAMA",
-      label: "Ollama local",
-      default_model: "",
-      default_base_url: null,
-      common_models: [],
-      requires_api_key: false,
-      supports_model_discovery: true,
-      supports_custom_base_url: false,
-      allows_custom_model: false,
-    };
-    const savedCredential: LLMCredentialDTO = {
-      ...openAiCredential,
-      provider: "OLLAMA",
-      label: "Ollama local",
-      masked_api_key: "",
-      model: "qwen3.5:9b",
-      base_url: "",
-      config_revision: 1,
-      is_verified: false,
-      requires_api_key: false,
-      supports_model_discovery: true,
-      supports_custom_base_url: false,
-      allows_custom_model: false,
-    };
-    api.listProviderModels.mockResolvedValue([
-      { id: "qwen3.5:9b", size_bytes: null, parameter_size: null, context_length: null },
-    ]);
-    api.saveLlmCredential.mockResolvedValue(savedCredential);
-    api.updateLlmCredentialModel.mockResolvedValue({ ...savedCredential, config_revision: 2 });
-    api.testLlmCredential.mockResolvedValue({
-      ok: true,
-      credential: { ...savedCredential, config_revision: 2, is_verified: true },
-    });
-    renderSetup({ catalogEntry: ollamaCatalog, credential: undefined, variant: "compact" });
-
-    await screen.findByRole("option", { name: "qwen3.5:9b" });
-    expect(screen.queryByLabelText("Clave de API")).not.toBeInTheDocument();
-    // An empty catalog default must not preselect the free-text custom model field.
-    expect(screen.getByLabelText("Modelo")).toHaveValue("");
-    expect(screen.queryByLabelText("ID exacto del modelo")).not.toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("Modelo"), { target: { value: "qwen3.5:9b" } });
-    fireEvent.click(screen.getByRole("button", { name: "Conectar y verificar modelo" }));
-
-    expect(api.listProviderModels).toHaveBeenCalledWith("OLLAMA");
-    expect(screen.queryByRole("option", { name: "Personalizado…" })).not.toBeInTheDocument();
-    await waitFor(() => {
-      expect(api.saveLlmCredential).toHaveBeenCalledWith("OLLAMA", {});
-      expect(api.updateLlmCredentialModel).toHaveBeenCalledWith("OLLAMA", {
-        model: "qwen3.5:9b",
-        expected_revision: 1,
-      });
-      expect(api.testLlmCredential).toHaveBeenCalledWith("OLLAMA", { expected_revision: 2 });
-    });
-  });
-
   it("omits the base URL when saving Gemini without custom URL support", async () => {
     const geminiCatalog: ProviderCatalogEntry = {
       ...openAiCatalog,
@@ -250,11 +191,11 @@ describe("ProviderSetup", () => {
   });
 
   it("requires a supported model before clearing an unsupported base URL", async () => {
-    const supportedModel = "meta/llama-3.3-70b-instruct";
-    const nvidiaCatalog: ProviderCatalogEntry = {
+    const supportedModel = "deepseek-v4-flash";
+    const deepSeekCatalog: ProviderCatalogEntry = {
       ...openAiCatalog,
-      provider: "NVIDIA",
-      label: "NVIDIA NIM",
+      provider: "DEEPSEEK",
+      label: "DeepSeek",
       default_model: supportedModel,
       common_models: [{ id: supportedModel, free: false }],
       supports_custom_base_url: false,
@@ -262,9 +203,9 @@ describe("ProviderSetup", () => {
     };
     const historicalCredential: LLMCredentialDTO = {
       ...openAiCredential,
-      provider: "NVIDIA",
-      label: "NVIDIA NIM",
-      model: "nvidia/retired-model",
+      provider: "DEEPSEEK",
+      label: "DeepSeek",
+      model: "deepseek-chat",
       base_url: "https://legacy-proxy.example/v1",
       supports_custom_base_url: false,
       allows_custom_model: false,
@@ -276,7 +217,7 @@ describe("ProviderSetup", () => {
       config_revision: 8,
       is_verified: false,
     });
-    renderSetup({ catalogEntry: nvidiaCatalog, credential: historicalCredential });
+    renderSetup({ catalogEntry: deepSeekCatalog, credential: historicalCredential });
 
     const clearButton = await screen.findByRole("button", { name: "Eliminar URL personalizada" });
     expect(clearButton).toBeDisabled();
@@ -286,7 +227,7 @@ describe("ProviderSetup", () => {
     fireEvent.click(clearButton);
 
     await waitFor(() => {
-      expect(api.updateLlmCredentialModel).toHaveBeenCalledWith("NVIDIA", {
+      expect(api.updateLlmCredentialModel).toHaveBeenCalledWith("DEEPSEEK", {
         model: supportedModel,
         base_url: "",
         expected_revision: 7,
@@ -295,18 +236,18 @@ describe("ProviderSetup", () => {
   });
 
   it("does not offer custom models or URLs when the catalog disallows them", async () => {
-    const nvidiaCatalog: ProviderCatalogEntry = {
+    const deepSeekCatalog: ProviderCatalogEntry = {
       ...openAiCatalog,
-      provider: "NVIDIA",
-      label: "NVIDIA NIM",
-      default_model: "meta/llama-3.3-70b-instruct",
-      common_models: [{ id: "meta/llama-3.3-70b-instruct", free: false }],
+      provider: "DEEPSEEK",
+      label: "DeepSeek",
+      default_model: "deepseek-v4-flash",
+      common_models: [{ id: "deepseek-v4-flash", free: false }],
       supports_custom_base_url: false,
       allows_custom_model: false,
     };
-    renderSetup({ catalogEntry: nvidiaCatalog });
+    renderSetup({ catalogEntry: deepSeekCatalog });
 
-    await screen.findByRole("region", { name: "Configuración de NVIDIA NIM" });
+    await screen.findByRole("region", { name: "Configuración de DeepSeek" });
 
     expect(screen.queryByRole("option", { name: "Personalizado…" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Configuración avanzada" })).not.toBeInTheDocument();
@@ -423,40 +364,5 @@ describe("ProviderSetup", () => {
     expect(activate).toBeDisabled();
     expect(activate).toHaveAccessibleDescription("Primero pulsa «Probar configuración guardada».");
     expect(screen.getByText("Primero pulsa «Probar configuración guardada».")).toBeVisible();
-  });
-});
-
-describe("ProviderSetup for an agent CLI", () => {
-  const openCode: ProviderCatalogEntry = {
-    provider: "OPENCODE",
-    label: "OpenCode",
-    requires_model_selection: true,
-    default_model: "",
-    default_base_url: null,
-    common_models: [],
-    key_placeholder: "Usa tu sesión de la terminal",
-    requires_api_key: false,
-    supports_model_discovery: true,
-    supports_custom_base_url: false,
-    allows_custom_model: true,
-    installed: false,
-  };
-
-  beforeEach(() => {
-    vi.clearAllMocks();
-    api.listProviderModels.mockResolvedValue([
-      { id: "opencode/beam-free", size_bytes: null, parameter_size: null, context_length: null, free: true },
-      { id: "openai/gpt-x", size_bytes: null, parameter_size: null, context_length: null, free: false },
-    ]);
-  });
-
-  it("warns when the CLI is missing, explains the login and marks free models", async () => {
-    renderSetup({ catalogEntry: openCode, credential: undefined });
-
-    expect(screen.getByText(/No está instalada en el equipo/)).toBeInTheDocument();
-    expect(screen.getByText("opencode auth")).toBeInTheDocument();
-    expect(await screen.findByRole("option", { name: "opencode/beam-free — gratis" })).toBeInTheDocument();
-    expect(screen.getByRole("option", { name: "openai/gpt-x" })).toBeInTheDocument();
-    expect(screen.queryByLabelText("Clave de API")).not.toBeInTheDocument();
   });
 });

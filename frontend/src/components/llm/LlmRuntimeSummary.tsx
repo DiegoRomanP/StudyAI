@@ -4,6 +4,7 @@ import { Button, Card } from "../ui";
 export type ResolvedLlmRuntime =
   | { kind: "unknown"; detail: string }
   | { kind: "mock"; fallbackReason: string | null }
+  | { kind: "unavailable"; detail: string }
   | { kind: "env"; label: string; model: string; fallbackReason: string | null; bundled: boolean }
   | {
       kind: "user";
@@ -53,10 +54,13 @@ export function resolveLlmRuntime(
     return { kind: "mock", fallbackReason };
   }
 
+  if (runtime.source === "UNAVAILABLE" && runtime.provider === null) {
+    return { kind: "unavailable", detail: fallbackReason || "Conecta tu API key para generar planes." };
+  }
+
   const bundled = runtime.bundled === true;
   if (
     runtime.source === "ENV" &&
-    // The bundled free tier changes vendor (NVIDIA → Gemini → DeepSeek); any catalog provider is valid.
     (bundled || runtime.provider === "ANTHROPIC" || runtime.provider === "GEMINI")
   ) {
     const provider = providerCatalog.find((entry) => entry.provider === runtime.provider);
@@ -132,6 +136,9 @@ export function LlmRuntimeSummary({
     description = error || resolved.kind !== "unknown"
       ? "No se pudo consultar la configuración del servidor."
       : resolved.detail;
+  } else if (resolved.kind === "unavailable") {
+    heading = "Aún no has conectado tu IA";
+    description = resolved.detail;
   } else if (resolved.kind === "user") {
     heading = "IA que se usa ahora · Tu clave";
     description = `${resolved.label} · ${resolved.model}`;
@@ -145,7 +152,7 @@ export function LlmRuntimeSummary({
     description = "Modo demo (respuestas de ejemplo, sin costo)";
   }
 
-  const fallbackReason = !loadingState && !isUnknown && resolved.kind !== "unknown"
+  const fallbackReason = !loadingState && !isUnknown && "fallbackReason" in resolved
     ? resolved.fallbackReason
     : null;
   const userRuntime = !loadingState && !isUnknown && resolved.kind === "user";

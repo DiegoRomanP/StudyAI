@@ -1,13 +1,11 @@
 import { useState } from "react";
-import { ChevronDown, KeyRound, SquareTerminal } from "lucide-react";
+import { ChevronDown, KeyRound } from "lucide-react";
 
 import { getApiErrorMessage } from "../api/errors";
 import { getConfirmedRuntimeProvider, LlmRuntimeSummary } from "../components/llm/LlmRuntimeSummary";
 import { EmptyState } from "../components/EmptyState";
-import { HelpTip } from "../components/help/HelpTip";
 import { ProviderIcon } from "../components/llm/ProviderIcon";
 import { ProviderSetup } from "../components/llm/ProviderSetup";
-import { isAgentCli } from "../lib/aiSetupHelp";
 import { PageHeader, Button, Card, Skeleton } from "../components/ui";
 import {
   useDeactivateAllLlmCredentials,
@@ -97,84 +95,57 @@ export function SettingsPage() {
       )}
 
       {isLoading ? (
-        <div role="status" aria-label="Cargando proveedores…" aria-busy="true" className="grid gap-8 lg:grid-cols-2">
-          {[0, 1].map((i) => (
-            <div key={i} className="space-y-2">
-              <Skeleton height={28} width="40%" />
-              <Skeleton height={72} />
-              <Skeleton height={72} />
-            </div>
+        <div role="status" aria-label="Cargando proveedores…" aria-busy="true" className="space-y-2">
+          {[0, 1, 2].map((i) => (
+            <Skeleton key={i} height={72} />
           ))}
         </div>
       ) : catalog && catalog.length > 0 ? (
-        <div className="grid gap-8 lg:grid-cols-2 lg:items-start">
-          {[
-            {
-              title: "Terminal",
-              icon: SquareTerminal,
-              help: "Usa tu sesión de Claude, ChatGPT u OpenCode. Solo en local.",
-              agentCli: true,
-            },
-            { title: "Clave de API", icon: KeyRound, help: "Ollama también está en este grupo: corre en tu equipo.", agentCli: false },
-          ].map((group) => {
-            const entries = catalog.filter((entry) => isAgentCli(entry) === group.agentCli);
-            if (entries.length === 0) return null;
+        <section aria-label="Proveedores" className="space-y-2">
+          {catalog.map((entry) => {
+            const credential = credentials?.find((item) => item.provider === entry.provider);
+            const active = confirmedProvider === entry.provider;
+            const status = active
+              ? { text: "Activo", dot: "bg-state-success" }
+              : credential?.is_verified
+                ? { text: "Verificada", dot: "bg-state-correct" }
+                : credential
+                  ? { text: "Sin verificar", dot: "bg-state-warning" }
+                  : { text: "Sin configurar", dot: "bg-line-strong" };
             return (
-              <section key={group.title} aria-label={`Proveedores: ${group.title}`} className="space-y-3">
-                <h2 className="flex items-center gap-2 font-display text-xl font-semibold text-text-primary">
-                  <group.icon aria-hidden="true" className="h-5 w-5 text-text-muted" />
-                  {group.title}
-                  <HelpTip label={`Ayuda sobre ${group.title}`}>{group.help}</HelpTip>
-                </h2>
-                <div className="space-y-2">
-                  {entries.map((entry) => {
-                    const credential = credentials?.find((item) => item.provider === entry.provider);
-                    const active = confirmedProvider === entry.provider;
-                    const status = active
-                      ? { text: "Activo", dot: "bg-state-success" }
-                      : credential?.is_verified
-                        ? { text: "Verificada", dot: "bg-state-correct" }
-                        : credential
-                          ? { text: "Sin verificar", dot: "bg-state-warning" }
-                          : { text: "Sin configurar", dot: "bg-line-strong" };
-                    return (
-                      <details
-                        key={entry.provider}
-                        open={active || (Boolean(credential) && !credential?.is_verified)}
-                        className="group rounded-control border border-line-strong bg-surface-paper"
-                      >
-                        <summary className="flex min-h-11 cursor-pointer list-none items-center gap-3 px-4 py-2 font-display text-lg font-semibold text-text-primary [&::-webkit-details-marker]:hidden">
-                          <ProviderIcon provider={entry.provider} />
-                          <span className="min-w-0 flex-1">{entry.label}</span>
-                          <span aria-hidden="true" className={`h-2.5 w-2.5 shrink-0 rounded-full ${status.dot}`} />
-                          {!credential && <span className="sr-only">{status.text}</span>}
-                          <ChevronDown
-                            aria-hidden="true"
-                            className="h-4 w-4 shrink-0 text-text-muted transition-transform group-open:rotate-180 motion-reduce:transition-none"
-                          />
-                        </summary>
-                        <div className="px-4 pb-4">
-                          <ProviderSetup
-                            catalogEntry={entry}
-                            credential={credential}
-                            isRuntimeActive={active}
-                            refreshCredentials={refreshCredentials}
-                            variant="advanced"
-                          />
-                        </div>
-                      </details>
-                    );
-                  })}
+              <details
+                key={entry.provider}
+                open={active || (Boolean(credential) && !credential?.is_verified)}
+                className="group rounded-control border border-line-strong bg-surface-paper"
+              >
+                <summary className="flex min-h-11 cursor-pointer list-none items-center gap-3 px-4 py-2 font-display text-lg font-semibold text-text-primary [&::-webkit-details-marker]:hidden">
+                  <ProviderIcon provider={entry.provider} />
+                  <span className="min-w-0 flex-1">{entry.label}</span>
+                  <span aria-hidden="true" className={`h-2.5 w-2.5 shrink-0 rounded-full ${status.dot}`} />
+                  {!credential && <span className="sr-only">{status.text}</span>}
+                  <ChevronDown
+                    aria-hidden="true"
+                    className="h-4 w-4 shrink-0 text-text-muted transition-transform group-open:rotate-180 motion-reduce:transition-none"
+                  />
+                </summary>
+                <div className="px-4 pb-4">
+                  <ProviderSetup
+                    catalogEntry={entry}
+                    credential={credential}
+                    isRuntimeActive={active}
+                    refreshCredentials={refreshCredentials}
+                    variant="advanced"
+                  />
                 </div>
-              </section>
+              </details>
             );
           })}
-        </div>
+        </section>
       ) : (
         <EmptyState
           icon={KeyRound}
           title="No hay proveedores para configurar"
-          description="El servidor no ofrece proveedores ahora mismo. Puedes seguir usando el modo demo."
+          description="El servidor no ofrece proveedores ahora mismo. Inténtalo de nuevo más tarde."
         />
       )}
     </div>

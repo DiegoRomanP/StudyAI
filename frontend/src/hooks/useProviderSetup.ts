@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { getApiErrorMessage } from "../api/errors";
 import type { LLMCredentialDTO, ProviderCatalogEntry } from "../api/types";
@@ -6,7 +6,6 @@ import {
   useActivateLlmCredential,
   useDeactivateAllLlmCredentials,
   useDeleteLlmCredential,
-  useProviderModels,
   useSaveLlmCredential,
   useTestLlmCredential,
   useUpdateLlmCredentialModel,
@@ -18,7 +17,6 @@ const REMOTE_CHANGE_CODE = "LLM_CONFIGURATION_CHANGED";
 
 export type ProviderSetupAction =
   | "save-key"
-  | "configure"
   | "save-model"
   | "clear-url"
   | "test"
@@ -57,18 +55,7 @@ export function useProviderSetup({
   const deactivateAll = useDeactivateAllLlmCredentials();
   const deleteCredential = useDeleteLlmCredential();
   const test = useTestLlmCredential();
-  const discoveredModels = useProviderModels(
-    catalogEntry.provider,
-    catalogEntry.supports_model_discovery,
-  );
-
-  const modelOptions = useMemo(
-    () =>
-      catalogEntry.supports_model_discovery
-        ? (discoveredModels.data ?? []).map((model) => ({ id: model.id, free: Boolean(model.free) }))
-        : catalogEntry.common_models,
-    [catalogEntry.common_models, catalogEntry.supports_model_discovery, discoveredModels.data],
-  );
+  const modelOptions = catalogEntry.common_models;
   const initialModel = credential?.model || catalogEntry.default_model;
   const [apiKey, setApiKey] = useState("");
   const [showKey, setShowKey] = useState(false);
@@ -114,41 +101,16 @@ export function useProviderSetup({
       syncDraft(credential);
       return;
     }
-
-    // Discovery results may arrive after a keyless local credential was loaded.
-    if (
-      catalogEntry.supports_model_discovery &&
-      !discoveredModels.isLoading &&
-      !isDraftDirty &&
-      credential.model
-    ) {
-      setModelChoice(getModelChoice(credential.model, modelOptions, catalogEntry.allows_custom_model));
-      setCustomModel(
-        modelOptions.some((model) => model.id === credential.model) || !catalogEntry.allows_custom_model
-          ? ""
-          : credential.model,
-      );
-    }
-  }, [
-    catalogEntry.supports_model_discovery,
-    credential,
-    credential?.config_revision,
-    discoveredModels.isLoading,
-    isDraftDirty,
-    modelOptions,
-    syncedRevision,
-  ]);
+  }, [credential, credential?.config_revision, isDraftDirty, syncedRevision]);
 
   const resolvedModel = modelChoice === CUSTOM_MODEL_VALUE ? customModel.trim() : modelChoice;
   const canUseCustomModel = catalogEntry.allows_custom_model;
   const hasUnsupportedStoredModel = Boolean(
     credential?.model &&
       !modelOptions.some((model) => model.id === credential.model) &&
-      !canUseCustomModel &&
-      !discoveredModels.isLoading &&
-      !discoveredModels.error,
+      !canUseCustomModel,
   );
-  const showKeyForm = catalogEntry.requires_api_key && (!credential || changingKey);
+  const showKeyForm = !credential || changingKey;
   const operationPending =
     save.isPending ||
     test.isPending ||
@@ -156,7 +118,6 @@ export function useProviderSetup({
     activate.isPending ||
     deactivateAll.isPending ||
     deleteCredential.isPending;
-  const verifying = operationPending || discoveredModels.isFetching;
   const hasUnconfirmedChanges = isDraftDirty || changingKey || Boolean(apiKey.trim());
   const isVerifiedForDraft = Boolean(credential?.is_verified && !hasUnconfirmedChanges);
 
@@ -240,66 +201,11 @@ export function useProviderSetup({
     return verified.credential;
   }
 
-  async function handleConfigureWithoutKey() {
-    setError(null);
-    setTestMessage(null);
-    if (catalogEntry.requires_model_selection && !resolvedModel) {
-      setError("Selecciona un modelo.");
-      return;
-    }
-    if (
-      catalogEntry.supports_model_discovery &&
-      !catalogEntry.allows_custom_model &&
-      !modelOptions.some((model) => model.id === resolvedModel)
-    ) {
-      setError("Selecciona un modelo instalado y disponible en este proveedor.");
-      return;
-    }
-
-    setActiveAction("configure");
-    try {
-      const savedCredential =
-        credential ??
-        (await save.mutateAsync({
-          provider: catalogEntry.provider,
-          payload: {},
-        }));
-      if (!credential) syncDraft(savedCredential);
-      const expectedRevision = credential
-        ? (syncedRevision ?? credential.config_revision)
-        : savedCredential.config_revision;
-      isSavingLocalDraft.current = true;
-      const draft = await updateModel.mutateAsync({
-        provider: catalogEntry.provider,
-        payload: {
-          model: resolvedModel,
-          ...(catalogEntry.supports_custom_base_url ? { base_url: baseUrl.trim() } : {}),
-          expected_revision: expectedRevision,
-        },
-      });
-      syncDraft(draft);
-      await verifyDraft(draft.config_revision);
-    } catch (caught: unknown) {
-      handleMutationError(caught, "No se pudo conectar con este proveedor.");
-    } finally {
-      isSavingLocalDraft.current = false;
-      setActiveAction(null);
-    }
-  }
-
   async function handleSaveModel() {
     setError(null);
     setTestMessage(null);
     if (catalogEntry.requires_model_selection && !resolvedModel) {
       setError("Selecciona o escribe un modelo.");
-      return;
-    }
-    if (
-      catalogEntry.supports_model_discovery &&
-      !catalogEntry.allows_custom_model &&
-      !modelOptions.some((model) => model.id === resolvedModel)
-    ) {
-      setError("Selecciona un modelo instalado y disponible en este proveedor.");
       return;
     }
     if (!credential) return;
@@ -368,10 +274,9 @@ export function useProviderSetup({
   }
 
   async function handleDelete() {
-    const resource = catalogEntry.requires_api_key ? "clave" : "configuración";
     if (
       !window.confirm(
-        `¿Eliminar la ${resource} de ${catalogEntry.label}? Esta acción no se puede deshacer.`,
+        `¿Eliminar la clave de ${catalogEntry.label}? Esta acción no se puede deshacer.`,
       )
     ) {
       return;
@@ -468,18 +373,13 @@ export function useProviderSetup({
     showKeyForm,
     operationPending,
     activeAction,
-    verifying,
     isVerifiedForDraft,
     hasRemoteConflict,
     isActive: isRuntimeActive,
     // Stored flag: lets the user deactivate even when the runtime does not confirm the provider.
     isStoredActive: Boolean(credential?.is_active),
-    isDiscoveryLoading: discoveredModels.isLoading,
-    discoveryError: discoveredModels.error,
-    refetchDiscoveredModels: discoveredModels.refetch,
     markDraftChanged,
     handleSaveKey,
-    handleConfigureWithoutKey,
     handleSaveModel,
     handleClearUnsupportedBaseUrl,
     handleActivate,
