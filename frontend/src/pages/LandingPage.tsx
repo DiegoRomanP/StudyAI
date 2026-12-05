@@ -1,4 +1,3 @@
-import { useEffect } from "react";
 import {
   ArrowRight,
   CalendarDays,
@@ -21,6 +20,10 @@ import { APP_HOME_PATH } from "../components/AppShell";
 import { Reveal } from "../components/motion/Reveal";
 import { LegalLinks } from "../components/PublicLayout";
 import { ButtonLink, IconTile } from "../components/ui";
+import { usePageMeta } from "../lib/pageMeta";
+
+const LANDING_DESCRIPTION =
+  "Sube apuntes en PDF o Markdown y obtén un plan de estudio con tests y repasos espaciados. 10 créditos gratis de IA; tu API key es opcional. 18+.";
 
 const FEATURES: { icon: LucideIcon; title: string; detail: string }[] = [
   {
@@ -101,9 +104,7 @@ const FAQ = [
 ];
 
 export function LandingPage() {
-  useEffect(() => {
-    document.title = "StudyInFlow · Estudia de forma más inteligente";
-  }, []);
+  usePageMeta({ title: "StudyInFlow · Planificador de estudio con IA", description: LANDING_DESCRIPTION, path: "/" });
 
   return (
     <div className="min-h-screen overflow-x-hidden">

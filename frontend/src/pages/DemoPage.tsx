@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useState } from "react";
+import { useReducer, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -21,6 +21,7 @@ import { Link } from "react-router-dom";
 import { Logo } from "../components/brand/Logo";
 import { ChoiceOptions } from "../components/session/ChoiceOptions";
 import { SafeMarkdown } from "../components/session/SafeMarkdown";
+import { usePageMeta } from "../lib/pageMeta";
 import {
   Button,
   ButtonLink,
@@ -61,9 +62,12 @@ const SECTIONS: { value: Section; label: string; icon: LucideIcon }[] = [
 export function DemoPage() {
   const [section, setSection] = useState<Section>("inicio");
 
-  useEffect(() => {
-    document.title = "Demostración simulada | StudyInFlow";
-  }, []);
+  usePageMeta({
+    title: "Demo del planificador de estudio con IA | StudyInFlow",
+    description:
+      "Recorre una demostración simulada de StudyInFlow: plan, práctica y estadísticas con datos de ejemplo, sin registro y sin guardar nada.",
+    path: "/demo",
+  });
 
   return (
     <div className="min-h-screen overflow-x-hidden">
