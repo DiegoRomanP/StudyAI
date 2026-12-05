@@ -22,7 +22,7 @@
   texto del LLM como URL.
 - **401 de autenticación**: `apiClient` cierra la sesión local de Supabase antes de ir a `/login`, para que
   una sesión que la API rechaza no vuelva a redirigir en bucle.
-- **Ayuda de IA**: comandos de Ollama y fuentes de claves viven en `lib/aiSetupHelp.ts` como texto y URLs
+- **Ayuda de IA**: fuentes de claves viven en `lib/aiSetupHelp.ts` como texto y URLs
   fijos, nunca generados por el LLM.
 - **Claves**: el navegador nunca recibe una clave; solo `key_preview`.
 - **Redirección tras login** (`?next=`): solo pasa por `safeNext` (`lib/authErrors.ts`), que resuelve contra

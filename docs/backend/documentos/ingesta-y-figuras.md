@@ -39,8 +39,8 @@ Chunk → Embed → Store (`app/processors/pipeline.py`). Cada paso pesado tiene
   de control, 255 caracteres máx. conservando la extensión). El nombre es solo informativo: el archivo se
   guarda bajo una clave generada. Errores: `ValidationError` (400).
 - PDF: `inspect_pdf` rechaza el cifrado («El PDF está protegido con contraseña.») y más de `MAX_PDF_PAGES`
-  (200 por defecto, `config.py`) con 400. En `saas`, además, el límite de documentos del nivel (403
-  `PLAN_LIMIT_REACHED`): ver [../pagos/creditos-y-cobros.md](../pagos/creditos-y-cobros.md).
+  (200 por defecto, `config.py`) con 400. En `saas`, además, `FREE_MAX_DOCUMENTS_PER_USER` (403
+  `PLAN_LIMIT_REACHED`).
 
 ## Figuras del documento
 
@@ -64,7 +64,7 @@ Chunk → Embed → Store (`app/processors/pipeline.py`). Cada paso pesado tiene
   descarta los valores con barra invertida o con un `url()` que no sea `url(#id)`, y rechaza más de 64 niveles
   de anidación.
 - `figure` (derived): `asset_id` must appear as `[figura:N]` in the cited fragment, so only the plan's own
-  figures. El prompt la ofrece solo a proveedores con `rich_content` (los agentes CLI) y cuando algún fragmento
+  figures. El prompt la ofrece solo a proveedores con `rich_content` (hoy ninguno lo activa) y cuando algún fragmento
   trae un marcador; va en la misma llamada `session_content`.
 - Frontend: SVG only as an `<img>` data URI; figure URL built from the numeric ID (ver
   [../../frontend/seguridad.md](../../frontend/seguridad.md)).

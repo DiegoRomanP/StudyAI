@@ -25,7 +25,7 @@ la `Session` de SQLAlchemy) → `models` (entidades ORM) / `schemas` (DTOs Pydan
 |---|---|---|
 | **Factory** | `DocumentProcessorFactory` (`app/processors/factory.py`, ext → processor), `GoalStrategyFactory` (`app/strategies/goal_strategies.py`), `get_llm_provider(db, user_id)` (`app/llm/factory.py`, ver [llm/resolucion-y-cuota-gratuita.md](../llm/resolucion-y-cuota-gratuita.md)) | Elegir implementación por tipo sin `if` repartidos |
 | **Strategy** | `GoalStrategy` (Exam/Learning/Memorization) | Da forma al prompt de ponderación de temas y al `SessionConfig` por sesión (duración, mezcla flashcard/MC) |
-| **Strategy + Factory (pagos)** | `PaymentGateway` (`app/services/billing/gateway.py`): `FakeGateway`, `MercadoPagoGateway`; `get_payment_gateway()` elige por `PAYMENT_GATEWAY` | `BillingService` no sabe de vendors: una pasarela nueva (Culqi) es otra subclase + una rama en la factory. Ver [pagos/creditos-y-cobros.md](../pagos/creditos-y-cobros.md) |
+| **Strategy (despacho de tareas)** | `TaskDispatcher` (`core/task_dispatcher.py`): `BackgroundTaskDispatcher`, `LambdaAsyncTaskDispatcher`; `get_task_dispatcher()` elige por `TASK_DISPATCHER` | Las rutas lanzan tareas sin saber si corren en proceso o en la Worker Lambda (`worker_handler.py`) |
 | **Pipeline** | Ingesta: Validate → Parse (Factory) → Describe → Chunk → Embed → Store (`app/processors/pipeline.py`) | Pasos encadenables y degradables |
 | **Repository** | ver arriba | Aislar el acceso a datos |
 | **Observer** | `EventBus` (`app/events/session_events.py`), singleton `event_bus` | Completar una sesión publica `session.completed`; `ProgressService.register_handlers()` (en el `lifespan` de `main.py`) actualiza SM-2. Los handlers corren síncronos en la transacción del llamador; la excepción de uno nunca rompe a otro. Deduplica handlers y corre cada uno en un SAVEPOINT. |
@@ -49,7 +49,7 @@ backend "real" pesado y un fallback en Python puro, elegido en `__init__`/llamad
   `UPLOAD_DIR/assets/{document_id}`) y cae a texto plano PyMuPDF sin imágenes; ambos importados de forma
   perezosa y ejecutados en un subproceso aislado (`run_isolated`, con timeout y límite de memoria). Ver [documentos/ingesta-y-figuras.md](../documentos/ingesta-y-figuras.md).
 - `LLMProvider` (`app/llm/base.py`): proveedores reales (`AnthropicProvider`, `OpenAICompatibleProvider`,
-  `OpenRouterProvider`, `NvidiaNimProvider`, agentes CLI) vs. `MockLLMProvider` (JSON falso,
+  `GeminiProvider`) vs. `MockLLMProvider` (JSON falso,
   determinista y válido por `kind`). Nunca rompe el arranque ni con una clave mala (cae al mock con un
   warning en el log).
 
@@ -65,7 +65,6 @@ Antes de añadir lógica nueva, busca la existente (el mapa de abajo cubre lo qu
 | Llamar al LLM con presupuesto de salida y reintento por `LLM_OUTPUT_LIMIT` | `complete_within_budget` + `OUTPUT_BUDGETS` (`app/llm/output_budget.py`) |
 | Parsear JSON del LLM | `parse_llm_json` (`app/llm/output_parsers.py`) |
 | Resolver qué proveedor usar | `resolve_llm_provider()` / `get_llm_provider()` (`app/llm/factory.py`) |
-| Cobrar/devolver 1 crédito (saas) | `app/services/credit_service.py` + `ai_charge.py` (ver [../pagos/creditos-y-cobros.md](../pagos/creditos-y-cobros.md)) |
 | Gastar/devolver un uso de la IA gratuita | `app/services/free_ai_quota.py` (`uses_free_ai`, ver [llm/resolucion-y-cuota-gratuita.md](../llm/resolucion-y-cuota-gratuita.md)) |
 | Registrar tokens/coste | `UsageRecorder` (`app/services/usage_recorder.py`) |
 | Limitar peticiones caras por usuario/IP (saas) | `rate_limit` / `rate_limit_by_ip` / `limit_ip` (`app/core/rate_limit.py`, ver [configuracion-y-despliegue.md](configuracion-y-despliegue.md#rate-limit-appcorerate_limitpy)) |
@@ -80,10 +79,11 @@ Antes de añadir lógica nueva, busca la existente (el mapa de abajo cubre lo qu
 
 ## Tareas de fondo (`core/task_slots.py`)
 
-El límite se aplica en las **rutas**, no en los services: `routes/documents.py` (subida), `routes/plans.py`
-(generar y reanudar) y `routes/sessions.py` (refuerzo) encolan `add_task(task_slots.run, user.id, tarea, ...)`
+Toda ruta lanza trabajo con `get_task_dispatcher().dispatch(...)`. Con `background`, el límite se aplica en las **rutas**, no en los services: `routes/documents.py` (subida), `routes/plans.py`
+(generar y reanudar) y `routes/sessions.py` (refuerzo) despachan `task_slots.run, user.id, tarea, ...`
 en vez de la tarea directa. `task_slots.run` (async) reserva uno de `BACKGROUND_TASK_SLOTS` (8) huecos globales y de
 `BACKGROUND_TASK_SLOTS_PER_USER` (2) por usuario. Sin hueco, la tarea **espera en cola** (no se rechaza): el
 documento/plan/refuerzo sigue en su estado de proceso y la espera (sondeo cada 0,2 s en el event loop) no
 abre sesión de BD ni ocupa hilo del threadpool; la tarea solo entra al threadpool cuando tiene hueco. Como el rate limit, vive en memoria del proceso (válido con un solo worker).
-Una ruta nueva que lance trabajo de fondo debe encolarlo igual.
+Una ruta nueva que lance trabajo de fondo debe despacharlo igual y registrar su tarea en `worker_handler.py`
+(con `lambda_async` no se usa `task_slots`; limita `ReservedConcurrentExecutions`).

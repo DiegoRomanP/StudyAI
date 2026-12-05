@@ -42,6 +42,8 @@ La línea base `0001_baseline` recoge el esquema completo; también crea la exte
 servidor la tiene (la tabla `document_chunks` la crea el propio `_PgVectorStore`, fuera de `Base.metadata`;
 `env.py` la excluye con `include_object` para que autogenerate no proponga borrarla).
 `0002_reinforcement_charge` añade `sessions.reinforcement_charge_ledger_id` (reembolso tras un reinicio).
+`0005_byok_five_providers` añade `'XAI'` al enum `llmprovidername` (Postgres) y borra las credenciales de
+proveedores retirados; no toca tablas contables y su `downgrade` no hace nada.
 `0004_admin_role_and_ledger_audit` añade `users.is_admin` (`BOOLEAN NOT NULL DEFAULT FALSE`), `credit_ledger.actor_user_id` (FK nullable a `users.id` con `ondelete="SET NULL"`) y `credit_ledger.note` (`VARCHAR(255)` nullable); su backfill en SQLite (`self_hosted`) es `_ensure_admin_and_ledger_audit_columns()` en `init_db.py`.
 
 ## SQLite
@@ -68,7 +70,7 @@ borra **explícitamente** en el servicio. Casos actuales (mantenlos al tocar bor
 
 `llm_usage` no tiene FK a planes a propósito: sus filas sobreviven a un plan borrado.
 
-**Compras (saas)**: `products` (sembrada por `init_db._seed_products` solo si está vacía; precios editables en
+**Compras (archivado, sin rutas activas)**: `products` (sembrada por `init_db._seed_products` solo si está vacía; precios editables en
 la base), `orders` (FK a `users` y `products`; `idempotency_key` y `gateway_payment_id` UNIQUE) y
 `payment_events` (`event_id` UNIQUE, auditoría y deduplicación de webhooks). Las tres son tablas nuevas
 (`create_all`), sin backfill. **Nunca se borran**: son contables, como `credit_ledger`; ningún borrado de

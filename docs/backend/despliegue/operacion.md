@@ -110,13 +110,16 @@ Jobs:
 - Concurrencia `deploy-backend-production` con `cancel-in-progress: false`: los despliegues se serializan y nunca se
   cancela uno en curso. `timeout-minutes: 15`.
 
+## Destino serverless
+
+El reemplazo de la VM (AWS Lambda + Cloudflare) y el runbook de apagado de Lightsail están en
+[aws-lambda-zero-cost.md](aws-lambda-zero-cost.md). Hasta ejecutar el corte, lo de este documento sigue vigente.
+
 ## Checklist del `.env` del VPS antes de desplegar
 
 - `SECRET_KEY` de **≥ 32 caracteres** (`openssl rand -hex 32`).
-- `PAYMENT_GATEWAY=none` durante la beta gratuita; `SIGNUP_BONUS_CREDITS=5`; `NEW_ACCOUNTS_PER_IP_PER_DAY=20`.
-- Claves del proveedor LLM (`SAAS_LLM_PROVIDER` con su `*_API_KEY`), `SUPABASE_*` y `S3_*`/`R2_*` según
-  `backend/.env.example`.
-- `MP_LEGACY_REFERENCE_CUTOFF` si existen órdenes pendientes antiguas de Mercado Pago.
+- `NEW_ACCOUNTS_PER_IP_PER_DAY=20`; `SUPABASE_*` y `S3_*` según `backend/.env.example`. No hace falta
+  ninguna clave de IA ni de pagos (BYOK).
 - Supabase: «Confirm email» activado y **CAPTCHA / Turnstile desactivado** hasta implementar soporte en el
   frontend; activarlo antes rompería registro, login y recuperación por correo.
 - El `.env` se valida en cada deploy con un contenedor efímero; un valor faltante aborta antes de `up -d`.
@@ -148,7 +151,6 @@ Reversión y migraciones: ver «Reversión manual» arriba; las migraciones de A
   exige `user.is_admin == True` tras `get_current_user`; en caso contrario responde **403 `ADMIN_REQUIRED`**.
 - **Rate limits (`app/api/v1/routes/admin.py`):**
   - `admin_read`: **60/min** en `GET /admin/overview`, `GET /admin/users` y `GET /admin/users/{user_id}`.
-  - `admin_credit_adjust`: **30/min** en `POST /admin/users/{user_id}/credits/adjust`.
 
 ## Pendiente
 

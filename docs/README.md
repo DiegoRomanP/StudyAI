@@ -9,12 +9,12 @@ Organizada por **lado** (backend / frontend) y dentro por **funcionalidad**. Cad
 |---|---|
 | `backend/app/api/`, `services/`, `repositories/`, `models/`, `schemas/` (estructura, capas, patrones) | [backend/arquitectura/capas-y-patrones.md](backend/arquitectura/capas-y-patrones.md) |
 | `backend/app/core/config.py`, `.env*`, `DEPLOYMENT_MODE`, `core/rate_limit.py` | [backend/arquitectura/configuracion-y-despliegue.md](backend/arquitectura/configuracion-y-despliegue.md) |
-| `backend/app/services/credit_service.py`, `ai_charge.py`, `routes/account.py`, `models/credit_ledger.py`, `core/disposable_domains.py`, `services/billing/`, `routes/billing.py`, `models/billing.py` | [backend/pagos/creditos-y-cobros.md](backend/pagos/creditos-y-cobros.md) |
+| `services/credit_service.py`, `routes/account.py`, `models/credit_ledger.py`, `models/billing.py` (cobros desactivados) | [backend/pagos/creditos-y-cobros.md](backend/pagos/creditos-y-cobros.md) (archivado) |
+| `deploy/aws-lambda/`, `deploy/cloudflare-worker/`, `lambda_handler.py`, `worker_handler.py`, `core/task_dispatcher.py`, `.github/workflows/deploy-lambda.yml` | [backend/despliegue/aws-lambda-zero-cost.md](backend/despliegue/aws-lambda-zero-cost.md) |
 | `backend/app/db/`, modelos nuevos/columnas, SQL crudo, borrados | [backend/arquitectura/base-de-datos.md](backend/arquitectura/base-de-datos.md) |
 | `backend/app/llm/factory.py`, `default_free_provider.py`, `services/free_ai_quota.py` | [backend/llm/resolucion-y-cuota-gratuita.md](backend/llm/resolucion-y-cuota-gratuita.md) |
-| `backend/app/llm/providers/`, `provider_registry.py`, `nvidia_models.py`, `llm_settings_service.py`, `core/url_safety.py`, `core/security.py` | [backend/llm/proveedores-y-credenciales.md](backend/llm/proveedores-y-credenciales.md) |
+| `backend/app/llm/providers/`, `provider_registry.py`, `llm_settings_service.py`, `core/url_safety.py`, `core/security.py` | [backend/llm/proveedores-y-credenciales.md](backend/llm/proveedores-y-credenciales.md) |
 | `openai_compatible_provider.py`, `output_budget.py`, `output_parsers.py`, `_Generator._llm_call` | [backend/llm/transporte-y-errores.md](backend/llm/transporte-y-errores.md) |
-| `backend/app/llm/harness/`, providers `claude_code`/`opencode`/`pi`/`codex` | [backend/llm/agentes-cli.md](backend/llm/agentes-cli.md) |
 | `backend/app/llm/usage.py`, `services/usage_recorder.py`, `scripts/usage_report.py` | [backend/llm/uso-y-costes.md](backend/llm/uso-y-costes.md) |
 | `services/plan_service.py`, `llm/prompts/`, `algorithms/pareto.py`, `algorithms/sm2.py` | [backend/generacion-planes/pipeline.md](backend/generacion-planes/pipeline.md) |
 | `create_plan`/`delete_plan`, `DELETE /goals`, `goal_repository.py` | [backend/generacion-planes/creacion-y-borrado.md](backend/generacion-planes/creacion-y-borrado.md) |
@@ -31,7 +31,7 @@ Organizada por **lado** (backend / frontend) y dentro por **funcionalidad**. Cad
 | `usePlan`, `GenerationProgress`, `PlanDetailPage`, `useStudyStart` | [frontend/funcionalidades/generacion-y-plan.md](frontend/funcionalidades/generacion-y-plan.md) |
 | `SessionPage`, `QuizPhase`, `SessionTimeline`, `AssistantPanel`, `VisualPlayer`, `components/session/explainers/` | [frontend/funcionalidades/sesion-y-test.md](frontend/funcionalidades/sesion-y-test.md) |
 | `components/help/`, `EmptyState`, `StudySetup` | [frontend/funcionalidades/ayuda-y-onboarding.md](frontend/funcionalidades/ayuda-y-onboarding.md) |
-| `PricingPage`, `PaymentResultPage`, `AccountPage`, `useBilling`, `pages/legal/`, `PublicLayout` | [frontend/funcionalidades/precios-pagos-y-legal.md](frontend/funcionalidades/precios-pagos-y-legal.md) |
+| `AccountPage`, `pages/legal/`, `PublicLayout`, `components/support/`, `useContact` | [frontend/funcionalidades/precios-pagos-y-legal.md](frontend/funcionalidades/precios-pagos-y-legal.md) |
 
 ## Comandos
 
@@ -43,7 +43,9 @@ Organizada por **lado** (backend / frontend) y dentro por **funcionalidad**. Cad
 - [AGENTS_STATUS.md](AGENTS_STATUS.md) — estado actual por fases y pendientes.
 - [backend/historial.md](backend/historial.md) · [frontend/historial.md](frontend/historial.md) — lo ya
   ejecutado (contexto histórico; el código actual manda).
-- [backend/despliegue/saas-produccion.md](backend/despliegue/saas-produccion.md) — hoja de ruta a SaaS de pago.
+- [backend/despliegue/saas-produccion.md](backend/despliegue/saas-produccion.md) — hoja de ruta a SaaS de pago (aplazada).
+- [backend/despliegue/aws-lambda-zero-cost.md](backend/despliegue/aws-lambda-zero-cost.md) — destino serverless y
+  apagado de Lightsail.
 - [backend/despliegue/operacion.md](backend/despliegue/operacion.md) — Docker, deploy a la VM y CI.
 - [backend/despliegue/dominio-y-autenticacion.md](backend/despliegue/dominio-y-autenticacion.md) — dominio
   `studyinflow.app`, SMTP (Resend), Google OAuth y URLs de Supabase; checklist de estado.
