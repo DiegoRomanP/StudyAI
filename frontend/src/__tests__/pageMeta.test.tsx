@@ -48,6 +48,14 @@ beforeEach(() => {
 });
 
 describe("usePageMeta", () => {
+  it("drops the previous description when the page declares none", () => {
+    const { rerender } = renderHook((meta: { title: string; description?: string }) => usePageMeta(meta), {
+      initialProps: { title: "A", description: "Texto" } as { title: string; description?: string },
+    });
+    rerender({ title: "B" });
+    expect(document.head.querySelector('meta[name="description"]')).toBeNull();
+  });
+
   it("sets title, description, canonical and open graph tags", () => {
     renderHook(() => usePageMeta({ title: "Demo | StudyInFlow", description: "Texto", path: "/demo" }));
     expect(document.title).toBe("Demo | StudyInFlow");

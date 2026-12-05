@@ -33,10 +33,8 @@ export function usePageMeta({ title, description, path, noindex = false }: PageM
   useEffect(() => {
     document.title = title;
     setHeadTag(OG_TITLE, title);
-    if (description) {
-      setHeadTag(DESCRIPTION, description);
-      setHeadTag(OG_DESCRIPTION, description);
-    }
+    setHeadTag(DESCRIPTION, description ?? null);
+    setHeadTag(OG_DESCRIPTION, description ?? null);
     const url = path === undefined ? null : SITE_URL + path;
     setHeadTag(CANONICAL, url);
     setHeadTag(OG_URL, url);

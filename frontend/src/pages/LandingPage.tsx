@@ -59,7 +59,7 @@ const STEPS: { icon: LucideIcon; title: string; detail: string }[] = [
   {
     icon: Coins,
     title: "Usa la IA incluida",
-    detail: "Empiezas con 10 créditos gratis (Google Gemini). Tu propia clave es opcional.",
+    detail: "Si tienes 18 años o más, empiezas con 10 créditos gratis (Google Gemini). Tu propia clave es opcional.",
   },
   {
     icon: Repeat,
