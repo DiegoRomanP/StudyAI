@@ -40,8 +40,8 @@ paths:
                 properties:
                   deployment_mode: { type: string, enum: [self_hosted, saas] }
                   auth_mode: { type: string, enum: [demo, supabase] }
+                  byok_enabled: { type: boolean }
                   billing_enabled: { type: boolean }
-                  signup_bonus_credits: { type: integer }
 
   /documents/upload:
     post:
@@ -948,7 +948,7 @@ paths:
         queda disponible de inmediato, pero el modelo/URL se guarda como
         borrador con PATCH y se prueba después contra esa misma revisión.
       parameters:
-        - { name: provider, in: path, required: true, schema: { type: string, enum: [ANTHROPIC, OPENAI, DEEPSEEK, OPENROUTER, NVIDIA, OLLAMA, GEMINI, CLAUDE_CODE, OPENCODE, PI, CODEX] } }
+        - { name: provider, in: path, required: true, schema: { type: string, enum: [ANTHROPIC, OPENAI, GEMINI, DEEPSEEK, XAI] } }
       requestBody:
         required: true
         content:
@@ -956,8 +956,8 @@ paths:
             schema:
               type: object
               properties:
-                api_key: { type: string, nullable: true, description: "Obligatoria salvo para OLLAMA" }
-                base_url: { type: string, description: "Override opcional para proveedores compatibles; Anthropic, Google Gemini, NVIDIA y Ollama no lo admiten" }
+                api_key: { type: string, nullable: true, description: "Clave de API del proveedor" }
+                base_url: { type: string, description: "Reservado; ninguno de los 5 proveedores BYOK admite URL base personalizada" }
       responses:
         "200":
           description: OK
@@ -968,7 +968,7 @@ paths:
     delete:
       summary: Elimina la clave guardada de un proveedor
       parameters:
-        - { name: provider, in: path, required: true, schema: { type: string, enum: [ANTHROPIC, OPENAI, DEEPSEEK, OPENROUTER, NVIDIA, OLLAMA, GEMINI, CLAUDE_CODE, OPENCODE, PI, CODEX] } }
+        - { name: provider, in: path, required: true, schema: { type: string, enum: [ANTHROPIC, OPENAI, GEMINI, DEEPSEEK, XAI] } }
       responses:
         "204": { description: Eliminada }
         "404": { description: No hay clave configurada para ese proveedor }
@@ -981,7 +981,7 @@ paths:
         un cambio real. Omitir base_url conserva la anterior; "" restaura la URL
         predeterminada.
       parameters:
-        - { name: provider, in: path, required: true, schema: { type: string, enum: [ANTHROPIC, OPENAI, DEEPSEEK, OPENROUTER, NVIDIA, OLLAMA, GEMINI, CLAUDE_CODE, OPENCODE, PI, CODEX] } }
+        - { name: provider, in: path, required: true, schema: { type: string, enum: [ANTHROPIC, OPENAI, GEMINI, DEEPSEEK, XAI] } }
       requestBody:
         required: true
         content:
@@ -1000,7 +1000,7 @@ paths:
                     cada segmento debe comenzar con una letra ASCII o dígito y continuar
                     solo con letras ASCII, dígitos, punto, guion o guion bajo. No se
                     permiten segmentos vacíos, "." ni "..".
-                base_url: { type: string, nullable: true, description: "Omitida o null conserva la URL anterior; cadena vacía restaura la predeterminada; Anthropic, Google Gemini, NVIDIA y Ollama no admiten overrides" }
+                base_url: { type: string, nullable: true, description: "Omitida o null conserva la URL anterior; cadena vacía restaura la predeterminada; ninguno de los 5 proveedores BYOK admite overrides" }
                 expected_revision: { type: integer, minimum: 1 }
       responses:
         "200":
@@ -1019,7 +1019,7 @@ paths:
         modelo no es evidencia: la prueba debe coincidir con la revisión y URL
         efectivas.
       parameters:
-        - { name: provider, in: path, required: true, schema: { type: string, enum: [ANTHROPIC, OPENAI, DEEPSEEK, OPENROUTER, NVIDIA, OLLAMA, GEMINI, CLAUDE_CODE, OPENCODE, PI, CODEX] } }
+        - { name: provider, in: path, required: true, schema: { type: string, enum: [ANTHROPIC, OPENAI, GEMINI, DEEPSEEK, XAI] } }
       requestBody:
         required: true
         content:
@@ -1043,7 +1043,7 @@ paths:
     post:
       summary: Prueba con una llamada mínima el modelo y URL del borrador guardado
       parameters:
-        - { name: provider, in: path, required: true, schema: { type: string, enum: [ANTHROPIC, OPENAI, DEEPSEEK, OPENROUTER, NVIDIA, OLLAMA, GEMINI, CLAUDE_CODE, OPENCODE, PI, CODEX] } }
+        - { name: provider, in: path, required: true, schema: { type: string, enum: [ANTHROPIC, OPENAI, GEMINI, DEEPSEEK, XAI] } }
       requestBody:
         required: true
         content:
@@ -1078,32 +1078,6 @@ paths:
       summary: Desactiva cualquier clave activa (usa la configuración del servidor o mock)
       responses:
         "204": { description: OK }
-
-  /llm-settings/{provider}/models:
-    get:
-      summary: >-
-        Lista los modelos que el proveedor permite usar: los instalados en Ollama (sin cloud) o los
-        de una IA de terminal (Claude Code: alias; OpenCode: «opencode models», gratuitos primero;
-        Pi: «pi --list-models»; Codex: catálogo visible). Solo self_hosted.
-      parameters:
-        - { name: provider, in: path, required: true, schema: { type: string, enum: [OLLAMA, CLAUDE_CODE, OPENCODE, PI, CODEX] } }
-      responses:
-        "200":
-          description: Inventario de modelos
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  type: object
-                  properties:
-                    id: { type: string }
-                    size_bytes: { type: integer, nullable: true }
-                    parameter_size: { type: string, nullable: true }
-                    context_length: { type: integer, nullable: true }
-                    free: { type: boolean, description: Modelo gratuito del harness (p. ej. opencode/*-free). }
-        "400": { description: El proveedor no admite descubrimiento de modelos }
-        "502": { description: Ollama no está disponible o devolvió una respuesta inválida }
 
   /admin/overview:
     get:
@@ -2560,7 +2534,7 @@ components:
     ProviderCatalogEntry:
       type: object
       properties:
-        provider: { type: string, enum: [ANTHROPIC, OPENAI, DEEPSEEK, OPENROUTER, NVIDIA, OLLAMA, GEMINI, CLAUDE_CODE, OPENCODE, PI, CODEX] }
+        provider: { type: string, enum: [ANTHROPIC, OPENAI, GEMINI, DEEPSEEK, XAI] }
         label: { type: string }
         requires_model_selection: { type: boolean }
         default_model: { type: string }
@@ -2575,26 +2549,24 @@ components:
               free: { type: boolean }
         key_placeholder:
           type: string
-          description: Sugerencia visual del formato de clave de este proveedor (p. ej. "hf_...").
+          description: Sugerencia visual del formato de clave de este proveedor (p. ej. "sk-ant-...").
         requires_api_key: { type: boolean }
         supports_model_discovery: { type: boolean }
         supports_custom_base_url:
           type: boolean
-          description: Si admite un override de URL base; Anthropic, Google Gemini, NVIDIA y Ollama no lo admiten.
+          description: Ninguno de los 5 proveedores BYOK admite override de URL base.
         allows_custom_model:
           type: boolean
-          description: Si admite IDs de modelo no presentes en el catálogo. NVIDIA solo permite sus modelos con contrato StudyAI validado.
+          description: Si admite IDs de modelo no presentes en el catálogo.
         installed:
           type: boolean
           nullable: true
-          description: >-
-            Solo IA de terminal (CLAUDE_CODE, OPENCODE, PI, CODEX): si el binario está en el PATH del
-            servidor. Nulo para los proveedores por API. En saas estas entradas no se listan.
+          description: Reservado (siempre nulo para los 5 proveedores por API).
     LLMCredential:
       type: object
       description: La clave real nunca se expone; solo un fragmento enmascarado.
       properties:
-        provider: { type: string, enum: [ANTHROPIC, OPENAI, DEEPSEEK, OPENROUTER, NVIDIA, OLLAMA, GEMINI, CLAUDE_CODE, OPENCODE, PI, CODEX] }
+        provider: { type: string, enum: [ANTHROPIC, OPENAI, GEMINI, DEEPSEEK, XAI] }
         label: { type: string }
         masked_api_key: { type: string, example: "sk-a••••••9f2k" }
         model:
@@ -2618,12 +2590,12 @@ components:
       required: [source, provider, models, fallback_reason]
       description: Estado de selección; no garantiza conectividad futura ni contiene claves.
       properties:
-        source: { type: string, enum: [USER, ENV, MOCK] }
+        source: { type: string, enum: [USER, ENV, MOCK, UNAVAILABLE] }
         provider:
           type: string
-          enum: [ANTHROPIC, OPENAI, DEEPSEEK, OPENROUTER, NVIDIA, OLLAMA, GEMINI, CLAUDE_CODE, OPENCODE, PI, CODEX]
+          enum: [ANTHROPIC, OPENAI, GEMINI, DEEPSEEK, XAI]
           nullable: true
-          description: Nulo solo si source es MOCK; USER requiere un proveedor real y ENV requiere ANTHROPIC (self_hosted, o saas con SAAS_LLM_PROVIDER=anthropic) o GEMINI (saas por defecto), salvo bundled=true (DEEPSEEK).
+          description: Nulo si source es MOCK o UNAVAILABLE; USER requiere un proveedor real y ENV requiere ANTHROPIC (self_hosted), salvo bundled=true (DEEPSEEK).
         models:
           type: object
           required: [topic_analysis, session_plan, session_content]

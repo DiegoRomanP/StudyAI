@@ -25,10 +25,7 @@ logger = get_logger(__name__)
 _BACKFILLED_PROVIDER_NAMES = (
     LLMProviderName.GEMINI,
     LLMProviderName.DEEPSEEK,
-    LLMProviderName.CLAUDE_CODE,
-    LLMProviderName.OPENCODE,
-    LLMProviderName.PI,
-    LLMProviderName.CODEX,
+    LLMProviderName.XAI,
 )
 
 

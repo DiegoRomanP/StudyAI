@@ -105,14 +105,6 @@ class ProviderCatalogEntry(BaseModel):
     installed: bool | None = None
 
 
-class OllamaModelResponse(BaseModel):
-    id: str
-    size_bytes: int | None
-    parameter_size: str | None
-    context_length: int | None
-    free: bool = False
-
-
 class LLMConnectionTestResponse(BaseModel):
     ok: bool
     credential: LLMCredentialResponse
@@ -166,9 +158,9 @@ class LLMRuntimeResponse(BaseModel):
             raise ValueError("UNAVAILABLE no admite un proveedor.")
         if self.bundled and self.source != "ENV":
             raise ValueError("La IA incluida solo puede venir del servidor.")
-        server_providers = (LLMProviderName.ANTHROPIC, LLMProviderName.GEMINI)
+        server_providers = (LLMProviderName.ANTHROPIC,)
         if self.source == "ENV" and not self.bundled and self.provider not in server_providers:
-            raise ValueError("ENV requiere Anthropic o Gemini.")
+            raise ValueError("ENV requiere Anthropic.")
         if self.bundled and self.provider != LLMProviderName.DEEPSEEK:
             raise ValueError("La IA incluida usa DeepSeek.")
         if self.source == "USER" and self.provider is None:

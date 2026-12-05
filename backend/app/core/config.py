@@ -7,7 +7,6 @@ directly (Twelve-Factor config). Values are validated once at import time.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
 from functools import lru_cache
 import math
 from pathlib import Path
@@ -73,10 +72,6 @@ class Settings(BaseSettings):
     # Cheaper alternatives you may set here: claude-sonnet-5, claude-haiku-4-5.
     LLM_MODEL_PLAN: str = "claude-opus-4-8"
     LLM_MODEL_QUIZ: str = "claude-haiku-4-5"
-    SAAS_LLM_PROVIDER: Literal["gemini", "anthropic"] = "gemini"
-    SAAS_LLM_MODEL: str = "gemini-4-hydrogen"
-    SAAS_LLM_FAST_MODEL: str = "gemini-3.8-flash"
-    GEMINI_API_KEY: str = ""
     # USD per million tokens, JSON: {"<model>": [input, output, cached_input]}. Unlisted models have no cost.
     LLM_PRICES_USD_PER_MTOK: dict[str, list[float]] = {}
     LLM_MAX_RETRIES: int = Field(default=3, ge=1)
@@ -116,25 +111,10 @@ class Settings(BaseSettings):
     # The free tier gets a short leash so a stalled provider fails fast.
     DEFAULT_AI_READ_TIMEOUT_SECONDS: float = Field(default=60.0, gt=0, allow_inf_nan=False)
     DEFAULT_AI_TOTAL_BUDGET_SECONDS: float = Field(default=120.0, gt=0, allow_inf_nan=False)
-    # Ollama runs on the backend host, not in the browser. This URL is operator
-    # configuration rather than a user-provided override, so it cannot turn the
-    # settings API into an internal-network proxy.
-    OLLAMA_BASE_URL: str = "http://127.0.0.1:11434"
-    OLLAMA_TIMEOUT_SECONDS: float = Field(default=600.0, gt=0, allow_inf_nan=False)
-    OLLAMA_TOTAL_BUDGET_SECONDS: float = Field(default=600.0, gt=0, allow_inf_nan=False)
-    OLLAMA_MAX_RETRIES: int = Field(default=1, ge=1)
-    # Agent CLIs (Claude Code, OpenCode, Pi, Codex) launched on the backend host
-    # with the operator's own login. A name is looked up on PATH; an absolute path also works.
-    CLAUDE_CODE_BIN: str = "claude"
-    OPENCODE_BIN: str = "opencode"
-    PI_BIN: str = "pi"
-    CODEX_BIN: str = "codex"
-    HARNESS_TIMEOUT_SECONDS: float = Field(default=600.0, gt=0, allow_inf_nan=False)
-    HARNESS_TEST_TIMEOUT_SECONDS: float = Field(default=90.0, gt=0, allow_inf_nan=False)
-    HARNESS_DISCOVERY_TIMEOUT_SECONDS: float = Field(default=30.0, gt=0, allow_inf_nan=False)
 
     # --- Persistence ---------------------------------------------------------
     DATABASE_URL: str = f"sqlite:///{(BACKEND_DIR / 'studyai.db').as_posix()}"
+    DB_POOL_MODE: Literal["default", "small", "null"] = "default"
     CHROMA_PERSIST_DIR: str = (STORAGE_DIR / "chroma").as_posix()
     # "pgvector" keeps chunk embeddings in the Postgres DATABASE_URL (SaaS); "auto" = ChromaDB or in-memory.
     VECTOR_BACKEND: Literal["auto", "pgvector"] = "auto"
@@ -181,13 +161,12 @@ class Settings(BaseSettings):
     S3_SECRET_ACCESS_KEY: str = ""
     S3_REGION: str = "auto"
 
-    # --- Payments (fake = no charges; mercadopago = real) ----------------------
-    PAYMENT_GATEWAY: Literal["none", "fake", "mercadopago"] = "fake"
-    MP_ACCESS_TOKEN: str = ""
-    MP_WEBHOOK_SECRET: str = ""
-    SIGNUP_BONUS_CREDITS: int = Field(default=5, ge=0)
-    # Naive UTC: orders created before it may still be paid with a bare numeric reference. Set it to the deploy time.
-    MP_LEGACY_REFERENCE_CUTOFF: datetime = datetime(2026, 12, 3)
+    # --- Lambda / Edge / Logging ---------------------------------------------
+    ORIGIN_VERIFY_SECRET: str = ""
+    TASK_DISPATCHER: Literal["background", "lambda_async"] = "background"
+    LAMBDA_WORKER_FUNCTION_NAME: str = ""
+    RUNNING_IN_LAMBDA: bool = False
+    LOG_LEVEL: str = "INFO"
 
     # --- Study session tuning ------------------------------------------------
     # Ebbinghaus-inspired review offsets (days) used when scheduling sessions.
@@ -200,6 +179,8 @@ class Settings(BaseSettings):
     # Off in tests (conftest) so suites that loop over expensive endpoints are not throttled.
     RATE_LIMIT_ENABLED: bool = True
     NEW_ACCOUNTS_PER_IP_PER_DAY: int = Field(default=20, ge=0)
+    FREE_MAX_DOCUMENTS_PER_USER: int = Field(default=15, ge=1)
+    FREE_MAX_ACTIVE_GOALS_PER_USER: int = Field(default=10, ge=1)
     # Background tasks (indexing, plan, reinforcement) wait for a slot; see app/core/task_slots.py.
     BACKGROUND_TASK_SLOTS: int = Field(default=8, ge=1)
     BACKGROUND_TASK_SLOTS_PER_USER: int = Field(default=2, ge=1)
@@ -218,7 +199,7 @@ class Settings(BaseSettings):
     def _normalize_app_env(cls, value: str) -> str:
         return value.strip().lower()
 
-    @field_validator("LLM_MODEL_PLAN", "LLM_MODEL_QUIZ", "SAAS_LLM_MODEL")
+    @field_validator("LLM_MODEL_PLAN", "LLM_MODEL_QUIZ")
     @classmethod
     def _require_nonempty_llm_model(cls, value: str) -> str:
         model = value.strip()
@@ -238,12 +219,6 @@ class Settings(BaseSettings):
         if self.allows_dev_fallbacks:
             return self
         problems = []
-        if self.PAYMENT_GATEWAY == "fake":
-            problems.append("PAYMENT_GATEWAY=fake regala créditos: usa mercadopago o none")
-        elif self.PAYMENT_GATEWAY == "mercadopago" and not (
-            self.MP_ACCESS_TOKEN.strip() and self.MP_WEBHOOK_SECRET.strip()
-        ):
-            problems.append("PAYMENT_GATEWAY=mercadopago exige MP_ACCESS_TOKEN y MP_WEBHOOK_SECRET")
         if not (self.SUPABASE_URL.strip() and self.SUPABASE_JWKS_URL.strip()):
             problems.append("AUTH_MODE=supabase exige SUPABASE_URL y SUPABASE_JWKS_URL")
         if self.STORAGE_BACKEND != "s3":
@@ -256,9 +231,6 @@ class Settings(BaseSettings):
             problems.append("DATABASE_URL no puede ser SQLite en producción (usa Postgres)")
         if self.SECRET_KEY == DEFAULT_SECRET_KEY or len(self.SECRET_KEY.strip()) < 32:
             problems.append("SECRET_KEY debe ser un valor aleatorio propio de al menos 32 caracteres")
-        if not self.saas_llm_key:
-            variable = f"{self.SAAS_LLM_PROVIDER.upper()}_API_KEY"
-            problems.append(f"SAAS_LLM_PROVIDER={self.SAAS_LLM_PROVIDER} exige {variable}")
         if any(o == "*" or "localhost" in o or "127.0.0.1" in o for o in self.CORS_ORIGINS):
             problems.append("CORS_ORIGINS no admite '*' ni localhost en producción")
         for variable in ("PUBLIC_APP_URL", "PUBLIC_API_URL"):
@@ -274,10 +246,6 @@ class Settings(BaseSettings):
         return self.DEPLOYMENT_MODE == "saas"
 
     @property
-    def billing_enabled(self) -> bool:
-        return self.is_saas and self.PAYMENT_GATEWAY != "none"
-
-    @property
     def allows_dev_fallbacks(self) -> bool:
         return not self.is_saas or self.APP_ENV in DEV_APP_ENVS
 
@@ -288,15 +256,6 @@ class Settings(BaseSettings):
     @property
     def has_llm_key(self) -> bool:
         return bool(self.ANTHROPIC_API_KEY.strip())
-
-    @property
-    def saas_llm_key(self) -> str:
-        keys = {"gemini": self.GEMINI_API_KEY, "anthropic": self.ANTHROPIC_API_KEY}
-        return keys[self.SAAS_LLM_PROVIDER].strip()
-
-    @property
-    def saas_llm_fast_model(self) -> str:
-        return self.SAAS_LLM_FAST_MODEL.strip() or self.SAAS_LLM_MODEL
 
     @property
     def has_free_ai(self) -> bool:
@@ -334,16 +293,6 @@ class Settings(BaseSettings):
             total_budget_seconds=self.LLM_TEST_TOTAL_BUDGET_SECONDS,
             max_attempts=1 + self.LLM_TEST_MAX_RETRIES,
             max_rate_limit_retries=self.LLM_TEST_MAX_RATE_LIMIT_RETRIES,
-        )
-
-    @property
-    def ollama_policy(self) -> LLMCallPolicy:
-        return LLMCallPolicy(
-            connect_timeout_seconds=self.OLLAMA_TIMEOUT_SECONDS,
-            read_timeout_seconds=self.OLLAMA_TIMEOUT_SECONDS,
-            total_budget_seconds=self.OLLAMA_TOTAL_BUDGET_SECONDS,
-            max_attempts=self.OLLAMA_MAX_RETRIES,
-            max_rate_limit_retries=0,
         )
 
     @property
