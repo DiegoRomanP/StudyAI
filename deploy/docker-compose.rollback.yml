@@ -1,0 +1,6 @@
+services:
+  api:
+    image: studyai-api:rollback
+    command: ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8001", "--workers", "1", "--proxy-headers"]
+    environment:
+      PAYMENT_GATEWAY: none

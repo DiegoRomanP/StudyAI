@@ -32,7 +32,7 @@ from app.services.ai_charge import AiCharge
 from app.services.credit_service import CreditService
 from app.services.plan_service import _refund_plan_use, recover_interrupted_plans
 from app.services.reinforcement_service import generate_reinforcement_task, recover_interrupted_reinforcements
-from app.services.user_service import get_or_create_supabase_user
+from app.services.user_service import get_or_create_supabase_user, on_user_created
 from scripts.topup_signup_credits import topup_signup_credits
 from tests.helpers import indexed_doc
 from tests.test_adaptive_assessment import _submit, assessment  # noqa: F401 - fixture
@@ -642,6 +642,46 @@ def test_topup_completes_registered_balances_to_ten_and_is_idempotent(client):
     with SessionLocal() as db:
         rows = CreditService(db).history(low)
     assert [(r.delta, r.reason, r.balance_after) for r in rows] == [(7, CreditReason.ADMIN_ADJUSTMENT, 10)]
+
+
+def _aliases(*balances: int) -> list[int]:
+    inbox = uuid4().hex
+    with SessionLocal() as db:
+        users = [
+            User(email=f"{inbox}+{i}@example.com", credit_balance=balance, supabase_user_id=uuid4().hex)
+            for i, balance in enumerate(balances)
+        ]
+        db.add_all(users)
+        db.commit()
+        return [user.id for user in users]
+
+
+def test_topup_gives_one_inbox_a_single_top_up_and_blocks_later_alias_signups(client, saas):
+    first, second = _aliases(0, 0)
+    rich, poor = _aliases(25, 0)
+    older, welcomed = _aliases(0, 0)
+    with SessionLocal() as db:
+        on_user_created(db, db.get(User, welcomed))
+        db.get(User, welcomed).credit_balance = 4
+        db.commit()
+    mine = {first, second, rich, poor, older, welcomed}
+
+    def run(dry_run: bool) -> dict[int, int]:
+        with SessionLocal() as db:
+            return {uid: delta for uid, delta in topup_signup_credits(db, dry_run=dry_run) if uid in mine}
+
+    assert run(True) == {first: 10, welcomed: 6}
+    assert run(False) == {first: 10, welcomed: 6}
+    with SessionLocal() as db:
+        db.get(User, first).credit_balance = 0
+        db.commit()
+        late = User(email=db.get(User, first).email.replace("+0@", "+late@"), supabase_user_id=uuid4().hex)
+        db.add(late)
+        db.commit()
+        on_user_created(db, late)
+        late_id = late.id
+    assert run(False) == {}
+    assert [_balance(uid) for uid in (first, second, poor, older, welcomed, late_id)] == [0, 0, 0, 0, 10, 0]
 
 
 def test_topup_writes_nothing_if_one_user_fails(client, monkeypatch):
