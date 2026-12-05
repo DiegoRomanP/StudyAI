@@ -16,18 +16,6 @@ from app.services.reinforcement_service import generate_reinforcement_task
 configure_logging(get_settings().LOG_LEVEL)
 
 
-def _deserialize_spent(raw: Any) -> Any:
-    if raw is None:
-        return None
-    if isinstance(raw, str):
-        return date.fromisoformat(raw)
-    if isinstance(raw, dict) and "ledger_id" in raw:
-        from app.services.ai_charge import AiCharge
-
-        return AiCharge(int(raw["ledger_id"]))
-    raise ValueError("Unsupported spent payload for generate_reinforcement.")
-
-
 def _run_index_document(payload: dict[str, Any]) -> None:
     index_document_task(int(payload["document_id"]))
 
@@ -37,7 +25,8 @@ def _run_generate_plan(payload: dict[str, Any]) -> None:
 
 
 def _run_generate_reinforcement(payload: dict[str, Any]) -> None:
-    spent = _deserialize_spent(payload.get("spent"))
+    raw = payload.get("spent")
+    spent = date.fromisoformat(raw) if raw else None
     generate_reinforcement_task(
         int(payload["session_id"]),
         int(payload["user_id"]),

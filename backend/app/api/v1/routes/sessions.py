@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, Depends, status
@@ -79,17 +78,12 @@ def start_reinforcement(
         arguments = (session.id, user.id, spent)
         if run_token is not None:
             arguments = (*arguments, run_token)
-        spent_payload: str | dict[str, int] | None = None
-        if isinstance(spent, date):
-            spent_payload = spent.isoformat()
-        elif hasattr(spent, "ledger_id"):
-            spent_payload = {"ledger_id": int(spent.ledger_id)}
         get_task_dispatcher().dispatch(
             "generate_reinforcement",
             {
                 "session_id": session.id,
                 "user_id": user.id,
-                "spent": spent_payload,
+                "spent": spent.isoformat() if spent else None,
                 "run_token": run_token,
             },
             background_tasks,

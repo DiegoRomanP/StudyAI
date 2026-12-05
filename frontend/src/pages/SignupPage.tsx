@@ -46,7 +46,7 @@ export function SignupPage() {
   }
 
   return (
-    <AuthLayout title="Crea tu cuenta" intro="Empieza con créditos gratis para generar tus primeros planes.">
+    <AuthLayout title="Crea tu cuenta" intro="Crea tu cuenta gratis y conecta tu propia API key para generar tus planes.">
       <form onSubmit={submit} className="space-y-4">
         <Input id="signup-email" label="Correo electrónico" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
         <Input
