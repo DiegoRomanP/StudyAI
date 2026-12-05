@@ -54,6 +54,7 @@ if [ "$DRY_RUN" -eq 0 ]; then
     --no-cache-dir \
     --target "$STAGE_DIR" \
     --platform manylinux2014_aarch64 \
+    --platform manylinux_2_28_aarch64 \
     --python-version 3.14 \
     --implementation cp \
     --abi cp314 \
