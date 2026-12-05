@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
 from app.core.config import get_settings
+from app.core.task_dispatcher import get_task_dispatcher
 from app.core import task_slots
 from app.core.rate_limit import rate_limit
 from app.db.session import get_db
@@ -34,8 +35,15 @@ def upload_document(
     content = file.file.read(get_settings().max_upload_bytes + 1)
     service = DocumentService(db)
     document = service.create_upload(user.id, file.filename or "document", content)
-    # Kick off RAG indexing in the background; the client polls the status.
-    background_tasks.add_task(task_slots.run, user.id, index_document_task, document.id)
+    get_task_dispatcher().dispatch(
+        "index_document",
+        {"document_id": document.id},
+        background_tasks,
+        task_slots.run,
+        user.id,
+        index_document_task,
+        document.id,
+    )
     return DocumentResponse.model_validate(document)
 
 

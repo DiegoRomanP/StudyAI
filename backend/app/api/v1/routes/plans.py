@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user
 from app.core import task_slots
 from app.core.rate_limit import rate_limit
+from app.core.task_dispatcher import get_task_dispatcher
 from app.db.session import get_db
 from app.models.user import User
 from app.schemas.plan import (
@@ -87,7 +88,15 @@ def generate_plan(
         profile_hint=payload.profile_hint,
     )
     if created:
-        background_tasks.add_task(task_slots.run, user.id, generate_plan_task, plan.id)
+        get_task_dispatcher().dispatch(
+            "generate_plan",
+            {"plan_id": plan.id},
+            background_tasks,
+            task_slots.run,
+            user.id,
+            generate_plan_task,
+            plan.id,
+        )
     return PlanStatusResponse.model_validate(plan)
 
 
@@ -131,7 +140,15 @@ def resume_plan(
     """Continue an incomplete (FAILED) generation, keeping what was already generated."""
     plan, start_task = PlanService(db).resume_plan(user.id, plan_id)
     if start_task:
-        background_tasks.add_task(task_slots.run, user.id, generate_plan_task, plan.id)
+        get_task_dispatcher().dispatch(
+            "generate_plan",
+            {"plan_id": plan.id},
+            background_tasks,
+            task_slots.run,
+            user.id,
+            generate_plan_task,
+            plan.id,
+        )
     return PlanStatusResponse.model_validate(plan)
 
 
