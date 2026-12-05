@@ -237,6 +237,8 @@ class Settings(BaseSettings):
             url = getattr(self, variable).strip().lower()
             if not url.startswith("https://") or "localhost" in url or "127.0.0.1" in url:
                 problems.append(f"{variable} debe ser la URL pública https")
+        if self.RUNNING_IN_LAMBDA and len(self.ORIGIN_VERIFY_SECRET.strip()) < 32:
+            problems.append("ORIGIN_VERIFY_SECRET debe ser un valor aleatorio de al menos 32 caracteres en Lambda")
         if problems:
             raise ValueError("Configuración de producción incompleta: " + "; ".join(problems) + ".")
         return self

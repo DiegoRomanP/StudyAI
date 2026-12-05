@@ -46,7 +46,7 @@ comprimido. `--dry-run` omite `pip install`. En Lambda no hay RAG semántico: em
    bucket R2 y sus claves. Copia de seguridad de la base antes de la primera migración (`0005` borra las
    credenciales de proveedores retirados).
 2. **Secrets de GitHub:** `DATABASE_URL`, `SECRET_KEY` (**la misma de la VM**, o las claves guardadas dejan
-   de descifrarse), `ORIGIN_VERIFY_SECRET`, `SUPABASE_URL`, `SUPABASE_JWKS_URL`, `SUPABASE_PUBLISHABLE_KEY`,
+   de descifrarse), `ORIGIN_VERIFY_SECRET` (≥ 32 caracteres), `SUPABASE_URL`, `SUPABASE_JWKS_URL`, `SUPABASE_PUBLISHABLE_KEY`,
    `S3_ENDPOINT_URL`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `AWS_ACCESS_KEY_ID`,
    `AWS_SECRET_ACCESS_KEY`, `BUDGET_ALERT_EMAIL`. Variables opcionales: `AWS_REGION`, `SAM_STACK_NAME`,
    `PUBLIC_APP_URL`, `PUBLIC_API_URL`, `CORS_ORIGINS`, `S3_REGION`.

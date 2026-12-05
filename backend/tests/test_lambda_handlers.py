@@ -230,6 +230,9 @@ def test_lambda_packaging_and_sam_template_constraints(tmp_path):
     ):
         assert forbidden not in template
 
+    assert template.count("ORIGIN_VERIFY_SECRET: !Ref OriginVerifySecret") == 2
+    assert "MinLength: 32" in template
+
     build_script = ROOT / "deploy" / "aws-lambda" / "build_zip.sh"
     assert build_script.stat().st_mode & 0o111
 

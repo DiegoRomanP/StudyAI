@@ -15,6 +15,7 @@ Parameters:
   OriginVerifySecret:
     Type: String
     NoEcho: true
+    MinLength: 32
   SupabaseUrl:
     Type: String
   SupabaseJwksUrl:
@@ -87,6 +88,7 @@ Resources:
           LOG_LEVEL: WARNING
           DATABASE_URL: !Ref DatabaseUrl
           SECRET_KEY: !Ref SecretKey
+          ORIGIN_VERIFY_SECRET: !Ref OriginVerifySecret
           SUPABASE_URL: !Ref SupabaseUrl
           SUPABASE_JWKS_URL: !Ref SupabaseJwksUrl
           SUPABASE_PUBLISHABLE_KEY: !Ref SupabasePublishableKey

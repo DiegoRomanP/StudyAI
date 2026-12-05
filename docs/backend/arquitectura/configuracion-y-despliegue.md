@@ -57,7 +57,7 @@ Todas con default seguro (self-hosted/demo); `tests/conftest.py` las fuerza vac�
 | `TASK_DISPATCHER` | `background` | `background` (`BackgroundTasks`) \| `lambda_async` (`core/task_dispatcher.py`) |
 | `LAMBDA_WORKER_FUNCTION_NAME` | vacío | Obligatoria al despachar con `lambda_async` |
 | `RUNNING_IN_LAMBDA` | `false` | Fuerza `NullPool`; `main.py` no ejecuta `init_db()` ni la recuperación de tareas interrumpidas |
-| `ORIGIN_VERIFY_SECRET` | vacío | Si se define, toda petición HTTP sin `X-Origin-Verify` igual recibe 403 |
+| `ORIGIN_VERIFY_SECRET` | vacío | Si se define, toda petición HTTP sin `X-Origin-Verify` igual recibe 403. Con `RUNNING_IN_LAMBDA` en saas + producción es obligatorio (≥ 32 caracteres, también en la Worker): el arranque falla sin él |
 | `LOG_LEVEL` | `INFO` | Nivel de log |
 | `RATE_LIMIT_ENABLED` | `true` | Límites por usuario/IP (solo actúan en `saas`); `tests/conftest.py` lo pone a `false` |
 

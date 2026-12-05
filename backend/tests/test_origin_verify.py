@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
+import pytest
 
 try:
     import main
@@ -15,7 +16,26 @@ except ImportError as exc:
 
     _llm_settings_schema.OllamaModelResponse = _CompatOllamaModelResponse
     import main
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
+
+_LAMBDA_PRODUCTION = dict(
+    DEPLOYMENT_MODE="saas",
+    AUTH_MODE="supabase",
+    APP_ENV="production",
+    RUNNING_IN_LAMBDA=True,
+    SECRET_KEY="k" * 32,
+    SUPABASE_URL="https://proj.supabase.co",
+    SUPABASE_JWKS_URL="https://proj.supabase.co/auth/v1/.well-known/jwks.json",
+    STORAGE_BACKEND="s3",
+    S3_ENDPOINT_URL="https://r2.example.com",
+    S3_BUCKET="b",
+    S3_ACCESS_KEY_ID="id",
+    S3_SECRET_ACCESS_KEY="secret",
+    DATABASE_URL="postgresql+psycopg://u:p@db.example.com:6543/postgres",
+    CORS_ORIGINS=["https://studyinflow.app"],
+    PUBLIC_APP_URL="https://studyinflow.app",
+    PUBLIC_API_URL="https://api.studyinflow.app",
+)
 
 
 def test_origin_verify_allows_all_when_secret_is_empty(monkeypatch):
@@ -66,3 +86,14 @@ def test_origin_verify_allows_matching_header(monkeypatch):
             assert ok_db.json() == {"status": "ok"}
     finally:
         get_settings.cache_clear()
+
+
+@pytest.mark.parametrize("secret", ["", "   ", "x" * 31])
+def test_saas_production_on_lambda_requires_a_strong_origin_secret(secret):
+    with pytest.raises(ValueError, match="ORIGIN_VERIFY_SECRET"):
+        Settings(_env_file=None, **_LAMBDA_PRODUCTION, ORIGIN_VERIFY_SECRET=secret)
+
+
+def test_saas_production_origin_secret_is_only_mandatory_on_lambda():
+    assert Settings(_env_file=None, **_LAMBDA_PRODUCTION, ORIGIN_VERIFY_SECRET="x" * 32)
+    assert Settings(_env_file=None, **{**_LAMBDA_PRODUCTION, "RUNNING_IN_LAMBDA": False}, ORIGIN_VERIFY_SECRET="")
