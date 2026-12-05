@@ -155,9 +155,6 @@ export function LandingPage() {
                 <ArrowRight aria-hidden="true" className="h-4 w-4" />
               </ButtonLink>
             </div>
-            <p className="text-sm text-text-muted">
-              10 créditos gratis de IA · Tu API key es opcional · Solo mayores de 18
-            </p>
           </m.div>
 
           <div className="relative overflow-hidden rounded-feature border border-glass-line shadow-flow">
