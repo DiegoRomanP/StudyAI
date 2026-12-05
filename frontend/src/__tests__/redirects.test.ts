@@ -25,6 +25,11 @@ describe("public/_redirects", () => {
     expect(rules.some(([source]) => source === "/*")).toBe(false);
   });
 
+  it("redirects every static client route with a trailing slash to its canonical path", () => {
+    const statics = rules.filter(([source, target]) => target === "/spa" && !source.includes("*")).map(([source]) => source);
+    for (const source of statics) expect(rules).toContainEqual([`${source}/`, source, "301"]);
+  });
+
   it("keeps the 301 redirects before any rewrite", () => {
     expect(rules.slice(0, 2)).toEqual([
       ["/precios", "/", "301"],
