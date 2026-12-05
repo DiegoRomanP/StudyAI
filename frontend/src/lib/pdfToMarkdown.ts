@@ -1,6 +1,6 @@
 import type { TextItem } from "pdfjs-dist/types/src/display/api";
 
-import { MAX_DIRECT_UPLOAD_BYTES, MAX_DIRECT_UPLOAD_MB } from "./documentValidation";
+import { MAX_DIRECT_UPLOAD_BYTES, MAX_DIRECT_UPLOAD_MB, MAX_PDF_PAGES } from "./documentValidation";
 
 interface Line {
   text: string;
@@ -89,6 +89,9 @@ async function readPages(data: Uint8Array): Promise<Line[][]> {
   const task = pdfjs.getDocument({ data, verbosity: pdfjs.VerbosityLevel.ERRORS });
   try {
     const document = await task.promise;
+    if (document.numPages > MAX_PDF_PAGES) {
+      throw new PdfConversionError(`El PDF supera el máximo de ${MAX_PDF_PAGES} páginas. Divídelo en partes y súbelas por separado.`);
+    }
     const pages: Line[][] = [];
     for (let number = 1; number <= document.numPages; number++) {
       const page = await document.getPage(number);
@@ -103,6 +106,7 @@ async function readPages(data: Uint8Array): Promise<Line[][]> {
 }
 
 function readFailure(error: unknown): PdfConversionError {
+  if (error instanceof PdfConversionError) return error;
   const name = error instanceof Error ? error.name : "";
   if (name === "PasswordException") return new PdfConversionError("El PDF está protegido con contraseña. Quítala y vuelve a subirlo.");
   if (name === "InvalidPDFException") return new PdfConversionError("El PDF está dañado o no es un PDF válido.");

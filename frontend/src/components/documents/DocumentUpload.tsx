@@ -4,7 +4,7 @@ import { useId, useRef, useState, type ChangeEvent, type DragEvent } from "react
 import type { DocumentDTO, DocumentStatus } from "../../api/types";
 import { getApiErrorMessage } from "../../api/errors";
 import { Spinner } from "../ui";
-import { MAX_DIRECT_UPLOAD_MB, MAX_DOCUMENT_SIZE_MB, validateDocumentFile } from "../../lib/documentValidation";
+import { MAX_DIRECT_UPLOAD_MB, MAX_DOCUMENT_SIZE_MB, MAX_PDF_PAGES, validateDocumentFile } from "../../lib/documentValidation";
 import { needsPdfConversion, pdfToMarkdown } from "../../lib/pdfToMarkdown";
 
 type UploadAttemptStatus = DocumentStatus | "UPLOADING" | "REJECTED";
@@ -233,7 +233,7 @@ export function DocumentUpload({
           <span className="text-sm font-medium text-action">o haz clic para elegirlos</span>
           <span id={helpId} className="text-sm text-text-muted">
             PDF o Markdown · máx. {MAX_DOCUMENT_SIZE_MB} MB. Los PDF de más de {MAX_DIRECT_UPLOAD_MB} MB se
-            suben como texto.
+            suben como texto (hasta {MAX_PDF_PAGES} páginas).
           </span>
         </label>
       </div>

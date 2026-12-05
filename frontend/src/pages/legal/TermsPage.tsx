@@ -19,8 +19,9 @@ export function TermsPage() {
       <section>
         <h2>2. Cuenta y edad mínima</h2>
         <p>
-          Necesitas una cuenta con un correo válido y tener al menos 14 años; si eres menor de 18, usa el servicio con autorización
-          de tu madre, padre o tutor. Eres responsable de mantener segura tu contraseña y de la actividad realizada desde tu cuenta.
+          Necesitas una cuenta con un correo válido y tener al menos 18 años. El servicio no está dirigido a menores de edad y podemos
+          eliminar las cuentas que no cumplan este requisito. Eres responsable de mantener segura tu contraseña y de la actividad
+          realizada desde tu cuenta.
         </p>
         <p>
           Para eliminar tu cuenta, escribe a <strong>diegoromanwork@gmail.com</strong> desde el correo registrado. La eliminamos en un
@@ -119,8 +120,8 @@ export function TermsPage() {
         <h2>9. Disponibilidad y cambios</h2>
         <p>
           Trabajamos para que el servicio esté disponible, pero puede haber interrupciones por mantenimiento o fallos de terceros,
-          incluidos los proveedores de IA. Si cambiamos estos términos te avisaremos por correo o en la app antes de que
-          entren en vigor.
+          incluidos los proveedores de IA. Si cambiamos estos términos, publicaremos la nueva versión en esta página con su fecha de
+          actualización; te recomendamos revisarla periódicamente.
         </p>
       </section>
       <section>

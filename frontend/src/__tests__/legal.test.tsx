@@ -52,10 +52,10 @@ describe("legal pages", () => {
     ["/privacidad", "Política de privacidad"],
     ["/contacto", "Contacto y reporte de problemas"],
     ["/reclamaciones", "Contacto y reporte de problemas"],
-  ])("%s renders without a session, with the draft notice and without legacy billing text", (path, title) => {
+  ])("%s renders without a session, without the draft notice or legacy billing text", (path, title) => {
     const { container } = renderAt(path);
     expect(screen.getByRole("heading", { level: 1, name: title })).toBeInTheDocument();
-    expect(screen.getByText("Borrador pendiente de revisión legal")).toBeInTheDocument();
+    expect(screen.queryByText(/Borrador pendiente/i)).not.toBeInTheDocument();
     expectNoLegacyPaymentTerms(container);
   });
 
@@ -88,7 +88,7 @@ describe("legal pages", () => {
     expect(body).toMatch(/cero venta de datos personales/i);
   });
 
-  it("privacy matches the deployed infrastructure and warns about the Gemini free tier", () => {
+  it("privacy matches the deployed infrastructure and warns about a free Gemini key of the learner", () => {
     renderAt("/privacidad");
     const body = document.body.textContent ?? "";
     expect(body).toMatch(/AWS Lightsail/);
@@ -98,7 +98,38 @@ describe("legal pages", () => {
     expect(body).not.toMatch(/No conservamos registros/i);
     expect(body).toMatch(/10 por\s+usuario registrado/);
     expect(body).toMatch(/10 días hábiles/);
-    expect(body).toMatch(/nivel gratuito de Google Gemini[^.]*entrenar/i);
+    expect(body).toMatch(/tu propia clave del nivel gratuito de Google Gemini[^.]*entrenar/i);
+  });
+
+  it("privacy describes the paid Gemini terms for the included AI", () => {
+    renderAt("/privacidad");
+    const body = document.body.textContent ?? "";
+    expect(body).toMatch(/nivel de pago/);
+    expect(body).toMatch(/no usa[^.]*para mejorar sus productos/);
+    expect(body).toMatch(/tiempo limitado[^.]*abusos/);
+    expect(body).toMatch(/transitoria[^.]*cualquier país/);
+    expect(body).not.toMatch(/no te garantizamos/i);
+  });
+
+  it("privacy tells what deleting really removes", () => {
+    renderAt("/privacidad");
+    const body = document.body.textContent ?? "";
+    expect(body).not.toMatch(/hasta que los borres/);
+    expect(body).toMatch(/Eliminar una meta solo la oculta/);
+  });
+
+  it.each(["/terminos", "/privacidad"])("%s requires 18 years and has no parental consent", (path) => {
+    renderAt(path);
+    const body = document.body.textContent ?? "";
+    expect(body).toMatch(/18 años/);
+    expect(body).not.toMatch(/14 años|menor de 18, usa|tutor|autorización de tu/i);
+  });
+
+  it("terms do not promise a change notice that does not exist", () => {
+    renderAt("/terminos");
+    const body = document.body.textContent ?? "";
+    expect(body).not.toMatch(/te avisaremos por correo o en la app/);
+    expect(body).toMatch(/publicaremos la nueva versión en esta página/);
   });
 
   it.each(["/terminos", "/privacidad"])("%s names the controller and contact without pending markers", (path) => {

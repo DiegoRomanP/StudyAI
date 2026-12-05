@@ -41,14 +41,16 @@
 
 - Un `.pdf` de más de 4 MB (`MAX_DIRECT_UPLOAD_BYTES`; la Function URL de Lambda admite ~4,4 MB) se convierte
   en el navegador a `.md` antes de subirlo. Los PDF de 4 MB o menos y los `.md` se suben tal cual.
-- Límites en cliente: 100 MB para PDF (`MAX_PDF_SIZE_MB`), 25 MB para Markdown.
+- Límites en cliente: 100 MB para PDF (`MAX_PDF_SIZE_MB`), 25 MB para Markdown y, al convertir, 200 páginas
+  (`MAX_PDF_PAGES`, igual que el del backend: hay que cambiar los dos a la vez).
 - `pdfjs-dist` (build `legacy`) y su worker se cargan con `import()` solo al convertir; el worker es un asset
   propio, compatible con `script-src 'self'`.
 - La conversión conserva el texto de todas las páginas: títulos por tamaño de fuente, listas y párrafos. Las
   imágenes no se envían.
-- Se rechaza con mensaje visible: PDF sin texto (escaneado), dañado, con contraseña, o cuyo texto supere 4 MB.
+- Se rechaza con mensaje visible: PDF de más de 200 páginas, sin texto (escaneado), dañado, con contraseña, o
+  cuyo texto supere 4 MB.
 - Limitaciones: no se distribuyen los CMaps de pdfjs (fuentes CJK antiguas sin `ToUnicode`), y el backend no
-  aplica `MAX_PDF_PAGES` al `.md` resultante.
+  aplica `MAX_PDF_PAGES` al `.md` resultante (el límite del convertido solo lo impone el cliente).
 
 ## Límites y metas archivadas
 
