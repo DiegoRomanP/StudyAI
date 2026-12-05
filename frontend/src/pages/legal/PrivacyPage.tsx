@@ -1,10 +1,19 @@
 import { LegalDocument } from "./LegalDocument";
 
 const PROCESSORS = [
-  { name: "Supabase", purpose: "Cuentas, inicio de sesión y base de datos", place: "EE. UU." },
-  { name: "Cloudflare", purpose: "Alojamiento de la web, proxy de API y almacenamiento de tus documentos", place: "Global (EE. UU. y otros)" },
-  { name: "Amazon Web Services (AWS Lambda)", purpose: "Procesamiento serverless bajo demanda de tus documentos y planes", place: "EE. UU." },
-  { name: "Resend", purpose: "Envío de correos (confirmación de cuenta y recuperación de contraseña)", place: "EE. UU." },
+  {
+    name: "Amazon Web Services (AWS Lightsail)",
+    purpose: "Servidor que procesa tus documentos y planes y guarda registros técnicos",
+    place: "Brasil (São Paulo)",
+  },
+  { name: "Supabase", purpose: "Cuentas, inicio de sesión y base de datos", place: "Brasil (São Paulo)" },
+  { name: "Cloudflare", purpose: "Alojamiento y proxy de la web, y almacenamiento de tus documentos (R2)", place: "Red global" },
+  { name: "Resend", purpose: "Envío de correos (confirmación de cuenta y recuperación de contraseña)", place: "EE. UU. / Global" },
+  {
+    name: "Google",
+    purpose: "IA incluida (Gemini) con los créditos gratuitos, inicio de sesión con Google si lo eliges y fuentes tipográficas de la web",
+    place: "EE. UU. / Global",
+  },
   {
     name: "Proveedor de IA elegido por ti (Anthropic, OpenAI, Google, DeepSeek o xAI)",
     purpose: "Lectura de tu material con tu propia API key para generar planes, tests y respuestas",
@@ -18,8 +27,8 @@ export function PrivacyPage() {
       <section>
         <h2>1. Responsable</h2>
         <p>
-          El responsable del tratamiento de tus datos es <strong>[responsable del proyecto pendiente]</strong>, conforme a la Ley
-          N.º 29733, Ley de Protección de Datos Personales, y su reglamento. Contacto: <strong>[correo de contacto pendiente]</strong>.
+          El responsable del tratamiento de tus datos es <strong>Diego Osvaldo Roman Palomino</strong>, conforme a la Ley
+          N.º 29733, Ley de Protección de Datos Personales, y su reglamento. Contacto: <strong>diegoromanwork@gmail.com</strong>.
         </p>
       </section>
       <section>
@@ -28,17 +37,20 @@ export function PrivacyPage() {
           <li>Datos de cuenta: correo electrónico y, si entras con Google, tu nombre e identificador de Google.</li>
           <li>Clave de API (BYOK): la clave del proveedor de IA que decidas conectar, guardada cifrada en reposo con Fernet.</li>
           <li>Material de estudio: los documentos que subes y el texto que extraemos de ellos.</li>
-          <li>Uso del servicio: metas, planes, respuestas a los tests y progreso de estudio.</li>
+          <li>Uso del servicio: metas, planes, respuestas a los tests, progreso de estudio y mensajes con el asistente.</li>
+          <li>Consumo de IA: créditos usados, proveedor, modelo, cantidad de tokens y errores de cada llamada.</li>
+          <li>Formulario de contacto: tu nombre, correo y el contenido del mensaje.</li>
           <li>
-            Datos técnicos mínimos para la seguridad: tu dirección IP, que usamos temporalmente en memoria para limitar abusos y no
-            guardamos en nuestra base de datos. No conservamos registros de ejecución en AWS.
+            Datos técnicos: tu dirección IP, que usamos en memoria para limitar abusos y no guardamos en la base de datos, y los
+            registros técnicos del servidor (IP, petición, resultado y errores).
           </li>
+          <li>En tu navegador guardamos la sesión iniciada, borradores de tests y preferencias de la guía.</li>
         </ul>
       </section>
       <section>
         <h2>3. Para qué los usamos</h2>
         <ul>
-          <li>Prestarte el servicio: procesar tu material y generar tus planes, tests y repasos con el proveedor de IA que elijas.</li>
+          <li>Prestarte el servicio: procesar tu material y generar tus planes, tests y repasos con la IA incluida o con el proveedor que elijas.</li>
           <li>Gestionar tu cuenta y tus preferencias de proveedor de IA.</li>
           <li>Proteger el servicio frente a abusos y resolver fallos.</li>
           <li>Atender tus consultas, reportes técnicos y solicitudes de derechos.</li>
@@ -53,9 +65,10 @@ export function PrivacyPage() {
       <section>
         <h2>4. Con quién los compartimos (encargados)</h2>
         <p>
-          Tu material de estudio se envía <strong>exclusivamente al proveedor de IA que hayas elegido</strong> (Anthropic, OpenAI,
-          Google, DeepSeek o xAI) usando tu propia API key. Además, utilizamos estos proveedores de infraestructura que tratan datos
-          solo por encargo nuestro y para los fines indicados:
+          Para las funciones de IA, tu material se envía <strong>exclusivamente al proveedor de IA que corresponda</strong>: el que
+          hayas conectado con tu propia API key (Anthropic, OpenAI, Google, DeepSeek o xAI) o, si usas los créditos gratuitos (10 por
+          usuario registrado), Google Gemini con una clave del servidor. Además, estos proveedores tratan datos para los fines
+          indicados:
         </p>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
@@ -81,31 +94,41 @@ export function PrivacyPage() {
       <section>
         <h2>5. Transferencia internacional</h2>
         <p>
-          Para generar tus planes, el texto de tu material se envía exclusivamente al proveedor de IA que hayas configurado (Anthropic,
-          OpenAI, Google, DeepSeek o xAI), el cual puede procesarlo fuera del Perú, incluido Estados Unidos y otras jurisdicciones según
-          su propia política. Varios de los proveedores de infraestructura anteriores también tratan datos fuera del Perú. Al usar el
-          servicio consientes estas transferencias, que se realizan con proveedores que ofrecen garantías adecuadas de protección.
+          La infraestructura principal está en Brasil, y los proveedores de IA y de correo pueden procesar datos en Estados Unidos y
+          otras jurisdicciones según sus propias políticas. Al usar el servicio consientes estas transferencias fuera del Perú.
         </p>
         <p>
           <strong>Aviso sobre Gemini:</strong> si usas una clave del nivel gratuito de Google Gemini, Google puede usar lo que envías y
           las respuestas para mejorar sus productos y entrenar sus modelos, y revisores humanos pueden leerlo; no subas información
-          sensible, confidencial ni personal.
+          sensible, confidencial ni personal. Con los créditos gratuitos no te garantizamos que la clave del servidor sea de un nivel de
+          pago: considera que esta misma advertencia se aplica.
         </p>
       </section>
       <section>
         <h2>6. Cuánto tiempo los guardamos</h2>
+        <ul>
+          <li>Guardamos los datos de tu cuenta y de estudio mientras tengas la cuenta o hasta que los borres.</li>
+          <li>Si eliminas tu clave de API desde la configuración, se borra de forma inmediata de nuestra base de datos.</li>
+          <li>
+            Los registros técnicos del servidor todavía no tienen un plazo fijo en días: permanecen hasta que una actualización
+            reemplaza el componente del servidor que los genera.
+          </li>
+          <li>Las copias de seguridad que hacemos antes de cambios en la base de datos se eliminan en un máximo de 30 días.</li>
+        </ul>
         <p>
-          Guardamos tus datos mientras tengas la cuenta. Si eliminas tu clave de API desde la configuración, se borra de forma
-          inmediata de nuestra base de datos. Si eliminas tu cuenta, borramos tu material, tus planes y cualquier dato asociado en un
-          plazo máximo de 30 días.
+          <strong>Eliminar tu cuenta:</strong> aún no hay un botón para hacerlo. Pídelo a <strong>diegoromanwork@gmail.com</strong>{" "}
+          desde el correo de tu cuenta y, en un máximo de 10 días hábiles, borraremos tu cuenta, tu material, tus planes y los demás
+          datos asociados. Las copias de seguridad y los registros técnicos siguen los plazos anteriores, y lo ya enviado a un
+          proveedor de IA se rige por su política.
         </p>
       </section>
       <section>
         <h2>7. Tus derechos (ARCO)</h2>
         <p>
           Puedes pedir acceso, rectificación, cancelación u oposición al tratamiento de tus datos escribiendo a{" "}
-          <strong>[correo de contacto pendiente]</strong>. Responderemos en los plazos de la Ley 29733. Si no estás conforme, puedes
-          acudir a la Autoridad Nacional de Protección de Datos Personales.
+          <strong>diegoromanwork@gmail.com</strong>. Responderemos en los plazos del reglamento de la Ley 29733: hasta 8 días hábiles
+          para información, 20 para acceso y 10 para rectificación, cancelación u oposición. Si no estás conforme, puedes acudir a la
+          Autoridad Nacional de Protección de Datos Personales.
         </p>
       </section>
       <section>
@@ -114,6 +137,14 @@ export function PrivacyPage() {
           Usamos conexiones cifradas, almacenamiento privado y acceso restringido. Las claves de API se almacenan con cifrado{" "}
           <strong>Fernet</strong> en reposo y se eliminan de inmediato cuando las borras. Ningún sistema es infalible: si ocurre un
           incidente que afecte tus datos, te lo comunicaremos.
+        </p>
+      </section>
+      <section>
+        <h2>9. Cambios previstos en la infraestructura</h2>
+        <p>
+          Tenemos previsto migrar el servidor de AWS Lightsail (Brasil) a <strong>AWS Lambda</strong> (previsiblemente en EE. UU.),
+          con Cloudflare como proxy de la API. Actualizaremos esta política, incluida la ubicación y los registros técnicos, cuando se
+          haga el cambio.
         </p>
       </section>
     </LegalDocument>

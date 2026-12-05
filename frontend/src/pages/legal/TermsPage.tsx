@@ -11,8 +11,8 @@ export function TermsPage() {
         <h2>1. Quiénes somos</h2>
         <p>
           StudyInFlow (studyinflow.app) es una plataforma educativa en línea que genera planes de estudio con inteligencia artificial a
-          partir del material que subes. Es operada desde Perú por <strong>[responsable del proyecto pendiente]</strong>. Para cualquier
-          consulta escríbenos a <strong>[correo de contacto pendiente]</strong> o a través de nuestro{" "}
+          partir del material que subes. Es operada desde Perú por <strong>Diego Osvaldo Roman Palomino</strong>. Para cualquier
+          consulta escríbenos a <strong>diegoromanwork@gmail.com</strong> o a través de nuestro{" "}
           <Link to="/reclamaciones" className={LINK}>formulario de contacto</Link>.
         </p>
       </section>
@@ -22,13 +22,18 @@ export function TermsPage() {
           Necesitas una cuenta con un correo válido y tener al menos 14 años; si eres menor de 18, usa el servicio con autorización
           de tu madre, padre o tutor. Eres responsable de mantener segura tu contraseña y de la actividad realizada desde tu cuenta.
         </p>
+        <p>
+          Para eliminar tu cuenta, escribe a <strong>diegoromanwork@gmail.com</strong> desde el correo registrado. La eliminamos en un
+          plazo máximo de 10 días hábiles, como detalla la política de privacidad.
+        </p>
       </section>
       <section>
         <h2>3. Uso de tu propia clave de API (BYOK)</h2>
         <p>
-          Para generar planes, resúmenes, pruebas y respuestas del asistente en StudyInFlow debes conectar tu propia clave de API
+          Cuando no uses la IA incluida, o quieras seguir tras agotar tus créditos, puedes conectar tu propia clave de API
           (<strong>Bring Your Own Key — BYOK</strong>) de uno de los cinco proveedores compatibles: <strong>Anthropic</strong>,{" "}
-          <strong>OpenAI</strong>, <strong>Google Gemini</strong>, <strong>DeepSeek</strong> o <strong>xAI</strong>.
+          <strong>OpenAI</strong>, <strong>Google Gemini</strong>, <strong>DeepSeek</strong> o <strong>xAI</strong>. Mientras tengas una clave verificada y activa, se usa tu clave y no gastas
+          créditos.
         </p>
         <ul>
           <li>
@@ -51,11 +56,28 @@ export function TermsPage() {
         </ul>
       </section>
       <section>
-        <h2>4. Gratuidad, donaciones y sostenibilidad</h2>
+        <h2>4. IA incluida: créditos gratuitos</h2>
+        <ul>
+          <li>
+            Cada usuario registrado recibe <strong>10 créditos gratuitos</strong> para usar la IA incluida, que funciona con{" "}
+            <strong>Google Gemini</strong> y una clave del servicio, sin que conectes la tuya.
+          </li>
+          <li>
+            Generar un plan con la IA incluida gasta 1 crédito, que se devuelve si la generación falla. Otras funciones de IA
+            (refuerzos, asistente y corrección de respuestas abiertas) pueden gastar créditos o tener límites de uso.
+          </li>
+          <li>
+            Los créditos no se venden ni se compran, no tienen valor en dinero y no se canjean ni se transfieren. Al agotarse, la IA
+            requiere tu propia clave. No crees cuentas múltiples para obtener más créditos.
+          </li>
+        </ul>
+      </section>
+      <section>
+        <h2>5. Gratuidad, donaciones y sostenibilidad</h2>
         <ul>
           <li>
             <strong>Plataforma principal gratuita:</strong> el acceso a las funciones principales de StudyInFlow (subir material, crear
-            metas, generar planes con tu propia API key y practicar con repasos) es gratuito, sujeto únicamente a límites razonables de
+            metas, generar planes con la IA incluida o con tu propia API key y practicar con repasos) es gratuito, sujeto únicamente a límites razonables de
             capacidad para proteger la estabilidad del servicio.
           </li>
           <li>
@@ -71,15 +93,15 @@ export function TermsPage() {
         </ul>
       </section>
       <section>
-        <h2>5. Tu material</h2>
+        <h2>6. Tu material</h2>
         <p>
           Los documentos que subes siguen siendo tuyos. Nos das permiso para procesarlos únicamente para prestarte el servicio (extraer
-          el texto y enviarlo al proveedor de IA que hayas conectado para generar tu plan y tus pruebas). Debes tener derecho a usar ese
+          el texto y enviarlo a Google Gemini, si usas la IA incluida, o al proveedor de IA que hayas conectado). Debes tener derecho a usar ese
           material; no subas contenido ajeno protegido sin autorización ni datos personales de terceros.
         </p>
       </section>
       <section>
-        <h2>6. Uso aceptable</h2>
+        <h2>7. Uso aceptable</h2>
         <ul>
           <li>No intentes acceder a cuentas ajenas, saltarte los límites del servicio ni automatizar el uso de forma abusiva.</li>
           <li>No uses el servicio para contenido ilegal, que incite al odio o que vulnere derechos de otras personas.</li>
@@ -87,22 +109,22 @@ export function TermsPage() {
         </ul>
       </section>
       <section>
-        <h2>7. Contenido generado por IA</h2>
+        <h2>8. Contenido generado por IA</h2>
         <p>
-          Los planes, resúmenes y preguntas se generan automáticamente mediante el proveedor de IA que elijas y pueden contener errores.
+          Los planes, resúmenes y preguntas se generan automáticamente mediante la IA incluida o el proveedor que elijas y pueden contener errores.
           Úsalos como apoyo al estudio y contrástalos con tu material y tus docentes; no garantizamos un resultado en ningún examen.
         </p>
       </section>
       <section>
-        <h2>8. Disponibilidad y cambios</h2>
+        <h2>9. Disponibilidad y cambios</h2>
         <p>
           Trabajamos para que el servicio esté disponible, pero puede haber interrupciones por mantenimiento o fallos de terceros,
-          incluidos los proveedores de IA que conectes. Si cambiamos estos términos te avisaremos por correo o en la app antes de que
+          incluidos los proveedores de IA. Si cambiamos estos términos te avisaremos por correo o en la app antes de que
           entren en vigor.
         </p>
       </section>
       <section>
-        <h2>9. Contacto y ley aplicable</h2>
+        <h2>10. Contacto y ley aplicable</h2>
         <p>
           Estos términos se rigen por las leyes del Perú. Si tienes dudas o deseas reportar un problema técnico, puedes escribirnos en
           nuestro <Link to="/reclamaciones" className={LINK}>formulario de contacto</Link>. El tratamiento de tus datos se explica en la{" "}
