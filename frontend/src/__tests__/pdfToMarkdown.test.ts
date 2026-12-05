@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { beforeAll, describe, expect, it } from "vitest";
 
-import { MAX_DIRECT_UPLOAD_BYTES } from "../lib/documentValidation";
+import { MAX_DIRECT_UPLOAD_BYTES, MAX_PDF_PAGES } from "../lib/documentValidation";
 import { needsPdfConversion, pdfToMarkdown } from "../lib/pdfToMarkdown";
 
 type Line = [text: string, size: number, y: number];
@@ -99,7 +99,15 @@ describe("pdfToMarkdown", () => {
   });
 
   it("rejects a PDF whose text alone exceeds the limit", async () => {
-    const page = Array.from({ length: 50 }, (_, i): Line => ["palabra ".repeat(12), 11, 780 - i * 15]);
-    await expect(pdfToMarkdown(buildPdf(Array(900).fill(page)))).rejects.toThrow(/aún pesa más de 4 MB/i);
+    const page = Array.from({ length: 50 }, (_, i): Line => ["palabra ".repeat(60), 2, 780 - i * 15]);
+    await expect(pdfToMarkdown(buildPdf(Array(MAX_PDF_PAGES).fill(page)))).rejects.toThrow(/aún pesa más de 4 MB/i);
   }, 60_000);
+
+  it("converts a PDF with exactly the page limit and rejects one page more", async () => {
+    const pages = (count: number) => buildPdf(Array(count).fill([["texto", 11, 700]]));
+    await expect(pdfToMarkdown(pages(MAX_PDF_PAGES))).resolves.toBeInstanceOf(File);
+    await expect(pdfToMarkdown(pages(MAX_PDF_PAGES + 1))).rejects.toThrow(
+      "El PDF supera el máximo de 200 páginas. Divídelo en partes y súbelas por separado.",
+    );
+  });
 });
