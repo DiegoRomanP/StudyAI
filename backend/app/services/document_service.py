@@ -126,7 +126,6 @@ class DocumentService:
 
 
 def recover_interrupted_documents(db: Session, before: datetime) -> None:
-    """Fail documents whose indexing task was lost or killed."""
     db.execute(
         update(Document)
         .where(Document.status == DocumentStatus.PENDING, Document.stale(before))

@@ -19,8 +19,6 @@ class TimestampMixin:
 
 
 class ActivityMixin:
-    """``updated_at`` bumped on every write; NULL on rows older than the column."""
-
     updated_at: Mapped[datetime | None] = mapped_column(default=_utcnow, onupdate=_utcnow, nullable=True)
 
     @classmethod

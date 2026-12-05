@@ -32,7 +32,6 @@ _TASK_ROWS = {
 
 
 def _recover_stale_tasks(task_name: str, payload: dict[str, Any]) -> None:
-    """Touch the row about to run, then fail whatever has been silent longer than a Lambda can live."""
     model, key = _TASK_ROWS[task_name]
     try:
         with SessionLocal() as db:
