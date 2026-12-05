@@ -5,7 +5,6 @@ import { AppShell } from "./components/AppShell";
 import { RequireAuth } from "./components/auth/RequireAuth";
 import { PageSkeleton } from "./components/PageSkeleton";
 import { RouteErrorBoundary } from "./components/ErrorBoundary";
-import { CreditChip } from "./components/credits/CreditChip";
 import { StudyStreakCard } from "./components/home/HomeCards";
 import { useAccountProfile } from "./hooks/useAccountProfile";
 import { useAppConfig } from "./hooks/useAppConfig";
@@ -16,8 +15,6 @@ import { DocumentsPage } from "./pages/DocumentsPage";
 import { ComplaintsPage } from "./pages/legal/ComplaintsPage";
 import { PrivacyPage } from "./pages/legal/PrivacyPage";
 import { TermsPage } from "./pages/legal/TermsPage";
-import { PaymentResultPage } from "./pages/PaymentResultPage";
-import { PricingPage } from "./pages/PricingPage";
 import { GoalsPage } from "./pages/GoalsPage";
 import { HomePage } from "./pages/HomePage";
 import { LandingPage } from "./pages/LandingPage";
@@ -43,13 +40,6 @@ function Lazy({ children }: { children: ReactNode }) {
   return <Suspense fallback={<PageSkeleton />}>{children}</Suspense>;
 }
 
-// SaaS has no bring-your-own-key page: the backend answers 404 there, so the UI does too.
-function SettingsRoute() {
-  const { isSaas } = useAppConfig();
-  return isSaas ? <NotFoundPage /> : <SettingsPage />;
-}
-
-// Billing exists only in SaaS: in self-hosted the backend has no such routes, so the UI answers 404 too.
 function SaasOnly({ children }: { children: ReactNode }) {
   const { isSaas, isPending } = useAppConfig();
   if (isPending) return <PageSkeleton />;
@@ -78,8 +68,7 @@ function AppLayout() {
       onSignOut={hasLogin && session ? () => void signOut().then(() => navigate("/login", { replace: true })) : undefined}
       chrome={focus ? "focus" : "default"}
       sidebarFooter={focus ? undefined : <StudyStreakCard />}
-      hideAiSettings={isSaas}
-      creditChip={isSaas ? <CreditChip /> : undefined}
+      showAccount={isSaas}
       footer={isSaas ? <LegalLinks /> : undefined}
       showAdmin={isAdmin}
     >
@@ -119,10 +108,10 @@ export default function App() {
       <Route path="/registro" element={<SignupPage />} />
       <Route path="/recuperar" element={<RecoverPage />} />
       <Route path="/restablecer" element={<ResetPasswordPage />} />
-      {/* Public pages: pricing (saas only) and the legal texts. */}
-      <Route path="/precios" element={<SaasOnly><PricingPage /></SaasOnly>} />
+      {/* Public pages: legal texts and contact. */}
       <Route path="/terminos" element={<TermsPage />} />
       <Route path="/privacidad" element={<PrivacyPage />} />
+      <Route path="/contacto" element={<ComplaintsPage />} />
       <Route path="/reclamaciones" element={<ComplaintsPage />} />
       <Route
         element={
@@ -141,9 +130,8 @@ export default function App() {
         <Route path="/plan/:planId" element={<PlanDetailPage />} />
         <Route path="/session/:sessionId" element={<SessionPage />} />
         <Route path="/dashboard" element={<DashboardPage />} />
-        <Route path="/settings" element={<SettingsRoute />} />
+        <Route path="/settings" element={<SettingsPage />} />
         <Route path="/cuenta" element={<SaasOnly><AccountPage /></SaasOnly>} />
-        <Route path="/pago/resultado" element={<SaasOnly><PaymentResultPage /></SaasOnly>} />
         <Route path="/admin" element={<RequireAdmin><AdminPage /></RequireAdmin>} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>

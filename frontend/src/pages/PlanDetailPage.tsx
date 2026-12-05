@@ -331,8 +331,7 @@ function IncompletePlan({ plan, updateError }: { plan: PlanDTO; updateError: Rea
         <Link className="underline" to="/settings">
           Conectar IA
         </Link>{" "}
-        y continúa la generación. Si usas Ollama, comprueba que su servidor tenga OLLAMA_CONTEXT_LENGTH de al menos
-        16384.
+        y continúa la generación.
       </p>
     </div>
   );

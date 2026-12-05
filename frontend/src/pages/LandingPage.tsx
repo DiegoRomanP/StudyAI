@@ -55,8 +55,8 @@ const STEPS: { icon: LucideIcon; title: string; detail: string }[] = [
   { icon: Target, title: "Elige tu meta", detail: "Examen, aprendizaje o memorización." },
   {
     icon: KeyRound,
-    title: "Conecta tu IA (opcional)",
-    detail: "Sin clave funciona en modo demo con un LLM simulado.",
+    title: "Conecta tu IA",
+    detail: "Usa tu propia clave de Anthropic, OpenAI, Google Gemini, DeepSeek o xAI.",
   },
   {
     icon: Repeat,
@@ -67,9 +67,14 @@ const STEPS: { icon: LucideIcon; title: string; detail: string }[] = [
 
 const FAQ = [
   {
+    question: "¿Cuánto cuesta StudyInFlow?",
+    answer:
+      "La plataforma es gratuita. El consumo de IA lo factura el proveedor que elijas, directamente a tu cuenta; configura allí un límite de gasto.",
+  },
+  {
     question: "¿Necesito una API key?",
     answer:
-      "No. Sin clave, StudyInFlow funciona en modo demo con un LLM simulado. Si quieres resultados reales, conecta tu propia clave de un proveedor como OpenAI, Anthropic, Google Gemini u OpenRouter, o un modelo local con Ollama.",
+      "Para generar planes con IA, sí: conecta tu propia clave de Anthropic (Claude), OpenAI, Google Gemini, DeepSeek o xAI (Grok). Sin clave puedes recorrer la demo simulada.",
   },
   {
     question: "¿Dónde se guarda mi clave?",

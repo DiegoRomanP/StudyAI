@@ -13,7 +13,5 @@ export function useAppConfig() {
     ...query,
     isSaas,
     hasLogin: query.data?.auth_mode === "supabase",
-    billingEnabled: query.data?.billing_enabled ?? isSaas,
-    signupBonusCredits: query.data?.signup_bonus_credits ?? 5,
   };
 }

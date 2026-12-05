@@ -195,18 +195,7 @@ export interface DashboardDTO {
 
 // --- LLM settings (bring-your-own-key) -------------------------------------
 
-export type LLMProviderKey =
-  | "ANTHROPIC"
-  | "OPENAI"
-  | "DEEPSEEK"
-  | "OPENROUTER"
-  | "NVIDIA"
-  | "OLLAMA"
-  | "GEMINI"
-  | "CLAUDE_CODE"
-  | "OPENCODE"
-  | "PI"
-  | "CODEX";
+export type LLMProviderKey = "ANTHROPIC" | "OPENAI" | "GEMINI" | "DEEPSEEK" | "XAI";
 
 export interface ModelOption {
   id: string;
@@ -226,7 +215,6 @@ export interface ProviderCatalogEntry {
   supports_model_discovery: boolean;
   supports_custom_base_url: boolean;
   allows_custom_model: boolean;
-  // Agent CLIs only (Claude Code, OpenCode, Pi, Codex): whether the server has the binary.
   installed?: boolean | null;
 }
 
@@ -273,8 +261,7 @@ export type LLMRuntimeSource = "USER" | "ENV" | "MOCK" | "UNAVAILABLE";
 export interface AppConfigDTO {
   deployment_mode: "self_hosted" | "saas";
   auth_mode: "demo" | "supabase";
-  billing_enabled?: boolean;
-  signup_bonus_credits?: number;
+  byok_enabled?: boolean;
 }
 
 export interface LLMRuntimeModels {
@@ -327,14 +314,6 @@ export interface LLMProviderErrorDTO {
   retry_after_seconds: number | null;
 }
 
-export interface OllamaModel {
-  id: string;
-  size_bytes: number | null;
-  parameter_size: string | null;
-  context_length: number | null;
-  free?: boolean;
-}
-
 // Study assistant
 export type AssistantMode = "STUDY" | "EXAM";
 
@@ -376,7 +355,6 @@ export interface AssistantQuestionDTO {
   created_at: string;
 }
 
-// Credits and account (saas)
 export type CreditTier = "free" | "credits" | "pass";
 export type CreditReason =
   | "signup_bonus"
@@ -389,64 +367,17 @@ export type CreditReason =
   | "expiration";
 export type CreditSource = "purchased" | "pass";
 
-export interface CreditBalanceDTO {
-  purchased: number;
-  pass_credits: number;
-  pass_expires_at: string | null;
-  /** Spendable now: purchased + valid pass credits. */
-  total: number;
-  tier: CreditTier;
-  /** null = unlimited (always null in self-hosted). */
+export interface AccountUsageDTO {
   max_documents: number | null;
   max_active_goals: number | null;
   documents_used: number;
   active_goals_used: number;
 }
 
-export interface CreditLedgerEntryDTO {
-  id: number;
-  delta: number;
-  reason: CreditReason;
-  source: CreditSource;
-  reference_type: "plan" | "session" | "order" | null;
-  reference_id: number | null;
-  balance_after: number;
-  created_at: string;
-}
-
-/** Stable `code` values of the saas-only errors (402 / 403) and of auth (401 / 409). */
-export type CreditErrorCode = "INSUFFICIENT_CREDITS" | "PLAN_LIMIT_REACHED";
 export type AuthErrorCode = "AUTH_REQUIRED" | "AUTH_INVALID_TOKEN" | "AUTH_EMAIL_CONFLICT";
-
-// Billing (saas)
-export interface ProductDTO {
-  code: string;
-  name: string;
-  kind: "pack" | "pass";
-  credits: number;
-  pass_days: number | null;
-  price_cents: number;
-  currency: "PEN";
-}
-
-export interface CheckoutDTO {
-  order_id: number;
-  checkout_url: string;
-}
 
 export type OrderStatus = "pending" | "paid" | "failed" | "refunded";
 
-export interface OrderDTO {
-  id: number;
-  product_code: string;
-  status: OrderStatus;
-  amount_cents: number;
-  currency: string;
-  created_at: string;
-  paid_at: string | null;
-}
-
-// Libro de Reclamaciones (public)
 export interface ComplaintCreate {
   name: string;
   document_id: string;
@@ -617,17 +548,4 @@ export interface AdminUserDetailDTO {
   orders: AdminUserOrderSummaryDTO[];
   plans: AdminUserPlanSummaryDTO[];
   llm_totals: AdminUserLLMTotalsDTO;
-}
-
-export interface AdminCreditAdjustRequest {
-  delta: number;
-  note: string;
-  idempotency_key: string;
-}
-
-export interface AdminCreditAdjustResponse {
-  ledger_entry: AdminCreditLedgerEntryDTO;
-  credit_balance: number;
-  pass_credits: number;
-  total_credits: number;
 }
