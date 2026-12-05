@@ -52,6 +52,8 @@ paths:
                   auth_mode: { type: string, enum: [demo, supabase] }
                   byok_enabled: { type: boolean }
                   billing_enabled: { type: boolean }
+                  free_credits_enabled: { type: boolean, description: "saas con GEMINI_API_KEY en el servidor" }
+                  signup_bonus_credits: { type: integer, minimum: 0, description: "Créditos de una cuenta nueva (SIGNUP_BONUS_CREDITS); 0 si free_credits_enabled es false" }
 
   /documents/upload:
     post:
@@ -355,6 +357,8 @@ paths:
                     petición inválida devuelve 422. Este contrato aún no modifica
                     prompts ni generación adaptativa.
       responses:
+        "402":
+          description: "INSUFFICIENT_CREDITS (saas): otra petición gastó el último crédito; no se crea ni se reanuda nada"
         "202":
           description: Aceptado; una repetición devuelve el estado actual del mismo plan
           content:
@@ -403,12 +407,14 @@ paths:
         Pasa el plan de FAILED a PROCESSING y genera solo lo que falta (temas,
         sesiones o el contenido de las sesiones sin material). Repetir la
         petición mientras está en PROCESSING devuelve el mismo estado sin lanzar
-        otra tarea. Con la IA gratuita incluida gasta un uso, que se devuelve si
-        vuelve a fallar; con la IA propia o el modo demo no cuenta (en `saas` no hay IA incluida).
+        otra tarea. Con la IA gratuita incluida gasta un uso (self_hosted) o 1 crédito (saas, si el plan no conserva
+        uno sin devolver), que se devuelve si vuelve a fallar; con la IA propia o el modo demo no cuenta.
         Repetir `/plans/generate` con la misma Idempotency-Key no reanuda.
       parameters:
         - { name: plan_id, in: path, required: true, schema: { type: integer } }
       responses:
+        "402":
+          description: "INSUFFICIENT_CREDITS (saas): otra petición gastó el último crédito; no se crea ni se reanuda nada"
         "202":
           description: Aceptado; el plan queda en PROCESSING
           content:
@@ -538,7 +544,7 @@ paths:
 
   /sessions/{session_id}/reinforcement:
     post:
-      summary: Refuerza un repaso con IA (1 llamada; con la IA incluida de self_hosted gasta 1 uso gratis, que se devuelve si falla)
+      summary: Refuerza un repaso con IA (1 llamada; con la IA del servidor gasta 1 uso gratis en self_hosted o 1 crédito en saas, devuelto si falla)
       description: En v2 conserva el perfil y el ID del quiz, y abre una revisión nueva al publicar.
       parameters:
         - { name: session_id, in: path, required: true, schema: { type: integer } }
@@ -548,6 +554,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/SessionDetail" }
+        "402": { description: "INSUFFICIENT_CREDITS (saas) — otra petición gastó el último crédito; el estado vuelve a NONE" }
         "404": { description: Sesión no encontrada }
         "409":
           description: REINFORCEMENT_NOT_AVAILABLE o CONTENT_NOT_READY para contenido v2 incompleto
@@ -2401,7 +2408,7 @@ components:
           type: string
           enum: [ANTHROPIC, OPENAI, GEMINI, DEEPSEEK, XAI]
           nullable: true
-          description: Nulo si source es MOCK o UNAVAILABLE; USER requiere un proveedor real y ENV requiere ANTHROPIC (self_hosted), salvo bundled=true (DEEPSEEK).
+          description: Nulo si source es MOCK o UNAVAILABLE; USER requiere un proveedor real y ENV requiere ANTHROPIC (self_hosted), salvo bundled=true (DEEPSEEK en self_hosted, GEMINI con créditos en saas).
         models:
           type: object
           required: [topic_analysis, session_plan, session_content]
@@ -2410,7 +2417,7 @@ components:
             topic_analysis: { type: string, minLength: 1 }
             session_plan: { type: string, minLength: 1 }
             session_content: { type: string, minLength: 1 }
-          description: Modelo efectivo por tipo de llamada de generación; para Anthropic del servidor (self_hosted), topic_analysis y session_plan usan LLM_MODEL_PLAN y session_content usa LLM_MODEL_QUIZ. UNAVAILABLE (saas sin credencial verificada) usa "no disponible". MOCK usa "simulado" para las tres claves.
+          description: Modelo efectivo por tipo de llamada de generación; para Anthropic del servidor (self_hosted), topic_analysis y session_plan usan LLM_MODEL_PLAN y session_content usa LLM_MODEL_QUIZ. UNAVAILABLE (saas sin credencial verificada ni créditos gratis) usa "no disponible". MOCK usa "simulado" para las tres claves.
         fallback_reason:
           type: string
           nullable: true
@@ -2418,7 +2425,7 @@ components:
         bundled:
           type: boolean
           default: false
-          description: Verdadero cuando responde la IA gratuita incluida del servidor (DeepSeek, solo self_hosted); el usuario no elige modelo.
+          description: Verdadero cuando responde la IA del servidor (DeepSeek en self_hosted; Gemini pagado con créditos en saas); el usuario no elige modelo. El saldo está en GET /account/credits.
         free_ai:
           type: object
           nullable: true
