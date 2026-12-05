@@ -1,8 +1,8 @@
 """Per-user (or per-IP) sliding-window rate limit for the expensive endpoints, active only in ``saas``.
 
-The client IP is ``request.client.host``: behind Caddy, uvicorn's ``--proxy-headers`` rewrites it from
-``X-Forwarded-For`` (``FORWARDED_ALLOW_IPS`` in ``deploy/docker-compose.yml``); Caddy overwrites any
-``X-Forwarded-For`` the client sent, so it cannot be spoofed. Without a proxy the header is ignored.
+The client IP comes from ``app.core.edge.client_host``. Behind Caddy, uvicorn's ``--proxy-headers`` rewrites
+``request.client.host`` from ``X-Forwarded-For`` (``FORWARDED_ALLOW_IPS`` in ``deploy/docker-compose.yml``);
+behind the Cloudflare Worker it is the ``X-Edge-Client-IP`` of a request carrying a valid ``X-Origin-Verify``.
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ from fastapi import Depends, Request
 
 from app.api.deps import get_current_user
 from app.core.config import get_settings
+from app.core.edge import client_host
 from app.core.exceptions import RateLimitError
 from app.models.user import User
 
@@ -96,6 +97,6 @@ def rate_limit_by_ip(bucket: str, limit: int, window_seconds: int) -> Callable[.
     """Same, keyed by client IP: for public endpoints with no user."""
 
     def dependency(request: Request) -> None:
-        limit_ip(bucket, request.client.host if request.client else None, limit, window_seconds)
+        limit_ip(bucket, client_host(request), limit, window_seconds)
 
     return dependency

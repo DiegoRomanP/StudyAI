@@ -14,7 +14,7 @@
 ## Arquitectura
 
 ```
-api.studyinflow.app → Cloudflare Worker (añade X-Origin-Verify) → Function URL → ApiFunction
+api.studyinflow.app → Cloudflare Worker (añade X-Origin-Verify y X-Edge-Client-IP) → Function URL → ApiFunction
 ApiFunction --lambda:InvokeFunction (Event)--> WorkerFunction
 Ambas → Supabase Postgres (Transaction Pooler :6543, NullPool) y Cloudflare R2
 Cron del Worker (cada 4 días, 09:00 UTC) → GET /health/db (evita la pausa de Supabase Free)
@@ -73,8 +73,8 @@ Resolver o aceptar antes del corte:
   usuario) y descarta eventos de más de 15 min. Cada invocación de la Worker marca su fila (`updated_at`) y
   pasa a FAILED (corrección: `open`) lo que lleve más de 15 min sin escribirse, incluidos documentos
   `PENDING`. Sin otra invocación, lo atascado sigue en proceso.
-- **Rate limit** en memoria por instancia y la IP vista es la de Cloudflare, no la del cliente: los límites
-  por IP (`complaints`, `new_account`) pasan a ser casi globales.
+- **Rate limit** en memoria por instancia: cada límite se cuenta por instancia, no globalmente. La IP del
+  cliente llega en `X-Edge-Client-IP` desde el Worker.
 - `task_slots` no limita en la Worker; solo la concurrencia reservada.
 - Migrar antes de desplegar: mantener las migraciones aditivas.
 

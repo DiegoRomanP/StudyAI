@@ -6,7 +6,6 @@ Run locally with:  ``uvicorn main:app --reload``  (from the ``backend`` dir).
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
-import hmac
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -15,6 +14,7 @@ from sqlalchemy import text
 
 from app.api.v1.router import api_router
 from app.core.config import DEFAULT_SECRET_KEY, get_settings
+from app.core.edge import origin_verified
 from app.core.exceptions import (
     AuthenticationError,
     ConflictError,
@@ -99,11 +99,8 @@ def create_app() -> FastAPI:
 
     @app.middleware("http")
     async def _verify_origin(request: Request, call_next):
-        secret = get_settings().ORIGIN_VERIFY_SECRET
-        if secret:
-            provided = request.headers.get("X-Origin-Verify") or ""
-            if not hmac.compare_digest(provided.encode("utf-8"), secret.encode("utf-8")):
-                return JSONResponse(status_code=403, content={"detail": "Forbidden"})
+        if get_settings().ORIGIN_VERIFY_SECRET and not origin_verified(request):
+            return JSONResponse(status_code=403, content={"detail": "Forbidden"})
         return await call_next(request)
 
     _register_exception_handlers(app)
