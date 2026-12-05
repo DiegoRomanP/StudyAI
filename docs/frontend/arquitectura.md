@@ -23,7 +23,7 @@ escribe), `/temas` («Temas clave»), `/documents` («Recursos»), `/goals`, `/d
 
 ## SEO estático y marca (`index.html` y `public/`)
 
-- `frontend/index.html` declara de forma estática (sin depender de JS y compatible con la CSP actual) los metadatos de la marca **StudyInFlow**: `<title>` (`StudyInFlow · Planificador y tutor de estudio con IA`), `<meta name="description">` encabezada por «StudyInFlow», `<link rel="canonical" href="https://studyinflow.app/">` y las etiquetas Open Graph (`og:title`, `og:description`, `og:url`, `og:type`, `og:site_name`, `og:locale`).
+- `frontend/index.html` declara de forma estática (sin depender de JS y compatible con la CSP actual) los metadatos de la marca **StudyInFlow**: `<title>` (`StudyInFlow · Planificador de estudio con IA`), `<meta name="description">`, `<link rel="canonical" href="https://studyinflow.app/">` y las etiquetas Open Graph (`og:title`, `og:description`, `og:url`, `og:type`, `og:site_name`, `og:locale`) y el JSON-LD; `usePageMeta` y el prerender los ajustan por ruta ([seo.md](seo.md)).
 - `frontend/public/robots.txt` permite el rastreo (`Allow: /`) y declara `Sitemap: https://studyinflow.app/sitemap.xml`.
 - `frontend/public/sitemap.xml` lista únicamente las rutas públicas indexables (`/`, `/demo`, `/terminos`, `/privacidad`, `/contacto`). **Regla:** `sitemap.xml` = solo rutas públicas (nunca `/login`, `/registro`, `/recuperar`, `/restablecer`, `/admin` ni rutas autenticadas).
 - Las rutas públicas se prerenderizan en build (`src/entry-server.tsx`, `scripts/prerender.mjs`); las rutas solo cliente se reescriben a `/spa` en `public/_redirects` y lo demás responde `404.html`. Al añadir una ruta a `App.tsx`, añade su reescritura (lo exige `redirects.test.ts`). Detalle: [seo.md](seo.md).
