@@ -64,3 +64,12 @@ def test_deploy_excludes_tooling_and_documentation_dirs():
         ".superpowers", "plans", "docs", "scp", ".claude", ".venv", "node_modules",
     }
     assert required <= excluded
+
+
+def test_rollback_starts_the_previous_image_without_migrating():
+    override = (ROOT / "deploy" / "docker-compose.rollback.yml").read_text(encoding="utf-8")
+    assert "image: studyai-api:rollback" in override
+    assert 'command: ["uvicorn", "main:app"' in override
+    assert "alembic" not in override
+    assert re.search(r"^\s+PAYMENT_GATEWAY: none$", override, re.M)
+    assert "-f deploy/docker-compose.rollback.yml up -d --no-build api" in (ROOT / "deploy" / "deploy.sh").read_text()
