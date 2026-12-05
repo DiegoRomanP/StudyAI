@@ -24,6 +24,7 @@ import type {
   PlanDTO,
   QuizAnswer,
 } from "../api/types";
+import { ACCOUNT_USAGE_QUERY_KEY } from "./useAccountUsage";
 import { adaptiveLearningKeys } from "./useAdaptiveLearning";
 
 function replaceCachedLlmCredential(
@@ -46,6 +47,11 @@ function replaceCachedLlmCredential(
 
 function invalidateLlmRuntime(qc: ReturnType<typeof useQueryClient>) {
   qc.invalidateQueries({ queryKey: ["llm-runtime"] });
+}
+
+function invalidateAiBalance(qc: QueryClient) {
+  invalidateLlmRuntime(qc);
+  qc.invalidateQueries({ queryKey: ACCOUNT_USAGE_QUERY_KEY });
 }
 
 function invalidateLlmCredentialsOnConflict(
@@ -231,7 +237,10 @@ export function useGeneratePlan() {
       pedagogy
         ? api.generatePlan(goalId, documentIds, idempotencyKey, pedagogy)
         : api.generatePlan(goalId, documentIds, idempotencyKey),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["plans"] }),
+    onSuccess: () => {
+      invalidateAiBalance(qc);
+      return qc.invalidateQueries({ queryKey: ["plans"] });
+    },
     // The server is the authority: a selection it rejects is stale, so re-read the list.
     onError: (error) => {
       if (isPlanDocumentsUnavailableError(error)) {
@@ -249,14 +258,13 @@ export function useResumePlan() {
       // The cached plan turns PROCESSING again, so usePlan resumes its polling.
       qc.setQueryData<PlanDTO>(["plan", status.id], (current) => (current ? { ...current, ...status } : current));
       qc.invalidateQueries({ queryKey: ["plans"] });
-      // Resuming may spend a free-AI use.
-      qc.invalidateQueries({ queryKey: ["llm-runtime"] });
+      invalidateAiBalance(qc);
     },
     // A 409 means it was resumed or finished elsewhere: a FAILED plan is not polled, so reload it.
     onError: (_error, planId) => {
       qc.invalidateQueries({ queryKey: ["plan", planId] });
       qc.invalidateQueries({ queryKey: ["plans"] });
-      qc.invalidateQueries({ queryKey: ["llm-runtime"] });
+      invalidateAiBalance(qc);
     },
   });
 }
@@ -292,6 +300,7 @@ export function usePlan(planId: number | null) {
   useEffect(() => {
     if (previous.current === "PROCESSING" && status !== "PROCESSING") {
       void qc.invalidateQueries({ queryKey: ["plans"] });
+      invalidateAiBalance(qc);
     }
     previous.current = status;
   }, [status, qc]);
@@ -323,6 +332,7 @@ export function useSession(sessionId: number | null) {
   const status = query.data?.reinforcement_status;
   const previous = useRef(status);
   useEffect(() => {
+    if (previous.current === "PROCESSING" && status !== "PROCESSING") invalidateAiBalance(qc);
     if (previous.current === "PROCESSING" && status === "READY") {
       qc.invalidateQueries({ queryKey: ["quiz", sessionId] });
       qc.invalidateQueries({ queryKey: ["plan"] });
@@ -343,6 +353,7 @@ export function useStartReinforcement() {
   return useMutation({
     mutationFn: (sessionId: number) => api.startReinforcement(sessionId),
     onSuccess: (session) => qc.setQueryData(["session", session.id], session),
+    onSettled: () => invalidateAiBalance(qc),
   });
 }
 
@@ -351,6 +362,7 @@ export function useCancelReinforcement() {
   return useMutation({
     mutationFn: (sessionId: number) => api.cancelReinforcement(sessionId),
     onSuccess: (session) => qc.setQueryData(["session", session.id], session),
+    onSettled: () => invalidateAiBalance(qc),
   });
 }
 
@@ -417,8 +429,8 @@ export function useLlmCredentials() {
   return useQuery({ queryKey: ["llm-credentials"], queryFn: api.listLlmCredentials });
 }
 
-export function useLlmRuntime() {
-  return useQuery({ queryKey: ["llm-runtime"], queryFn: api.getLlmRuntime });
+export function useLlmRuntime(options?: { enabled?: boolean; retryOnMount?: boolean }) {
+  return useQuery({ queryKey: ["llm-runtime"], queryFn: api.getLlmRuntime, ...options });
 }
 
 export function useSaveLlmCredential() {

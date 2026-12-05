@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ChevronDown, KeyRound } from "lucide-react";
 
 import { getApiErrorMessage } from "../api/errors";
+import { CreditNotice } from "../components/credits/CreditNotice";
 import { getConfirmedRuntimeProvider, LlmRuntimeSummary } from "../components/llm/LlmRuntimeSummary";
 import { EmptyState } from "../components/EmptyState";
 import { ProviderIcon } from "../components/llm/ProviderIcon";
@@ -84,6 +85,8 @@ export function SettingsPage() {
         isDeactivating={deactivateAll.isPending}
         onDeactivate={handleDeactivateAll}
       />
+
+      <CreditNotice inSettings />
 
       {(loadingError || settingsActionError) && (
         <Card className="flex flex-col items-start justify-between gap-3 !border-state-error text-sm text-state-error sm:flex-row sm:items-center">

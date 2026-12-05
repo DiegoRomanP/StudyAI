@@ -12,7 +12,9 @@ import {
 } from "../../hooks/queries";
 import { useDemoAccepted } from "../../hooks/useDemoAccepted";
 import { useAppConfig } from "../../hooks/useAppConfig";
+import { useCredits } from "../../hooks/useCredits";
 import { KEY_SOURCES, KEY_STEPS } from "../../lib/aiSetupHelp";
+import { CreditNotice } from "../credits/CreditNotice";
 import { getConfirmedRuntimeProvider, resolveLlmRuntime } from "../llm/LlmRuntimeSummary";
 import { ProviderSetup } from "../llm/ProviderSetup";
 import { Alert, Button, SegmentedControl, Spinner } from "../ui";
@@ -43,6 +45,7 @@ export function useAiReadiness(): AiReadiness {
   const catalogQuery = useProviderCatalog();
   const runtimeQuery = useLlmRuntime();
   const { accepted: demoAccepted } = useDemoAccepted();
+  const { isSaas } = useAppConfig();
 
   if (runtimeQuery.isPending || catalogQuery.isPending) return { status: "pending" };
   if (runtimeQuery.error || catalogQuery.error) return { status: "unknown" };
@@ -60,6 +63,9 @@ export function useAiReadiness(): AiReadiness {
       : { status: "needs-setup" };
   }
   if (resolved.kind === "env" && resolved.bundled) {
+    if (isSaas) {
+      return { status: "ready", title: "IA incluida", detail: "Cada plan gasta 1 crédito.", bundled: true };
+    }
     const free = readFreeAi(runtimeQuery.data);
     if (free && free.remaining === 0) return { status: "needs-setup", freeLimit: free.limit };
     return {
@@ -92,6 +98,7 @@ export function AiStep() {
   const { isSaas } = useAppConfig();
   const { accept: acceptDemo } = useDemoAccepted();
   const useFree = useDeactivateAllLlmCredentials();
+  const { outOfCredits } = useCredits();
   const [chosenPath, setChosenPath] = useState<Path | null>(null);
   const [selectedProvider, setSelectedProvider] = useState<ProviderCatalogEntry["provider"] | null>(null);
 
@@ -149,7 +156,10 @@ export function AiStep() {
   return (
     <div className="space-y-4">
       {unknownBanner}
-      {resolved.kind === "unavailable" && <p className="text-sm text-state-warning">{resolved.detail}</p>}
+      {resolved.kind === "unavailable" && !outOfCredits && (
+        <p className="text-sm text-state-warning">{resolved.detail}</p>
+      )}
+      <CreditNotice />
       {readiness.status === "ready" && !readiness.bundled && (
         <p aria-live="polite" className="text-sm text-text-muted">
           <span className="font-medium text-text-primary">{readiness.title}</span> · {readiness.detail}
