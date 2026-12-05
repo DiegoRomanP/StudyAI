@@ -12,6 +12,7 @@ export function useAppConfig() {
   return {
     ...query,
     isSaas,
+    hasFreeCredits: isSaas && query.data?.free_credits_enabled === true,
     hasLogin: query.data?.auth_mode === "supabase",
   };
 }

@@ -5,7 +5,9 @@ import { Sparkles } from "lucide-react";
 import { getApiErrorMessage } from "../../api/errors";
 import type { ReviewPoint, SessionDetailDTO } from "../../api/types";
 import { useCancelReinforcement, useLlmRuntime, useStartReinforcement } from "../../hooks/queries";
+import { useCredits } from "../../hooks/useCredits";
 import { useReinforceAlways } from "../../lib/reinforcePreference";
+import { CreditNotice } from "../credits/CreditNotice";
 import { Alert, Button, Card, Spinner } from "../ui";
 import { SafeMarkdown } from "./SafeMarkdown";
 
@@ -47,7 +49,9 @@ export function ReviewPanel({ session }: { session: SessionDetailDTO }) {
 
   const status = session.reinforcement_status;
   const noFreeUses = runtime.data?.bundled === true && runtime.data.free_ai?.remaining === 0;
-  const runtimeKnown = runtime.data !== undefined;
+  const { outOfCredits, isLoading: creditsLoading } = useCredits();
+  const blocked = noFreeUses || outOfCredits;
+  const runtimeKnown = runtime.data !== undefined && !creditsLoading;
 
   function startReinforcement() {
     start.mutate(session.id);
@@ -55,11 +59,11 @@ export function ReviewPanel({ session }: { session: SessionDetailDTO }) {
 
   // "Siempre": launch once per visit, never on a retry or after the learner skipped the AI.
   useEffect(() => {
-    if (!always || autoStarted.current || !runtimeKnown || noFreeUses || status !== "NONE") return;
+    if (!always || autoStarted.current || !runtimeKnown || blocked || status !== "NONE") return;
     autoStarted.current = true;
     startReinforcement();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [always, runtimeKnown, noFreeUses, status, session.id, start]);
+  }, [always, runtimeKnown, blocked, status, session.id, start]);
 
   if (status === "READY") return null;
 
@@ -95,7 +99,7 @@ export function ReviewPanel({ session }: { session: SessionDetailDTO }) {
               <p>{session.reinforcement_error || "No se pudo generar el refuerzo."}</p>
             </Alert>
           )}
-          {always && !noFreeUses && status === "NONE" ? (
+          {always && !blocked && status === "NONE" ? (
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-sm font-medium text-text-primary">Siempre con IA</span>
               <Button type="button" variant="ghost" onClick={() => setAlways(false)}>
@@ -107,10 +111,10 @@ export function ReviewPanel({ session }: { session: SessionDetailDTO }) {
               <Button
                 type="button"
                 variant={status === "FAILED" ? "secondary" : "primary"}
-                disabled={noFreeUses || start.isPending}
+                disabled={blocked || start.isPending}
                 aria-expanded={status === "FAILED" ? undefined : choosing}
                 aria-controls={status === "FAILED" ? undefined : choicesId}
-                aria-describedby={noFreeUses ? reasonId : undefined}
+                aria-describedby={blocked ? reasonId : undefined}
                 onClick={() => (status === "FAILED" ? launch(false) : setChoosing((open) => !open))}
               >
                 {status === "FAILED" ? "Reintentar con IA" : "Reforzar con IA"}
@@ -123,6 +127,7 @@ export function ReviewPanel({ session }: { session: SessionDetailDTO }) {
                   </Link>
                 </p>
               )}
+              <CreditNotice onlyEmpty id={reasonId} />
               {choosing && status !== "FAILED" && (
                 <div id={choicesId} className="flex flex-wrap gap-2">
                   <Button type="button" variant="secondary" onClick={() => launch(false)}>

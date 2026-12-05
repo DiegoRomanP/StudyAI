@@ -23,6 +23,8 @@ import {
   useUploadDocument,
 } from "../../hooks/queries";
 import { parseApiDate } from "../../lib/studyProgress";
+import { useCredits } from "../../hooks/useCredits";
+import { CreditNotice } from "../credits/CreditNotice";
 import { useStudyStart, type StudyStartInput } from "../../hooks/useStudyStart";
 import {
   GOAL_TEMPLATES,
@@ -491,6 +493,8 @@ export function StudySetup({
             )}
           </div>
 
+          {step.id !== "ia" && study.phase !== "error" && <CreditNotice />}
+
           <div className="space-y-3 border-t border-line pt-4">
             {step.id !== "listo" && stepReason && (
               <p id="step-requirement" className="text-sm text-text-muted">
@@ -617,6 +621,8 @@ function StudyStatus({
   const runtime = useLlmRuntime();
   const reasonId = useId();
   const noFreeUses = runtime.data?.bundled === true && runtime.data.free_ai?.remaining === 0;
+  const { outOfCredits } = useCredits();
+  const blocked = noFreeUses || outOfCredits;
 
   return (
     <div aria-live="polite" className="space-y-3">
@@ -681,8 +687,8 @@ function StudyStatus({
                 {study.canResume && (
                   <Button
                     type="button"
-                    disabled={noFreeUses || study.isResuming}
-                    aria-describedby={noFreeUses ? reasonId : undefined}
+                    disabled={blocked || study.isResuming}
+                    aria-describedby={blocked ? reasonId : undefined}
                     onClick={() => void study.resume()}
                   >
                     {study.isResuming ? "Continuando…" : "Continuar generación"}
@@ -707,6 +713,7 @@ function StudyStatus({
           )}
         </Alert></EnterBox>
       )}
+      {study.phase === "error" && <CreditNotice onlyEmpty id={reasonId} />}
       {study.phase === "uncertain" && study.error && (
         <EnterBox><Alert tone="warning" title="Resultado sin confirmar">
           <p>{study.error}</p>

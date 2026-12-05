@@ -7,6 +7,7 @@ import { getApiErrorMessage } from "../api/errors";
 import type { LearningResponseV2 } from "../api/adaptiveLearning";
 import type { PlanTopicDTO, QuizResultDTO, SessionDetailDTO } from "../api/types";
 import { EmptyState } from "../components/EmptyState";
+import { CreditNotice } from "../components/credits/CreditNotice";
 import { AdaptiveAssessment } from "../components/session/AdaptiveAssessment";
 import { AnswerReview } from "../components/session/AnswerReview";
 import { AssistantPanel, AssistantQuestionContext } from "../components/session/AssistantPanel";
@@ -636,6 +637,7 @@ function AdaptiveAssessmentPhase({
   return (
     <AdaptiveAssessment
       key={stored?.revision}
+      errorAction={<CreditNotice onlyEmpty />}
       assessment={published}
       initialResult={stored}
       objectives={lesson.snapshot.objectives}

@@ -1,5 +1,5 @@
 import axios from "axios";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { getApiErrorMessage } from "../../api/errors";
 import type {
@@ -168,7 +168,9 @@ export function AdaptiveAssessment({
   onSubmit,
   onReload,
   onAlreadySubmitted,
+  errorAction,
 }: {
+  errorAction?: ReactNode;
   assessment: AssessmentResponseV2;
   initialResult?: AssessmentResultV2 | null;
   objectives?: LearningObjective[];
@@ -541,6 +543,7 @@ export function AdaptiveAssessment({
             <p>{submitError}</p>
           </Alert>
         )}
+        {submitError && !outdated && errorAction}
 
         <section ref={questionRef} aria-labelledby={`adaptive-question-title-${question.question_id}`} className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">

@@ -262,6 +262,8 @@ export interface AppConfigDTO {
   deployment_mode: "self_hosted" | "saas";
   auth_mode: "demo" | "supabase";
   byok_enabled?: boolean;
+  free_credits_enabled?: boolean;
+  signup_bonus_credits?: number;
 }
 
 export interface LLMRuntimeModels {
@@ -302,6 +304,7 @@ export type LLMProviderErrorCode =
   | "LLM_RATE_LIMITED"
   | "LLM_REFUSED"
   | "LLM_TIMEOUT"
+  | "LLM_UNAVAILABLE"
   | "LLM_UNSUPPORTED_CONFIGURATION"
   | "LLM_UNSUPPORTED_REQUEST";
 
@@ -368,6 +371,7 @@ export type CreditReason =
 export type CreditSource = "purchased" | "pass";
 
 export interface AccountUsageDTO {
+  total: number;
   max_documents: number | null;
   max_active_goals: number | null;
   documents_used: number;

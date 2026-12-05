@@ -1,6 +1,7 @@
 import { UserRound } from "lucide-react";
 
 import { AsyncState } from "../components/AsyncState";
+import { CreditNotice } from "../components/credits/CreditNotice";
 import { Card, PageHeader, Skeleton } from "../components/ui";
 import { useAccountUsage } from "../hooks/useAccountUsage";
 
@@ -12,6 +13,7 @@ export function AccountPage() {
   return (
     <section className="max-w-3xl space-y-6">
       <PageHeader icon={UserRound} title="Cuenta" />
+      <CreditNotice />
       <Card className="space-y-3">
         <h2 className="font-display text-lg font-bold text-text-primary">Límites de uso</h2>
         <AsyncState
