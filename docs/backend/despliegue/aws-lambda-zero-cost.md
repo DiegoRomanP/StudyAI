@@ -51,8 +51,9 @@ comprimido. `--dry-run` omite `pip install`. En Lambda no hay RAG semántico: em
    `AWS_SECRET_ACCESS_KEY`, `BUDGET_ALERT_EMAIL`. Variables opcionales: `AWS_REGION`, `SAM_STACK_NAME`,
    `PUBLIC_APP_URL`, `PUBLIC_API_URL`, `CORS_ORIGINS`, `S3_REGION`.
 3. **Deploy Lambda** (`workflow_dispatch`): `alembic upgrade head` → `build_zip.sh` → `sam deploy`. La Lambda
-   nunca migra (`RUNNING_IN_LAMBDA=true`). El último paso comprueba `api.studyinflow.app/health`, que hasta el
-   corte sigue respondiendo la VM: valida la Function URL aparte (salida `ApiFunctionUrl`).
+   nunca migra (`RUNNING_IN_LAMBDA=true`). El último paso comprueba `/health/db` en la
+   Function URL (salida `ApiFunctionUrl`): 200 con `X-Origin-Verify` y 403 sin ella. No usa el dominio, que hasta
+   el corte sigue respondiendo la VM.
 4. **Cloudflare Worker**, desde `deploy/cloudflare-worker/`:
    ```bash
    npx wrangler secret put LAMBDA_FUNCTION_URL
