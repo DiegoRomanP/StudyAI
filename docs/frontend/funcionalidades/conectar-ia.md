@@ -15,8 +15,9 @@
   `needs-setup`: pide conectar la API key. El estado se invalida tras guardar, probar, activar,
   desactivar o eliminar una credencial.
 - **Modo de despliegue** (`useAppConfig`, `GET /config`): «Conectar IA» (`/settings`) y el paso «Elige tu
-  IA» existen en ambos modos. En `saas` el paso solo ofrece «Mi API key», sin modo demo; la IA incluida se gasta
-  sola con los créditos gratis (ver abajo). El backend impone las reglas.
+  IA» existen en ambos modos. En `saas` no hay modo demo. Con créditos (runtime `ENV` + `bundled`) el paso muestra
+  «IA incluida (en uso)» seleccionada y «Mi API key (opcional)»; sin ellos o con clave propia, solo «Mi API key».
+  El registro menciona los créditos gratis si `free_credits_enabled`. El backend impone las reglas.
 - En `self_hosted` el paso ofrece además «Gratis · N al día» (solo si `runtime.free_ai` existe; usarla
   desactiva las credenciales propias) y el modo demo elegido de forma explícita (`useDemoAccepted`, flag
   compartida con la checklist). No hay opciones de Ollama ni de agentes de terminal.

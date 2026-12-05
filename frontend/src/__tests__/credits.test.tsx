@@ -80,6 +80,24 @@ describe("free credits", () => {
     expect(screen.queryByRole("link", { name: /precios|comprar/i })).not.toBeInTheDocument();
   });
 
+  it("shows the included AI as the one in use and the own key as optional", async () => {
+    show(<AiStep />);
+    expect(await screen.findByRole("button", { name: "IA incluida (en uso)" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Mi API key (opcional)" })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByText(/No necesitas conectar nada/)).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Proveedores disponibles" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Mi API key (opcional)" }));
+    expect(screen.getByRole("group", { name: "Proveedores disponibles" })).toBeInTheDocument();
+  });
+
+  it("offers only the own key in the AI step without credits left", async () => {
+    api.getAccountUsage.mockResolvedValue(usage(0));
+    api.getLlmRuntime.mockResolvedValue(unavailable);
+    show(<AiStep />);
+    expect(await screen.findByRole("button", { name: "Mi API key" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByRole("button", { name: /IA incluida/ })).not.toBeInTheDocument();
+  });
+
   it("offers to connect a key when credits run out", async () => {
     api.getAccountUsage.mockResolvedValue(usage(0));
     api.getLlmRuntime.mockResolvedValue(unavailable);

@@ -86,7 +86,7 @@ export function useAiReadiness(): AiReadiness {
 type Path = "free" | "key";
 
 /**
- * Step "Elige tu IA" of the setup wizard: the included free AI (self-hosted, a few uses per
+ * Step "Elige tu IA" of the setup wizard: the included AI (saas credits, or self-hosted with a few uses per
  * day) or the learner's own API key. In demo mode, continuing without AI is the last resort.
  * The save → test → activate flow of a key is the same as in Conectar IA.
  */
@@ -112,8 +112,9 @@ export function AiStep() {
   const freeAi = isSaas ? null : readFreeAi(runtimeQuery.data);
   const freeActive = resolved.kind === "env" && resolved.bundled;
   const usingOwn = resolved.kind === "user";
+  const included = isSaas && freeActive;
   const activePath: Path | null = freeActive ? "free" : usingOwn ? "key" : null;
-  const path: Path = chosenPath ?? (freeAi && !usingOwn ? "free" : "key");
+  const path: Path = chosenPath ?? (included || (freeAi && !usingOwn) ? "free" : "key");
 
   const providerKey = selectedProvider ?? (resolved.kind === "user" ? resolved.provider : null);
   const selectedEntry = catalog?.find((entry) => entry.provider === providerKey);
@@ -150,7 +151,8 @@ export function AiStep() {
   const inUse = (value: Path) => (activePath === value && readiness.status === "ready" ? " (en uso)" : "");
   const options: { value: Path; label: string }[] = [
     ...(freeAi ? [{ value: "free" as const, label: `Gratis · ${freeAi.limit} al día${inUse("free")}` }] : []),
-    { value: "key", label: `Mi API key${inUse("key")}` },
+    ...(included ? [{ value: "free" as const, label: `IA incluida${inUse("free")}` }] : []),
+    { value: "key", label: `Mi API key${included ? " (opcional)" : inUse("key")}` },
   ];
 
   return (
@@ -166,6 +168,12 @@ export function AiStep() {
         </p>
       )}
       <SegmentedControl appearance="chips" label="Cómo usar la IA" value={path} onChange={setChosenPath} options={options} />
+
+      {path === "free" && included && (
+        <p className="text-sm text-text-primary">
+          No necesitas conectar nada: puedes continuar con la IA incluida. Tu propia API key es opcional.
+        </p>
+      )}
 
       {path === "free" && freeAi && (
         <div className="space-y-3 rounded-surface border border-line bg-surface-subtle/50 p-3">
