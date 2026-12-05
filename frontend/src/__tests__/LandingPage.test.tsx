@@ -20,6 +20,7 @@ describe("LandingPage", () => {
     expect(text).toMatch(/10 créditos gratis/);
     expect(text).toMatch(/18 años o más/);
     expect(text).toMatch(/No se venden ni se compran/);
+    expect(screen.getByText(/Solo mayores de 18/).closest("details")).toBeNull();
   });
 
   it("presents the own API key as optional, never as a requirement", () => {
