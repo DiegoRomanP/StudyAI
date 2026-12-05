@@ -73,3 +73,48 @@ def test_rollback_starts_the_previous_image_without_migrating():
     assert "alembic" not in override
     assert re.search(r"^\s+PAYMENT_GATEWAY: none$", override, re.M)
     assert "-f deploy/docker-compose.rollback.yml up -d --no-build api" in (ROOT / "deploy" / "deploy.sh").read_text()
+
+
+@pytest.mark.skipif(
+    not all(shutil.which(tool) for tool in ("bash", "gpg", "openssl", "python3")),
+    reason="bash, gpg, openssl and python3 are required",
+)
+def test_backup_is_encrypted_leaves_nothing_on_failure_and_keeps_secrets_out_of_argv(tmp_path):
+    bin_dir, vm, local = tmp_path / "bin", tmp_path / "vm", tmp_path / "local"
+    for directory in (bin_dir, vm, local):
+        directory.mkdir()
+    (vm / "gnupg").mkdir(mode=0o700)
+    env_file = tmp_path / "server.env"
+    env_file.write_text("DATABASE_URL=postgresql+psycopg://app:s3cr%40t@db.example:6543/postgres\n")
+    stubs = {
+        "ssh": f'shift; HOME={vm} GNUPGHOME={vm}/gnupg STUDYAI_ENV_FILE={env_file} exec bash -c "$1"',
+        "crontab": f'if [ "$1" = -l ]; then cat {vm}/cron 2>/dev/null; else cat > {vm}/cron.new; mv {vm}/cron.new {vm}/cron; fi',
+        "docker": f'echo "$@" > {vm}/argv; echo "$PGPASSWORD" > {vm}/pgpassword; echo PGDMP; exit "$(cat {vm}/status)"',
+    }
+    for name, body in stubs.items():
+        (bin_dir / name).write_text(f"#!/usr/bin/env bash\n{body}\n")
+        (bin_dir / name).chmod(0o755)
+
+    def backup(status: int) -> int:
+        (vm / "status").write_text(str(status))
+        return subprocess.run(
+            ["bash", str(ROOT / "deploy" / "backup-db.sh"), "user@host"],
+            env={"PATH": f"{bin_dir}:/usr/bin:/bin", "HOME": str(local)}, capture_output=True,
+        ).returncode
+
+    backups = vm / "studyai-backups"
+    assert backup(1) != 0
+    assert list(backups.iterdir()) == []
+    assert backup(0) == 0
+    assert backup(0) == 0
+
+    stored = list(backups.iterdir())
+    passphrase = local / ".config" / "studyai" / "backup.pass"
+    assert stored and all(f.name.endswith(".dump.gpg") and b"PGDMP" not in f.read_bytes() for f in stored)
+    assert (stored[0].stat().st_mode & 0o777, backups.stat().st_mode & 0o777) == (0o600, 0o700)
+    assert passphrase.stat().st_mode & 0o777 == 0o600
+    assert "s3cr" not in (vm / "argv").read_text()
+    assert (vm / "pgpassword").read_text().strip() == "s3cr@t"
+    assert (vm / "cron").read_text().count("-mmin +41760 -delete") == 1
+    secret = passphrase.read_text().strip().encode()
+    assert not [f for f in vm.rglob("*") if f.is_file() and secret in f.read_bytes()]
