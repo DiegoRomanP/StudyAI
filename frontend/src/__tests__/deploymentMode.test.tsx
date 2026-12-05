@@ -89,7 +89,7 @@ describe("deployment mode", () => {
     expect(screen.queryByRole("link", { name: "Cuenta" })).not.toBeInTheDocument();
   });
 
-  it.each(["/precios", "/pago/resultado"])("answers not-found at the removed route %s", async (path) => {
+  it.each(["/precios", "/pago/resultado", "/reclamaciones"])("answers not-found at the removed route %s", async (path) => {
     api.getAppConfig.mockResolvedValue(config("saas"));
     renderApp(path);
 

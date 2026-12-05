@@ -10,25 +10,24 @@ import { useAccountProfile } from "./hooks/useAccountProfile";
 import { useAppConfig } from "./hooks/useAppConfig";
 import { useAuth } from "./hooks/useAuth";
 import { LegalLinks } from "./components/PublicLayout";
-import { AccountPage } from "./pages/AccountPage";
-import { DocumentsPage } from "./pages/DocumentsPage";
 import { ComplaintsPage } from "./pages/legal/ComplaintsPage";
 import { PrivacyPage } from "./pages/legal/PrivacyPage";
 import { TermsPage } from "./pages/legal/TermsPage";
-import { GoalsPage } from "./pages/GoalsPage";
-import { HomePage } from "./pages/HomePage";
 import { LandingPage } from "./pages/LandingPage";
 import { LoginPage } from "./pages/LoginPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
-import { PlanDetailPage } from "./pages/PlanDetailPage";
-import { PlanPage } from "./pages/PlanPage";
 import { RecoverPage } from "./pages/RecoverPage";
 import { ResetPasswordPage } from "./pages/ResetPasswordPage";
-import { SettingsPage } from "./pages/SettingsPage";
 import { SignupPage } from "./pages/SignupPage";
-import { TopicsPage } from "./pages/TopicsPage";
 
-// Heavy routes load on demand: Recharts (Estadísticas), Markdown (Sesión/Práctica), the demo.
+const AccountPage = lazy(() => import("./pages/AccountPage").then((module) => ({ default: module.AccountPage })));
+const DocumentsPage = lazy(() => import("./pages/DocumentsPage").then((module) => ({ default: module.DocumentsPage })));
+const GoalsPage = lazy(() => import("./pages/GoalsPage").then((module) => ({ default: module.GoalsPage })));
+const HomePage = lazy(() => import("./pages/HomePage").then((module) => ({ default: module.HomePage })));
+const PlanDetailPage = lazy(() => import("./pages/PlanDetailPage").then((module) => ({ default: module.PlanDetailPage })));
+const PlanPage = lazy(() => import("./pages/PlanPage").then((module) => ({ default: module.PlanPage })));
+const SettingsPage = lazy(() => import("./pages/SettingsPage").then((module) => ({ default: module.SettingsPage })));
+const TopicsPage = lazy(() => import("./pages/TopicsPage").then((module) => ({ default: module.TopicsPage })));
 const DashboardPage = lazy(() => import("./pages/DashboardPage").then((module) => ({ default: module.DashboardPage })));
 const DemoPage = lazy(() => import("./pages/DemoPage").then((module) => ({ default: module.DemoPage })));
 const QuestionsPage = lazy(() => import("./pages/QuestionsPage").then((module) => ({ default: module.QuestionsPage })));
@@ -111,7 +110,6 @@ export default function App() {
       <Route path="/terminos" element={<TermsPage />} />
       <Route path="/privacidad" element={<PrivacyPage />} />
       <Route path="/contacto" element={<ComplaintsPage />} />
-      <Route path="/reclamaciones" element={<ComplaintsPage />} />
       <Route
         element={
           <RequireAuth>

@@ -51,7 +51,6 @@ describe("legal pages", () => {
     ["/terminos", "Términos y condiciones"],
     ["/privacidad", "Política de privacidad"],
     ["/contacto", "Contacto y reporte de problemas"],
-    ["/reclamaciones", "Contacto y reporte de problemas"],
   ])("%s renders without a session, without the draft notice or legacy billing text", (path, title) => {
     const { container } = renderAt(path);
     expect(screen.getByRole("heading", { level: 1, name: title })).toBeInTheDocument();
@@ -149,7 +148,7 @@ describe("legal pages", () => {
   });
 
   it("the contact form sends compatible ComplaintCreate fields without amount or RUC", () => {
-    renderAt("/reclamaciones");
+    renderAt("/contacto");
 
     expect(screen.queryByLabelText(/Monto reclamado/i)).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/DNI/i)).not.toBeInTheDocument();
@@ -182,7 +181,7 @@ describe("legal pages", () => {
       isError: false,
       error: null,
     });
-    renderAt("/reclamaciones");
+    renderAt("/contacto");
     expect(screen.getByText("R-2026-000001")).toBeInTheDocument();
   });
 
