@@ -33,6 +33,7 @@ from app.services.credit_service import CreditService
 from app.services.plan_service import _refund_plan_use, recover_interrupted_plans
 from app.services.reinforcement_service import generate_reinforcement_task, recover_interrupted_reinforcements
 from app.services.user_service import get_or_create_supabase_user
+from scripts.topup_signup_credits import topup_signup_credits
 from tests.helpers import indexed_doc
 from tests.test_adaptive_assessment import _submit, assessment  # noqa: F401 - fixture
 from tests.test_reinforcement import _review, tasks  # noqa: F401 - fixture
@@ -608,3 +609,52 @@ def test_self_hosted_accounts_receive_no_credits(client, monkeypatch):
     monkeypatch.setattr(get_settings(), "NEW_ACCOUNTS_PER_IP_PER_DAY", 0)
 
     assert _balance(_signup(f"{uuid4().hex}@example.com")) == 0
+
+
+def _registered(balance: int, domain: str = "example.com", registered: bool = True) -> int:
+    with SessionLocal() as db:
+        user = User(
+            email=f"{uuid4().hex}@{domain}", credit_balance=balance,
+            supabase_user_id=uuid4().hex if registered else None,
+        )
+        db.add(user)
+        db.commit()
+        return user.id
+
+
+def test_topup_completes_registered_balances_to_ten_and_is_idempotent(client):
+    low, empty, rich = _registered(3), _registered(0), _registered(25)
+    demo, throwaway = _registered(0, registered=False), _registered(0, "mailinator.com")
+    mine = {low, empty, rich, demo, throwaway}
+
+    def run(dry_run: bool) -> dict[int, int]:
+        with SessionLocal() as db:
+            return {uid: delta for uid, delta in topup_signup_credits(db, dry_run=dry_run) if uid in mine}
+
+    assert run(True) == {low: 7, empty: 10}
+    assert (_balance(low), ledger_rows()) == (3, 0)
+    assert run(False) == {low: 7, empty: 10}
+    assert [_balance(uid) for uid in (low, empty, rich, demo, throwaway)] == [10, 10, 25, 0, 0]
+    with SessionLocal() as db:
+        db.get(User, low).credit_balance = 1
+        db.commit()
+    assert run(False) == {}
+    with SessionLocal() as db:
+        rows = CreditService(db).history(low)
+    assert [(r.delta, r.reason, r.balance_after) for r in rows] == [(7, CreditReason.ADMIN_ADJUSTMENT, 10)]
+
+
+def test_topup_writes_nothing_if_one_user_fails(client, monkeypatch):
+    first, second = _registered(0), _registered(0)
+    grant = CreditService.grant
+
+    def fail_on_second(self, user_id, **kwargs):
+        if user_id == second:
+            raise RuntimeError("corte")
+        return grant(self, user_id, **kwargs)
+
+    monkeypatch.setattr(CreditService, "grant", fail_on_second)
+    with SessionLocal() as db, pytest.raises(RuntimeError):
+        topup_signup_credits(db, dry_run=False)
+
+    assert (_balance(first), ledger_rows()) == (0, 0)
