@@ -30,6 +30,10 @@ export function PrivacyPage() {
           El responsable del tratamiento de tus datos es <strong>Diego Osvaldo Roman Palomino</strong>, conforme a la Ley
           N.º 29733, Ley de Protección de Datos Personales, y su reglamento. Contacto: <strong>diegoromanwork@gmail.com</strong>.
         </p>
+        <p>
+          El servicio es solo para personas de 18 años o más. Si crees que un menor de edad creó una cuenta, escríbenos y la
+          eliminaremos.
+        </p>
       </section>
       <section>
         <h2>2. Qué datos recogemos</h2>
@@ -98,16 +102,33 @@ export function PrivacyPage() {
           otras jurisdicciones según sus propias políticas. Al usar el servicio consientes estas transferencias fuera del Perú.
         </p>
         <p>
-          <strong>Aviso sobre Gemini:</strong> si usas una clave del nivel gratuito de Google Gemini, Google puede usar lo que envías y
-          las respuestas para mejorar sus productos y entrenar sus modelos, y revisores humanos pueden leerlo; no subas información
-          sensible, confidencial ni personal. Con los créditos gratuitos no te garantizamos que la clave del servidor sea de un nivel de
-          pago: considera que esta misma advertencia se aplica.
+          <strong>IA incluida (Gemini):</strong> la clave del servidor es del nivel de pago de la API de Gemini. Según las condiciones
+          de ese nivel, Google no usa lo que envías ni las respuestas para mejorar sus productos; los registra durante un tiempo
+          limitado para detectar abusos e incumplimientos de su política de uso y atender obligaciones legales, y puede almacenarlos
+          de forma transitoria o en caché en cualquier país donde tenga instalaciones.
+        </p>
+        <p>
+          <strong>Si usas tu propia clave de Gemini:</strong> con tu propia clave del nivel gratuito de Google Gemini, Google puede usar
+          lo que envías y las respuestas para mejorar sus productos y entrenar sus modelos, y revisores humanos pueden leerlo; no subas
+          información sensible, confidencial ni personal.
         </p>
       </section>
       <section>
         <h2>6. Cuánto tiempo los guardamos</h2>
         <ul>
-          <li>Guardamos los datos de tu cuenta y de estudio mientras tengas la cuenta o hasta que los borres.</li>
+          <li>Guardamos los datos de tu cuenta y de estudio mientras tengas la cuenta, salvo lo que borres como se indica a continuación.</li>
+          <li>
+            Eliminar un documento borra su archivo original, el texto indexado y sus figuras; los planes ya generados con él se
+            conservan. Si el almacenamiento falla en ese momento, puede quedar una copia residual que puedes pedirnos eliminar.
+          </li>
+          <li>
+            Eliminar un plan borra sus temas, sesiones, materiales, tests, respuestas, repasos y conversaciones con el asistente.
+          </li>
+          <li>
+            Eliminar una meta solo la oculta: su título, descripción, fecha y planes se conservan en nuestra base de datos. Puedes
+            eliminar cada plan por separado; la meta se borra definitivamente al eliminar tu cuenta.
+          </li>
+          <li>Los registros de consumo de IA y de créditos se conservan mientras tengas la cuenta, aunque borres un plan.</li>
           <li>Si eliminas tu clave de API desde la configuración, se borra de forma inmediata de nuestra base de datos.</li>
           <li>
             Los registros técnicos del servidor todavía no tienen un plazo fijo en días: permanecen hasta que una actualización

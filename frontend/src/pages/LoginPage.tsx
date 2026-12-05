@@ -45,6 +45,11 @@ export function LoginPage() {
       </form>
       <Button type="button" variant="secondary" className="w-full" onClick={google}>Continuar con Google</Button>
       <p className="text-sm text-text-muted">
+        Al continuar con Google confirmas que tienes 18 años o más y aceptas los{" "}
+        <Link to="/terminos" className="font-semibold text-action hover:text-action-hover">términos de uso</Link> y la{" "}
+        <Link to="/privacidad" className="font-semibold text-action hover:text-action-hover">política de privacidad</Link>.
+      </p>
+      <p className="text-sm text-text-muted">
         ¿Aún no tienes cuenta?{" "}
         <Link to={`/registro${nextQuery}`} className="font-semibold text-action hover:text-action-hover">Regístrate</Link>
       </p>
