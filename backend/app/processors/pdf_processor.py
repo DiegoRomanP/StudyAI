@@ -35,14 +35,35 @@ def _limit_memory() -> None:
         resource.setrlimit(resource.RLIMIT_AS, (PARSE_MEMORY_LIMIT_BYTES, PARSE_MEMORY_LIMIT_BYTES))
 
 
+def _child(sender, fn, args) -> None:
+    _limit_memory()
+    try:
+        sender.send((True, fn(*args)))
+    except Exception as exc:
+        sender.send((False, exc))
+
+
 def run_isolated(fn, *args):
     """Run ``fn(*args)`` in a fresh process; child exceptions re-raise here, a timeout is a ProcessingError."""
-    with multiprocessing.get_context("spawn").Pool(1, initializer=_limit_memory) as pool:
-        try:
-            return pool.apply_async(fn, args).get(get_settings().PDF_PARSE_TIMEOUT_SECONDS)
-        except multiprocessing.TimeoutError:
+    context = multiprocessing.get_context("spawn")
+    receiver, sender = context.Pipe(duplex=False)
+    process = context.Process(target=_child, args=(sender, fn, args), daemon=True)
+    try:
+        process.start()
+        sender.close()
+        if not receiver.poll(get_settings().PDF_PARSE_TIMEOUT_SECONDS):
             logger.warning("PDF parsing exceeded %ss; worker terminated.", get_settings().PDF_PARSE_TIMEOUT_SECONDS)
-            raise ProcessingError(PARSE_TIMEOUT_MESSAGE) from None
+            raise ProcessingError(PARSE_TIMEOUT_MESSAGE)
+        succeeded, value = receiver.recv()
+    finally:
+        sender.close()
+        receiver.close()
+        if process.pid is not None:
+            process.kill()
+            process.join()
+    if not succeeded:
+        raise value
+    return value
 
 
 def _inspect(content: bytes) -> tuple[bool, int | None]:
