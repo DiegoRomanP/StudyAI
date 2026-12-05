@@ -1,7 +1,9 @@
 import { APP_HOME_PATH } from "../components/AppShell";
 import { ButtonLink, Card } from "../components/ui";
+import { usePageMeta } from "../lib/pageMeta";
 
 export function NotFoundPage() {
+  usePageMeta({ title: "Página no encontrada | StudyInFlow", noindex: true });
   return (
     <section className="space-y-4" aria-labelledby="not-found-title">
       <p className="text-sm font-semibold text-text-muted">Error 404</p>

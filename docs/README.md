@@ -27,6 +27,7 @@ Organizada por **lado** (backend / frontend) y dentro por **funcionalidad**. Cad
 | Clases de color, `tokens.css`, `tailwind.config.js`, SVG | [frontend/diseno/colores.md](frontend/diseno/colores.md) |
 | Tipografía, espaciado, radios, movimiento, maquetación | [frontend/diseno/sistema-visual.md](frontend/diseno/sistema-visual.md) |
 | Pintar salida del LLM (Markdown, SVG, enlaces, figuras) | [frontend/seguridad.md](frontend/seguridad.md) |
+| `index.html`, `lib/pageMeta.ts`, `entry-server.tsx`, `scripts/prerender.mjs`, `public/` (`_headers`, `_redirects`, sitemap, robots, `llms.txt`, fuentes) | [frontend/seo.md](frontend/seo.md) |
 | `SettingsPage`, `components/llm/`, `useAppConfig`, paso «Elige tu IA» | [frontend/funcionalidades/conectar-ia.md](frontend/funcionalidades/conectar-ia.md) |
 | `usePlan`, `GenerationProgress`, `PlanDetailPage`, `useStudyStart`, `DocumentUpload`, `lib/pdfToMarkdown.ts` | [frontend/funcionalidades/generacion-y-plan.md](frontend/funcionalidades/generacion-y-plan.md) |
 | `SessionPage`, `QuizPhase`, `SessionTimeline`, `AssistantPanel`, `VisualPlayer`, `components/session/explainers/` | [frontend/funcionalidades/sesion-y-test.md](frontend/funcionalidades/sesion-y-test.md) |

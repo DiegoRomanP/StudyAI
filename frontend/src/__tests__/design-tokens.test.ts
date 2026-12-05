@@ -110,7 +110,10 @@ describe("StudyInFlow dark design tokens", () => {
   });
 
   it("connects loaded font families, accessible action aliases, and visible focus tokens", () => {
-    expect(documentSource).toMatch(/family=Inter:[^&]*&family=Manrope:/);
+    expect(documentSource).not.toContain("fonts.googleapis.com");
+    expect(documentSource).toContain('href="/fonts/inter-latin-v20.woff2"');
+    expect(globalStyles).toMatch(/font-family: "Inter";[^}]*font-display: swap;[^}]*\/fonts\/inter-latin-v20\.woff2/);
+    expect(globalStyles).toMatch(/font-family: "Manrope";[^}]*font-display: swap;[^}]*\/fonts\/manrope-latin-v23\.woff2/);
     expect(tailwindSource).toContain('DEFAULT: tokenColor("--color-action-text")');
     expect(tailwindSource).toContain('fill: tokenColor("--color-action-primary")');
     expect(tailwindSource).toContain('white: tokenColor("--color-text-primary")');

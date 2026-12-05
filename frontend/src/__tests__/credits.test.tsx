@@ -76,7 +76,7 @@ describe("free credits", () => {
     ["SettingsPage", <SettingsPage />],
   ])("shows the balance and the own-key notice in %s", async (_name, node) => {
     show(node);
-    expect(await screen.findByText("IA incluida: 10 créditos; conecta tu clave para uso ilimitado.")).toBeInTheDocument();
+    expect(await screen.findByText("IA incluida: 10 créditos; conecta tu clave para seguir sin gastar créditos.")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /precios|comprar/i })).not.toBeInTheDocument();
   });
 

@@ -1,13 +1,19 @@
-import { useEffect, type ReactNode } from "react";
-import { Link, Navigate, useSearchParams } from "react-router-dom";
+import type { ReactNode } from "react";
+import { Link, Navigate, useLocation, useSearchParams } from "react-router-dom";
 
 import { useAppConfig } from "../../hooks/useAppConfig";
 import { useAuth } from "../../hooks/useAuth";
 import { safeNext } from "../../lib/authErrors";
+import { usePageMeta } from "../../lib/pageMeta";
 import { supabase } from "../../lib/supabase";
 import { LogoMark } from "../brand/Logo";
 import { PageSkeleton } from "../PageSkeleton";
 import { Card } from "../ui";
+
+const SIGNUP_META = {
+  title: "Crea tu cuenta gratis | StudyInFlow",
+  description: "Regístrate en StudyInFlow y recibe 10 créditos gratis de IA para generar planes de estudio. Tu propia API key es opcional. Solo mayores de 18.",
+};
 
 /**
  * Frame of the public login pages. Without login in this deployment it sends to /inicio; with a session it
@@ -27,10 +33,8 @@ export function AuthLayout({
   const { data: config, isPending } = useAppConfig();
   const { session, loading } = useAuth();
   const [params] = useSearchParams();
-
-  useEffect(() => {
-    document.title = `${title} | StudyInFlow`;
-  }, [title]);
+  const { pathname } = useLocation();
+  usePageMeta({ ...(pathname === "/registro" ? SIGNUP_META : { title: `${title} | StudyInFlow` }), noindex: true });
 
   if (!supabase) return <Navigate to="/inicio" replace />;
   if (isPending || loading) return <main className="mx-auto max-w-md p-4"><PageSkeleton /></main>;

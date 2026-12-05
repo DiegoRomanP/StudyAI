@@ -1,4 +1,3 @@
-import { useEffect } from "react";
 import {
   ArrowRight,
   CalendarDays,
@@ -6,7 +5,7 @@ import {
   ChartNoAxesColumnDecreasing,
   ClipboardCheck,
   FileUp,
-  KeyRound,
+  Coins,
   MessageCircleQuestion,
   Repeat,
   Target,
@@ -21,6 +20,10 @@ import { APP_HOME_PATH } from "../components/AppShell";
 import { Reveal } from "../components/motion/Reveal";
 import { LegalLinks } from "../components/PublicLayout";
 import { ButtonLink, IconTile } from "../components/ui";
+import { usePageMeta } from "../lib/pageMeta";
+
+const LANDING_DESCRIPTION =
+  "Sube apuntes en PDF o Markdown y obtén un plan de estudio con tests y repasos espaciados. 10 créditos gratis de IA; tu API key es opcional. 18+.";
 
 const FEATURES: { icon: LucideIcon; title: string; detail: string }[] = [
   {
@@ -54,9 +57,9 @@ const STEPS: { icon: LucideIcon; title: string; detail: string }[] = [
   { icon: FileUp, title: "Sube tu material", detail: "Apuntes en PDF o Markdown." },
   { icon: Target, title: "Elige tu meta", detail: "Examen, aprendizaje o memorización." },
   {
-    icon: KeyRound,
-    title: "Conecta tu IA",
-    detail: "Usa tu propia clave de Anthropic, OpenAI, Google Gemini, DeepSeek o xAI.",
+    icon: Coins,
+    title: "Usa la IA incluida",
+    detail: "Si tienes 18 años o más, empiezas con 10 créditos gratis (Google Gemini). Tu propia clave es opcional.",
   },
   {
     icon: Repeat,
@@ -69,12 +72,20 @@ const FAQ = [
   {
     question: "¿Cuánto cuesta StudyInFlow?",
     answer:
-      "La plataforma es gratuita. El consumo de IA lo factura el proveedor que elijas, directamente a tu cuenta; configura allí un límite de gasto.",
+      "StudyInFlow es gratuito y no vende nada. Al registrarte recibes 10 créditos de IA incluida. Si conectas tu propia clave, tu proveedor factura ese consumo; configura allí un límite de gasto.",
   },
   {
     question: "¿Necesito una API key?",
     answer:
-      "Para generar planes con IA, sí: conecta tu propia clave de Anthropic (Claude), OpenAI, Google Gemini, DeepSeek o xAI (Grok). Sin clave puedes recorrer la demo simulada.",
+      "No para empezar: tienes 10 créditos gratis de IA incluida (Google Gemini); generar un plan gasta 1 y se devuelve si falla. Al agotarlos, la IA requiere tu propia clave de Anthropic (Claude), OpenAI, Google Gemini, DeepSeek o xAI (Grok). También puedes recorrer la demo simulada.",
+  },
+  {
+    question: "¿Quién puede usarlo?",
+    answer: "Personas de 18 años o más.",
+  },
+  {
+    question: "¿Puedo comprar créditos?",
+    answer: "No. No se venden ni se compran.",
   },
   {
     question: "¿Dónde se guarda mi clave?",
@@ -93,9 +104,7 @@ const FAQ = [
 ];
 
 export function LandingPage() {
-  useEffect(() => {
-    document.title = "StudyInFlow · Estudia de forma más inteligente";
-  }, []);
+  usePageMeta({ title: "StudyInFlow · Planificador de estudio con IA", description: LANDING_DESCRIPTION, path: "/" });
 
   return (
     <div className="min-h-screen overflow-x-hidden">

@@ -33,7 +33,8 @@ describe("DemoPage", () => {
     }
     expect(request).not.toHaveBeenCalled();
     expect(fetchSpy).not.toHaveBeenCalled();
-    expect(document.title).toBe("Demostración simulada | StudyInFlow");
+    expect(document.title).toBe("Demo del planificador de estudio con IA | StudyInFlow");
+    expect(document.head.querySelector('link[rel="canonical"]')).toHaveAttribute("href", "https://studyinflow.app/demo");
   });
 
   it("tracks wrong answers locally and explains them", () => {

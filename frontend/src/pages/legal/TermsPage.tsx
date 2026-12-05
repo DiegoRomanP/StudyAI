@@ -13,7 +13,7 @@ export function TermsPage() {
           StudyInFlow (studyinflow.app) es una plataforma educativa en línea que genera planes de estudio con inteligencia artificial a
           partir del material que subes. Es operada desde Perú por <strong>Diego Osvaldo Roman Palomino</strong>. Para cualquier
           consulta escríbenos a <strong>diegoromanwork@gmail.com</strong> o a través de nuestro{" "}
-          <Link to="/reclamaciones" className={LINK}>formulario de contacto</Link>.
+          <Link to="/contacto" className={LINK}>formulario de contacto</Link>.
         </p>
       </section>
       <section>
@@ -128,7 +128,7 @@ export function TermsPage() {
         <h2>10. Contacto y ley aplicable</h2>
         <p>
           Estos términos se rigen por las leyes del Perú. Si tienes dudas o deseas reportar un problema técnico, puedes escribirnos en
-          nuestro <Link to="/reclamaciones" className={LINK}>formulario de contacto</Link>. El tratamiento de tus datos se explica en la{" "}
+          nuestro <Link to="/contacto" className={LINK}>formulario de contacto</Link>. El tratamiento de tus datos se explica en la{" "}
           <Link to="/privacidad" className={LINK}>política de privacidad</Link>.
         </p>
       </section>

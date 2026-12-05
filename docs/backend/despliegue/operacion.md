@@ -77,9 +77,9 @@ Antes del primer deploy con la línea base `0001_baseline`, mira la base de Supa
 
 ## Frontend (Cloudflare Pages)
 
-`frontend/public/_redirects` (SPA fallback) y `_headers` (HSTS, nosniff, Referrer-Policy y CSP) se copian
+`frontend/public/_redirects` (301 y reescrituras a `/spa`, ver `docs/frontend/seo.md`) y `_headers` (HSTS, nosniff, Referrer-Policy y CSP) se copian
 a `dist/` con `npm run build`. La CSP permite `https://api.studyinflow.app`, `*.supabase.co` (también
-`wss`), y las fuentes de Google que carga `index.html`; `style-src 'unsafe-inline'` por los estilos en
+`wss`); las fuentes son propias (`font-src 'self'`); `style-src 'unsafe-inline'` por los estilos en
 línea de React. Si cambia el dominio de la API o se añade un origen nuevo, edita ese archivo.
 
 ## Ramas y CI (`.github/workflows/ci.yml`)

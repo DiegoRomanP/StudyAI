@@ -119,7 +119,7 @@ describe("App routes", () => {
   it("renders the app home at /inicio inside the shell", async () => {
     renderApp("/inicio");
 
-    expect(screen.getByRole("heading", { name: "Tu camino de estudio de hoy" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Tu camino de estudio de hoy" })).toBeInTheDocument();
     expect(screen.getByRole("navigation", { name: "Navegación principal" })).toBeInTheDocument();
     expect(await screen.findByRole("heading", { name: "Prepara tu plan de estudio" })).toBeInTheDocument();
   });
@@ -127,7 +127,7 @@ describe("App routes", () => {
   it("serves the Pareto topic analysis at /temas with its title", async () => {
     renderApp("/temas");
 
-    expect(screen.getByRole("heading", { level: 1, name: "Temas clave" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Temas clave" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Temas clave" })).toHaveAttribute("aria-current", "page");
     await waitFor(() => expect(document.title).toBe("Temas clave | StudyInFlow"));
   });
