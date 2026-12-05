@@ -4,12 +4,11 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
-from app.api.v1.routes import account, adaptive_assessment, adaptive_learning, admin, assistant, billing, complaints, dashboard, documents, goals, llm_settings, plans, quizzes, sessions, system
+from app.api.v1.routes import account, adaptive_assessment, adaptive_learning, admin, assistant, complaints, dashboard, documents, goals, llm_settings, plans, quizzes, sessions, system
 
 api_router = APIRouter()
 api_router.include_router(account.router)
 api_router.include_router(admin.router)
-api_router.include_router(billing.router)
 api_router.include_router(complaints.router)
 api_router.include_router(documents.router)
 api_router.include_router(goals.router)

@@ -67,7 +67,12 @@ class CreditService:
         row = self._columns(user_id)
         pass_valid = row.pass_expires_at is not None and row.pass_expires_at > _now()
         tier: Tier = "pass" if pass_valid else "credits" if self.repo.has_purchase(user_id) else "free"
-        max_documents, max_goals = TIER_LIMITS[tier] if get_settings().is_saas else (None, None)
+        settings = get_settings()
+        max_documents, max_goals = (
+            (settings.FREE_MAX_DOCUMENTS_PER_USER, settings.FREE_MAX_ACTIVE_GOALS_PER_USER)
+            if settings.is_saas
+            else (None, None)
+        )
         return CreditBalance(
             purchased=row.credit_balance,
             pass_credits=row.pass_credits if pass_valid else 0,

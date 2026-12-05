@@ -43,8 +43,7 @@ from app.repositories.adaptive_content_repository import AdaptiveContentReposito
 from app.repositories.document_repository import DocumentRepository
 from app.services.adaptive_content_builder import AdaptiveBuiltContent, build_adaptive_session_content
 from app.services.adaptive_learning_service import AdaptiveLearningService
-from app.services.ai_charge import AiCharge, charge_reinforcement_credit, refund_charge
-from app.services.credit_service import CreditService
+from app.services.ai_charge import refund_charge
 from app.services.free_ai_quota import FreeAiQuota, uses_free_ai
 from app.services.session_content_builder import build_session_content
 from app.services.session_service import SessionService
@@ -61,8 +60,7 @@ _GENERIC_FAILURE = "No se pudo generar el refuerzo. Inténtalo de nuevo."
 
 
 def recover_interrupted_reinforcements(db: Session) -> None:
-    """At startup no task is alive: refund unpublished credits (a free use is not given back)."""
-    _refund_unpublished_credits(db)
+    """At startup no task is alive: mark interrupted reinforcements as failed (a free use is not given back)."""
     result = db.execute(
         update(StudySession)
         .where(StudySession.reinforcement_status == Status.PROCESSING)
@@ -75,27 +73,6 @@ def recover_interrupted_reinforcements(db: Session) -> None:
     db.commit()
     if result.rowcount:
         logger.warning("Marked %d interrupted reinforcement(s) as failed", result.rowcount)
-
-
-def _refund_unpublished_credits(db: Session) -> None:
-    unpublished = db.execute(
-        select(StudySession.id, StudySession.reinforcement_charge_ledger_id).where(
-            StudySession.reinforcement_charge_ledger_id.is_not(None),
-            StudySession.reinforcement_status != Status.READY,
-        )
-    ).all()
-    for session_id, charge_id in unpublished:
-        try:
-            CreditService(db).refund(charge_id)
-            db.execute(
-                update(StudySession)
-                .where(StudySession.id == session_id)
-                .values(reinforcement_charge_ledger_id=None)
-            )
-            db.commit()
-        except Exception:  # noqa: BLE001 - the id stays, so the next start retries
-            db.rollback()
-            logger.warning("Could not refund the reinforcement credit of session %s", session_id)
 
 
 def _set_status(
@@ -124,7 +101,7 @@ class ReinforcementService:
     def __init__(self, db: Session) -> None:
         self.db = db
 
-    def start(self, user_id: int, session_id: int) -> tuple[StudySession, bool, date | AiCharge | None, str | None]:
+    def start(self, user_id: int, session_id: int) -> tuple[StudySession, bool, date | None, str | None]:
         """Return the session and the scheduling details of this specific claim."""
         session = SessionService(self.db).get_session(user_id, session_id)
         if (
@@ -164,10 +141,7 @@ class ReinforcementService:
             raise _NOT_AVAILABLE
 
         try:
-            if get_settings().is_saas:
-                spent = charge_reinforcement_credit(self.db, user_id, session_id)
-            else:
-                spent = FreeAiQuota(self.db).consume(user_id) if uses_free_ai(self.db, user_id) else None
+            spent = FreeAiQuota(self.db).consume(user_id) if uses_free_ai(self.db, user_id) else None
         except Exception:
             # No task will run (over the limit / no credits, or an unexpected error): release the claim.
             self.db.rollback()
@@ -193,23 +167,9 @@ class ReinforcementService:
         return session
 
 
-def _refund(db: Session, user_id: int, spent: date | AiCharge | None) -> None:
-    """Give the charge back: the free use on the day it was spent, or the credit it took."""
+def _refund(db: Session, user_id: int, spent: date | None) -> None:
+    """Give the charge back: the free use on the day it was spent."""
     refund_charge(db, user_id, spent)
-
-
-def _keep_charge(db: Session, session_id: int, spent: date | AiCharge | None) -> None:
-    """The user cancelled after the LLM ran: the use stays spent, and a restart must not refund it."""
-    if isinstance(spent, AiCharge):
-        db.execute(
-            update(StudySession)
-            .where(
-                StudySession.id == session_id,
-                StudySession.reinforcement_charge_ledger_id == spent.ledger_id,
-            )
-            .values(reinforcement_charge_ledger_id=None)
-        )
-        db.commit()
 
 
 def _claim_publication(db: Session, session_id: int, run_token: str | None) -> bool:
@@ -316,7 +276,7 @@ def _generate_adaptive_content(
 
 
 def generate_reinforcement_task(
-    session_id: int, user_id: int, spent: date | AiCharge | None, run_token: str | None = None
+    session_id: int, user_id: int, spent: date | None, run_token: str | None = None
 ) -> None:
     """Background worker: builds the reinforcement content for one review session."""
     db = SessionLocal()
@@ -354,7 +314,6 @@ def generate_reinforcement_task(
                 adaptive = _generate_adaptive_content(db, llm, session, plan, goal_text, config, recorder)
                 if not _claim_publication(db, session_id, run_token):
                     db.rollback()
-                    _keep_charge(db, session_id, spent)
                     return
                 _publish_adaptive_content(db, session, adaptive)
                 db.commit()
@@ -383,7 +342,6 @@ def generate_reinforcement_task(
                 raise LLMError("La IA no devolvió material de refuerzo válido.", code="LLM_INVALID_RESPONSE")
             if not _claim_publication(db, session_id, run_token):
                 db.rollback()
-                _keep_charge(db, session_id, spent)
                 return
             db.refresh(session)
             session.material.content_markdown = content.material_markdown
