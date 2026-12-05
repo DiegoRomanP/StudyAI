@@ -17,6 +17,8 @@ class ConfigResponse(BaseModel):
     auth_mode: Literal["demo", "supabase"]
     byok_enabled: bool = True
     billing_enabled: bool = False
+    free_credits_enabled: bool
+    signup_bonus_credits: int
 
 
 @router.get("/config", response_model=ConfigResponse)
@@ -28,4 +30,6 @@ def get_config() -> ConfigResponse:
         auth_mode=settings.AUTH_MODE,
         byok_enabled=True,
         billing_enabled=False,
+        free_credits_enabled=settings.free_credits_enabled,
+        signup_bonus_credits=settings.SIGNUP_BONUS_CREDITS if settings.free_credits_enabled else 0,
     )

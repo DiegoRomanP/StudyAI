@@ -36,7 +36,8 @@ from app.schemas.adaptive_learning import (
 from app.services.assessment_ai_grader import AssessmentAIGrader, OpenAnswerGradingItem
 from app.services.assessment_graders import grade_objective_answer, summarize_objective_grades
 from app.services.adaptive_learning_service import AdaptiveLearningService
-from app.services.free_ai_quota import FreeAiQuota, uses_free_ai
+from app.services.ai_charge import uses_server_ai
+from app.services.free_ai_quota import FreeAiQuota
 from app.services.usage_recorder import UsageRecorder
 
 
@@ -233,7 +234,7 @@ class AdaptiveQuizService:
     ) -> dict[str, OpenAnswerEvaluationV2]:
         if not grading_items:
             return {}
-        spent_day = FreeAiQuota(self.db).consume_grading(user_id) if uses_free_ai(self.db, user_id) else None
+        spent_day = FreeAiQuota(self.db).consume_grading(user_id) if uses_server_ai(self.db, user_id) else None
         llm = get_llm_provider(self.db, user_id)
         try:
             session = self.db.get(StudySession, quiz.session_id)

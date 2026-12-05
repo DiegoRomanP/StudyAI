@@ -78,6 +78,11 @@ class CreditService:
             active_goals_used=GoalRepository(self.db).count_active(user_id),
         )
 
+    def available(self, user_id: int) -> int:
+        row = self._columns(user_id)
+        pass_valid = row.pass_expires_at is not None and row.pass_expires_at > _now()
+        return row.credit_balance + (row.pass_credits if pass_valid else 0)
+
     def ensure_document_slot(self, user_id: int) -> None:
         limit = self.balance(user_id).max_documents
         if limit is not None and DocumentRepository(self.db).count_for_user(user_id) >= limit:
@@ -129,7 +134,7 @@ class CreditService:
     def grant(
         self, user_id: int, *, delta: int, reason: CreditReason, source: CreditSource,
         idempotency_key: str, reference_type: str | None = None, reference_id: int | None = None,
-        actor_user_id: int | None = None, note: str | None = None,
+        actor_user_id: int | None = None, note: str | None = None, commit: bool = True,
     ) -> int:
         existing = self.repo.find_id_by_key(idempotency_key)
         if existing is not None:
@@ -141,7 +146,7 @@ class CreditService:
         )
         return self._record(
             user_id, delta, reason, source, reference_type, reference_id, idempotency_key,
-            actor_user_id=actor_user_id, note=note,
+            actor_user_id=actor_user_id, note=note, commit=commit,
         )
 
     def revoke(
@@ -253,19 +258,20 @@ class CreditService:
     def _record(
         self, user_id: int, delta: int, reason: CreditReason, source: CreditSource,
         reference_type: str | None, reference_id: int | None, idempotency_key: str,
-        actor_user_id: int | None = None, note: str | None = None,
+        actor_user_id: int | None = None, note: str | None = None, commit: bool = True,
     ) -> int:
         """Insert the ledger row in the same transaction as the balance change, then commit both."""
-        row = self._columns(user_id)
-        pass_valid = row.pass_expires_at is not None and row.pass_expires_at > _now()
         entry = CreditLedger(
             user_id=user_id, delta=delta, reason=reason, source=source, reference_type=reference_type,
             reference_id=reference_id, idempotency_key=idempotency_key,
-            balance_after=row.credit_balance + (row.pass_credits if pass_valid else 0),
+            balance_after=self.available(user_id),
             actor_user_id=actor_user_id,
             note=note,
         )
         self.db.add(entry)
+        if not commit:
+            self.db.flush()
+            return entry.id
         try:
             self.db.commit()
         except IntegrityError:  # a concurrent request used the same key first: its row wins, ours rolls back

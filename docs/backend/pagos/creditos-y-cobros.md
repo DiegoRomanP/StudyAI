@@ -1,21 +1,59 @@
-# Créditos y cobros (ARCHIVADO)
+# Créditos gratis (activos) y cobros (archivados)
 
-> **Archivado: los cobros están desactivados** hasta validar demanda (producto gratuito BYOK). Nada de este
-> documento desde «Diseño archivado» describe el comportamiento actual; sirve para reactivarlos.
-> Leer antes de tocar `credit_service.py`, `models/billing.py`, `models/credit_ledger.py` o `/account/credits`.
+> Leer antes de tocar `credit_service.py`, `ai_charge.py`, el cobro en `plan_service.py` /
+> `reinforcement_service.py`, `models/billing.py`, `models/credit_ledger.py` o `/account/credits`.
+> **Las compras están desactivadas.** Lo que hay bajo «Diseño archivado» solo describe el comportamiento
+> actual donde la sección «Estado actual» remite a ello.
 
 ## Estado actual
 
-- Retirados: `/billing/*` (404), `routes/billing.py`, `services/billing/`, `services/ai_charge.py`, el cobro
-  en planes y refuerzos, el bono de alta, el ajuste de créditos en admin y las variables `PAYMENT_GATEWAY`,
-  `MP_*` y `SIGNUP_BONUS_CREDITS`.
-- Conservados por reversibilidad: `CreditService`, las tablas `orders`, `products`, `payment_events`,
-  `credit_ledger` y las columnas de crédito (sin `DROP`), `GET /account/credits` y `/account/credits/history`,
-  `scripts/topup_beta_credits.py` y las cifras históricas de `/admin`.
-- En uso: `GET /account/credits` entrega a `/cuenta` los límites (`max_documents`, `max_active_goals`,
-  `documents_used`, `active_goals_used`). En `saas` se aplican `FREE_MAX_DOCUMENTS_PER_USER` (15) y
+Modelo híbrido en `saas`: clave propia sin límite de créditos, o **créditos gratis** gastados con la
+`GEMINI_API_KEY` del servidor ([resolución](../llm/resolucion-y-cuota-gratuita.md)). En `self_hosted` no hay
+créditos.
+
+| Acción en `saas` con la clave del servidor | Coste |
+|---|---|
+| Plan nuevo | 1 crédito (`plan:{plan_id}:{intento}`) |
+| Reanudar plan | 1 crédito, salvo que el plan conserve uno sin devolver |
+| Refuerzo con IA | 1 crédito (`reinforcement:{session_id}:{intento}`) |
+| Asistente / corrección abierta | 0 créditos; exige saldo ≥ 1 y aplica `FREE_AI_ASSISTANT_DAILY_LIMIT` / `FREE_AI_GRADING_DAILY_LIMIT` |
+
+Con clave propia, o sin créditos ni clave (la tarea falla con `LLM_UNAVAILABLE`), no se cobra nada. 402
+`INSUFFICIENT_CREDITS` solo aparece si otra petición gasta el último crédito entre resolver y cobrar.
+
+**Cobro y devolución** (`app/services/ai_charge.py`):
+
+- El plan guarda el cobro en `plans.charge_ledger_id`; se limpia al quedar READY. El refuerzo, en
+  `sessions.reinforcement_charge_ledger_id` y en el token de la tarea (`AiCharge`; en Lambda viaja como
+  `{"ledger_id": n}`).
+- `refund_credit` limpia la columna y devuelve en **una** transacción; la clave `refund:{charge_id}` garantiza
+  una sola devolución aunque compitan tarea, arranque y barrido.
+- Plan: se devuelve si la generación falla, si la recuperación (arranque o `worker_handler`) lo marca FAILED, o
+  si al ejecutarse la tarea ya responde la clave propia. La recuperación reintenta además todo plan FAILED que
+  conserve un cobro. Solo se devuelve en FAILED: si se reanudó antes, el cobro paga el nuevo intento. Un plan
+  borrado a mitad no se devuelve.
+- Refuerzo: se devuelve si falla el proveedor, si ya responde la clave propia o si la recuperación encuentra un
+  cobro sin refuerzo READY (con `before`, solo filas inactivas desde antes). Cancelar con la IA ya respondida
+  deja el crédito gastado.
+- Límite conocido: si un refuerzo v1 se cancela, se relanza y falla la tarea antigua, esta marca FAILED el
+  intento nuevo y su crédito puede quedar gastado.
+
+**Alta**: `on_user_created` concede `SIGNUP_BONUS_CREDITS` (10; `0` lo desactiva) a cada cuenta nueva en `saas`,
+con las reglas antiabuso de «Regalo de bienvenida». `GET /config` expone `free_credits_enabled` y
+`signup_bonus_credits`; el saldo es `total` en `GET /account/credits`.
+
+**Cuentas existentes**: `python scripts/topup_signup_credits.py --dry-run` y, revisado el recuento, sin la
+opción. Completa a 10 el `credit_balance` de cada usuario registrado (omite demo y correos desechables) con un
+asiento `admin_adjustment` de clave `signup_topup:{user_id}:10`, todo en una transacción y una sola vez por
+usuario. Modifica la BD: requiere aprobación explícita.
+
+- Retirados: `/billing/*` (404), `routes/billing.py`, `services/billing/`, el ajuste de créditos en admin y las
+  variables `PAYMENT_GATEWAY` y `MP_*`.
+- Conservados: las tablas `orders`, `products`, `payment_events`, `scripts/topup_beta_credits.py` y las cifras
+  históricas de `/admin`.
+- `/account/credits` entrega también los límites: en `saas` se aplican `FREE_MAX_DOCUMENTS_PER_USER` (15) y
   `FREE_MAX_ACTIVE_GOALS_PER_USER` (10) en `DocumentService` y `routes/goals.py`.
-- Reactivar = recuperar el código retirado desde git (antes de `6c660f9`); los datos siguen ahí.
+- Reactivar compras = recuperar el código desde `release/saas-launch`.
 
 ---
 
@@ -97,7 +135,7 @@ Cada método hace commit propio, como `FreeAiQuota`.
 ## Regalo de bienvenida y antiabuso
 
 `on_user_created` (en `user_service.py`, solo la primera vez que se crea el usuario) concede
-`SIGNUP_BONUS_CREDITS` créditos en `saas` (por defecto `5`; `0` desactiva el bono; D2: un token válido ya
+`SIGNUP_BONUS_CREDITS` créditos en `saas` (por defecto `10`; `0` desactiva el bono; D2: un token válido ya
 implica correo verificado). Antiabuso básico: dominios desechables (`core/disposable_domains.py`, lista
 estática; también cuenta cualquier subdominio, `x.mailinator.com`), clave por **bandeja normalizada**
 (`signup_bonus:{correo sin +etiqueta ni puntos de Gmail}`), así los alias no multiplican el regalo, y como

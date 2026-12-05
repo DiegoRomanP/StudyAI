@@ -9,9 +9,23 @@ from sqlalchemy.orm import Session
 
 from app.core.auth import AuthClaims
 from app.core.config import get_settings
+from app.core.disposable_domains import is_disposable_email, normalize_email
 from app.core.exceptions import ConflictError
+from app.models.credit_ledger import CreditReason, CreditSource
 from app.models.user import User
 from app.repositories.user_repository import UserRepository
+from app.services.credit_service import CreditService
+
+
+def on_user_created(db: Session, user: User) -> None:
+    settings = get_settings()
+    bonus = settings.SIGNUP_BONUS_CREDITS
+    if not settings.is_saas or bonus <= 0 or is_disposable_email(user.email):
+        return
+    CreditService(db).grant(
+        user.id, delta=bonus, reason=CreditReason.SIGNUP_BONUS, source=CreditSource.PURCHASED,
+        idempotency_key=f"signup_bonus:{normalize_email(user.email)}",
+    )
 
 
 def get_or_create_supabase_user(db: Session, claims: AuthClaims, client_host: str | None = None) -> User:
@@ -39,4 +53,5 @@ def get_or_create_supabase_user(db: Session, claims: AuthClaims, client_host: st
         if user is None:
             raise ConflictError("Ese correo ya pertenece a otra cuenta.", "AUTH_EMAIL_CONFLICT") from None
         return user
+    on_user_created(db, user)
     return user

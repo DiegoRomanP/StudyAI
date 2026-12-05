@@ -9,7 +9,7 @@ Organizada por **lado** (backend / frontend) y dentro por **funcionalidad**. Cad
 |---|---|
 | `backend/app/api/`, `services/`, `repositories/`, `models/`, `schemas/` (estructura, capas, patrones) | [backend/arquitectura/capas-y-patrones.md](backend/arquitectura/capas-y-patrones.md) |
 | `backend/app/core/config.py`, `.env*`, `DEPLOYMENT_MODE`, `core/rate_limit.py` | [backend/arquitectura/configuracion-y-despliegue.md](backend/arquitectura/configuracion-y-despliegue.md) |
-| `services/credit_service.py`, `routes/account.py`, `models/credit_ledger.py`, `models/billing.py` (cobros desactivados) | [backend/pagos/creditos-y-cobros.md](backend/pagos/creditos-y-cobros.md) (archivado) |
+| `services/credit_service.py`, `services/ai_charge.py`, `routes/account.py`, `models/credit_ledger.py`, `models/billing.py` | [backend/pagos/creditos-y-cobros.md](backend/pagos/creditos-y-cobros.md) (créditos gratis; compras archivadas) |
 | `deploy/aws-lambda/`, `deploy/cloudflare-worker/`, `lambda_handler.py`, `worker_handler.py`, `core/task_dispatcher.py`, `.github/workflows/deploy-lambda.yml` | [backend/despliegue/aws-lambda-zero-cost.md](backend/despliegue/aws-lambda-zero-cost.md) |
 | `backend/app/db/`, modelos nuevos/columnas, SQL crudo, borrados | [backend/arquitectura/base-de-datos.md](backend/arquitectura/base-de-datos.md) |
 | `backend/app/llm/factory.py`, `default_free_provider.py`, `services/free_ai_quota.py` | [backend/llm/resolucion-y-cuota-gratuita.md](backend/llm/resolucion-y-cuota-gratuita.md) |

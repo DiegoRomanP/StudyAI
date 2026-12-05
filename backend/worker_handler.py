@@ -16,6 +16,7 @@ from app.models.document import Document
 from app.models.plan import Plan
 from app.models.session import Session as StudySession
 from app.repositories.quiz_repository import QuizRepository
+from app.services.ai_charge import AiCharge
 from app.services.document_service import index_document_task, recover_interrupted_documents
 from app.services.plan_service import generate_plan_task, recover_interrupted_plans
 from app.services.reinforcement_service import generate_reinforcement_task, recover_interrupted_reinforcements
@@ -56,7 +57,10 @@ def _run_generate_plan(payload: dict[str, Any]) -> None:
 
 def _run_generate_reinforcement(payload: dict[str, Any]) -> None:
     raw = payload.get("spent")
-    spent = date.fromisoformat(raw) if raw else None
+    if isinstance(raw, dict):
+        spent = AiCharge(int(raw["ledger_id"]))
+    else:
+        spent = date.fromisoformat(raw) if raw else None
     generate_reinforcement_task(
         int(payload["session_id"]),
         int(payload["user_id"]),

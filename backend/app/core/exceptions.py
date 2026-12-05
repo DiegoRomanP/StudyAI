@@ -67,7 +67,7 @@ class InsufficientCreditsError(StudyAIError):
     code = "INSUFFICIENT_CREDITS"
 
     def __init__(self) -> None:
-        super().__init__("No te quedan créditos. Recarga para seguir generando con IA.")
+        super().__init__("No te quedan créditos gratis. Conecta tu API key en Conectar IA para seguir generando.")
 
 
 class PlanLimitError(StudyAIError):
