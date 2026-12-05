@@ -16,12 +16,8 @@ from app.models.user import User
 from app.repositories.user_repository import UserRepository
 from app.services.credit_service import CreditService
 
-def on_user_created(db: Session, user: User) -> None:
-    """Hook run once when a user is first provisioned: in saas, grants the welcome credits.
 
-    The Supabase token already means a verified email (D2). Throwaway domains get nothing, and the
-    key is per normalized inbox so ``a+1@x`` / ``a.b@gmail`` aliases cannot farm the gift.
-    """
+def on_user_created(db: Session, user: User) -> None:
     settings = get_settings()
     bonus = settings.SIGNUP_BONUS_CREDITS
     if not settings.is_saas or bonus <= 0 or is_disposable_email(user.email):

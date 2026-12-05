@@ -380,61 +380,42 @@ def test_gemini_rejects_malformed_success_body_as_invalid_response():
 
 
 @respx.mock
-def test_gemini_server_provider_routes_assessment_grading_to_fast_model(monkeypatch):
-    from app.core.config import get_settings
+def test_gemini_provider_routes_assessment_grading_override_with_grading_policy():
+    from app.llm.gemini_provider import GeminiProvider
 
-    monkeypatch.setenv("SAAS_LLM_MODEL", "gemini-4-hydrogen")
-    monkeypatch.setenv("SAAS_LLM_FAST_MODEL", "gemini-3.8-flash")
-    monkeypatch.setenv("GEMINI_API_KEY", API_KEY)
-    get_settings.cache_clear()
-    try:
-        fast_route = respx.post(f"{BASE_URL}/models/gemini-3.8-flash:generateContent").mock(
-            return_value=httpx.Response(
-                200,
-                json={
-                    **_candidate('{"evaluations": []}'),
-                    "usageMetadata": {"promptTokenCount": 10, "candidatesTokenCount": 5},
-                },
-            )
+    fast_route = respx.post(f"{BASE_URL}/models/gemini-3.8-flash:generateContent").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                **_candidate('{"evaluations": []}'),
+                "usageMetadata": {"promptTokenCount": 10, "candidatesTokenCount": 5},
+            },
         )
-        plan_route = respx.post(f"{BASE_URL}/models/gemini-4-hydrogen:generateContent").mock(
-            return_value=httpx.Response(200, json=_candidate("{}"))
-        )
-        definition = _definition()
-        assert definition.request_profile("gemini-3.8-flash").version == "v1"
-        provider, models = definition.build_server_provider()
-        try:
-            assert models["topic_analysis"] == "gemini-4-hydrogen"
-            provider.complete(kind="assessment_grading", system="sys", prompt="grade", max_tokens=2048)
-            provider.complete(kind="topic_analysis", system="sys", prompt="plan", max_tokens=2048)
-            usages = provider.drain_usage()
-        finally:
-            provider.close()
-
-        assert fast_route.call_count == 1
-        assert plan_route.call_count == 1
-        assert usages[0].model == "gemini-3.8-flash"
-        fast_payload = json.loads(fast_route.calls[0].request.content)
-        assert fast_payload["generationConfig"]["thinkingConfig"] == {"thinkingLevel": "low"}
-        assert fast_payload["generationConfig"]["maxOutputTokens"] == 2048 + 1024
-        assert fast_payload["generationConfig"]["responseMimeType"] == "application/json"
-    finally:
-        get_settings.cache_clear()
-
-
-def test_gemini_server_provider_falls_back_to_saas_model_when_fast_model_empty(monkeypatch):
-    from app.core.config import get_settings
-
-    monkeypatch.setenv("SAAS_LLM_MODEL", "gemini-4-hydrogen")
-    monkeypatch.setenv("SAAS_LLM_FAST_MODEL", "")
-    monkeypatch.setenv("GEMINI_API_KEY", API_KEY)
-    get_settings.cache_clear()
+    )
+    plan_route = respx.post(f"{BASE_URL}/models/gemini-4-hydrogen:generateContent").mock(
+        return_value=httpx.Response(200, json=_candidate("{}"))
+    )
+    definition = _definition()
+    assert definition.request_profile("gemini-3.8-flash").version == "v1"
+    provider = GeminiProvider(
+        api_key=API_KEY,
+        model="gemini-4-hydrogen",
+        request_profile=definition.request_profile("gemini-4-hydrogen"),
+        model_overrides={"assessment_grading": "gemini-3.8-flash"},
+        profile_overrides={"assessment_grading": definition.request_profile("gemini-3.8-flash")},
+    )
     try:
-        provider, models = _definition().build_server_provider()
-        try:
-            assert provider._model == "gemini-4-hydrogen"
-            assert provider._model_overrides == {}
-        finally:
-            provider.close()
+        provider.complete(kind="assessment_grading", system="sys", prompt="grade", max_tokens=2048)
+        provider.complete(kind="topic_analysis", system="sys", prompt="plan", max_tokens=2048)
+        usages = provider.drain_usage()
     finally:
-        get_settings.cache_clear()
+        provider.close()
+
+    assert fast_route.call_count == 1
+    assert plan_route.call_count == 1
+    assert usages[0].model == "gemini-3.8-flash"
+    fast_payload = json.loads(fast_route.calls[0].request.content)
+    assert fast_payload["generationConfig"]["thinkingConfig"] == {"thinkingLevel": "low"}
+    assert fast_payload["generationConfig"]["maxOutputTokens"] == 2048 + 1024
+    assert fast_payload["generationConfig"]["responseMimeType"] == "application/json"
+    assert provider._grading_policy.total_budget_seconds == 40.0

@@ -5,13 +5,10 @@ from sqlalchemy.orm import Session
 from app.core.exceptions import NotFoundError
 from app.repositories.admin_repository import AdminRepository
 from app.schemas.admin import (
-    AdminCreditAdjustResponse,
-    AdminCreditLedgerEntryResponse,
     AdminOverviewResponse,
     AdminUserDetailResponse,
     AdminUsersPageResponse,
 )
-from app.services.credit_service import CreditService
 
 
 class AdminService:
@@ -30,26 +27,3 @@ class AdminService:
         if detail is None:
             raise NotFoundError("Usuario no encontrado.")
         return detail
-
-    def adjust_credits(
-        self,
-        user_id: int,
-        *,
-        delta: int,
-        note: str,
-        idempotency_key: str,
-        actor_user_id: int,
-    ) -> AdminCreditAdjustResponse:
-        entry, bal = CreditService(self.db).adjust_credits(
-            user_id,
-            delta=delta,
-            note=note,
-            idempotency_key=idempotency_key,
-            actor_user_id=actor_user_id,
-        )
-        return AdminCreditAdjustResponse(
-            ledger_entry=AdminCreditLedgerEntryResponse.model_validate(entry),
-            credit_balance=bal.purchased,
-            pass_credits=bal.pass_credits,
-            total_credits=bal.total,
-        )

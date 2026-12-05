@@ -20,21 +20,22 @@ from app.models.mixins import TimestampMixin
 class LLMProviderName(str, enum.Enum):
     ANTHROPIC = "ANTHROPIC"
     OPENAI = "OPENAI"
-    OPENROUTER = "OPENROUTER"
-    NVIDIA = "NVIDIA"
-    OLLAMA = "OLLAMA"
     GEMINI = "GEMINI"
     DEEPSEEK = "DEEPSEEK"
-    # Agent CLIs on the backend host (self-hosted only).
-    CLAUDE_CODE = "CLAUDE_CODE"
-    OPENCODE = "OPENCODE"
-    PI = "PI"
-    CODEX = "CODEX"
+    XAI = "XAI"
 
 
-# Providers that were offered once and removed; their stored credentials are
-# purged at startup because the enum can no longer load them.
-RETIRED_PROVIDER_NAMES = ("GLM", "HUGGINGFACE")
+RETIRED_PROVIDER_NAMES = (
+    "GLM",
+    "HUGGINGFACE",
+    "OPENROUTER",
+    "NVIDIA",
+    "OLLAMA",
+    "CLAUDE_CODE",
+    "OPENCODE",
+    "PI",
+    "CODEX",
+)
 
 
 class LLMCredential(TimestampMixin, Base):

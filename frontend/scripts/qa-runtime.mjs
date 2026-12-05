@@ -128,7 +128,6 @@ export function createBackendEnvironment({ source, runDirectory, backendUrl, fro
     CHROMA_PERSIST_DIR: `${runDirectory}/chroma`,
     UPLOAD_DIR: `${runDirectory}/uploads`,
     SECRET_KEY: secretKey,
-    OLLAMA_BASE_URL: "http://127.0.0.1:9",
     HF_HUB_OFFLINE: "1",
     TRANSFORMERS_OFFLINE: "1",
     PYTHONUNBUFFERED: "1",

@@ -11,14 +11,12 @@ from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import sessionmaker
 
 from app.core.config import get_settings
-from app.core.disposable_domains import normalize_email
 from app.core.exceptions import InsufficientCreditsError
 from app.db.init_db import init_db
 from app.db.session import SessionLocal
 from app.models.credit_ledger import CreditLedger, CreditReason, CreditSource
 from app.models.user import User
 from app.services.credit_service import CreditService
-from app.services.user_service import on_user_created
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -117,46 +115,6 @@ def test_concurrent_consume_last_credit():
     with ThreadPoolExecutor(2) as pool:
         results = sorted(pool.map(attempt, range(2)))
     assert results == ["402", "ok"]
-    assert cols(uid) == (0, 0)
-
-
-def test_signup_bonus_once_and_not_for_disposable(monkeypatch):
-    monkeypatch.setattr(get_settings(), "DEPLOYMENT_MODE", "saas")
-    good = make_user(email=f"{uuid.uuid4().hex[:6]}.x+a@gmail.com")
-    spam = make_user(email=f"{uuid.uuid4().hex[:6]}@mailinator.com")
-    with SessionLocal() as db:
-        for _ in range(2):  # the hook running twice still grants once
-            on_user_created(db, db.get(User, good))
-        on_user_created(db, db.get(User, spam))
-        alias = User(email=normalize_email(db.get(User, good).email).replace("@gmail.com", "+2@gmail.com"))
-        db.add(alias)
-        db.commit()
-        on_user_created(db, alias)  # same inbox, different account: no second gift
-    assert cols(good) == (5, 0)
-    assert cols(spam) == (0, 0)
-    assert cols(alias.id) == (0, 0)
-
-
-def test_signup_bonus_is_configurable_and_zero_disables_it(monkeypatch):
-    monkeypatch.setattr(get_settings(), "DEPLOYMENT_MODE", "saas")
-    monkeypatch.setattr(get_settings(), "SIGNUP_BONUS_CREDITS", 8)
-    custom = make_user(email=f"{uuid.uuid4().hex[:6]}@example.com")
-    with SessionLocal() as db:
-        on_user_created(db, db.get(User, custom))
-    assert cols(custom) == (8, 0)
-
-    monkeypatch.setattr(get_settings(), "SIGNUP_BONUS_CREDITS", 0)
-    zero = make_user(email=f"{uuid.uuid4().hex[:6]}@example.com")
-    with SessionLocal() as db:
-        on_user_created(db, db.get(User, zero))
-        rows = db.scalar(select(func.count()).where(CreditLedger.user_id == zero))
-    assert cols(zero) == (0, 0) and rows == 0
-
-
-def test_signup_bonus_is_off_in_self_hosted():
-    uid = make_user()
-    with SessionLocal() as db:
-        on_user_created(db, db.get(User, uid))
     assert cols(uid) == (0, 0)
 
 

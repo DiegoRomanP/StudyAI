@@ -1,21 +1,14 @@
-"""What one AI request cost, and how to give it back.
-
-``self_hosted``: one use of the daily free-tier quota (``FreeAiQuota``), remembered by its UTC day (a ``date``).
-``saas``: one credit (``CreditService``), remembered by its ledger id. Either way the refund is
-exactly-once and never raises, so bookkeeping cannot hide the real outcome of a failed job.
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
 
 from sqlalchemy import update
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import InstrumentedAttribute, Session
 
 from app.core.logging import get_logger
+from app.llm.factory import resolve_llm_provider
 from app.models.credit_ledger import CreditReason
-from app.models.session import Session as StudySession
 from app.repositories.credit_repository import CreditRepository
 from app.services.credit_service import CreditService
 from app.services.free_ai_quota import FreeAiQuota
@@ -25,35 +18,45 @@ logger = get_logger(__name__)
 
 @dataclass(frozen=True)
 class AiCharge:
-    """saas: the credit's ledger row. (self_hosted keeps passing the UTC ``date`` of the spent free use.)"""
-
     ledger_id: int
 
 
-def charge_reinforcement_credit(db: Session, user_id: int, session_id: int) -> AiCharge:
-    """Spend one credit for an AI reinforcement; ``InsufficientCreditsError`` leaves everything untouched."""
-    # The claim (NONE/FAILED -> PROCESSING) is atomic, so attempts are serial: the key is unique per attempt.
-    attempt = CreditRepository(db).count_charges("session", session_id) + 1
+def uses_server_ai(db: Session, user_id: int, prepaid: bool | None = None) -> bool:
+    resolution = resolve_llm_provider(db, user_id, prepaid)
+    resolution.provider.close()
+    return resolution.runtime.bundled
+
+
+def charge_credit(db: Session, user_id: int, reason: CreditReason, column: InstrumentedAttribute, row_id: int) -> int:
+    reference = column.class_.__tablename__.removesuffix("s")
+    attempt = CreditRepository(db).count_charges(reference, row_id) + 1
     charge_id = CreditService(db).consume(
-        user_id, reason=CreditReason.REINFORCEMENT, reference_type="session", reference_id=session_id,
-        idempotency_key=f"reinforcement:{session_id}:{attempt}",
+        user_id, reason=reason, reference_type=reference, reference_id=row_id,
+        idempotency_key=f"{reason.value}:{row_id}:{attempt}",
     )
     try:
-        db.execute(
-            update(StudySession)
-            .where(StudySession.id == session_id)
-            .values(reinforcement_charge_ledger_id=charge_id)
-        )
+        db.execute(update(column.class_).where(column.class_.id == row_id).values({column: charge_id}))
         db.commit()
     except Exception:
         db.rollback()
         CreditService(db).refund(charge_id)
         raise
-    return AiCharge(charge_id)
+    return charge_id
+
+
+def refund_credit(db: Session, column: InstrumentedAttribute, row_id: int, charge_id: int, *conditions) -> None:
+    model = column.class_
+    cleared = db.execute(
+        update(model)
+        .where(model.id == row_id, column == charge_id, *conditions)
+        .values({column: None, model.updated_at: model.updated_at})
+    )
+    if cleared.rowcount:
+        CreditService(db).refund(charge_id)
+    db.commit()
 
 
 def refund_charge(db: Session, user_id: int, spent: date | AiCharge | None) -> None:
-    """Give back a free use (on the day it was spent) or a credit. Never raises."""
     if spent is None:
         return
     try:

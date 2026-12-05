@@ -1,338 +1,165 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { CreditBalanceDTO, SessionDetailDTO } from "../api/types";
-
 const api = vi.hoisted(() => ({
   getAppConfig: vi.fn(),
-  getCredits: vi.fn(),
-  getCreditHistory: vi.fn(),
+  getAccountUsage: vi.fn(),
   getLlmRuntime: vi.fn(),
-  startReinforcement: vi.fn(),
-  cancelReinforcement: vi.fn(),
-  listPlans: vi.fn(),
-  listDocuments: vi.fn(),
-  listGoals: vi.fn(),
   listProviderCatalog: vi.fn(),
   listLlmCredentials: vi.fn(),
-  getDashboard: vi.fn(),
-  archiveGoal: vi.fn(),
-  unarchiveGoal: vi.fn(),
+  startReinforcement: vi.fn(),
 }));
 
 vi.mock("../api/endpoints", () => ({ api }));
 
-import App from "../App";
-import { LegalLinks } from "../components/PublicLayout";
-import { CreditChip } from "../components/credits/CreditChip";
+import { getApiErrorMessage } from "../api/errors";
+import type { SessionDetailDTO } from "../api/types";
 import { CreditNotice } from "../components/credits/CreditNotice";
-import { StudySetup } from "../components/home/StudySetup";
+import { AiStep } from "../components/home/AiStep";
+import { writeFlag } from "../lib/onboardingStorage";
+import { REINFORCE_ALWAYS_FLAG } from "../lib/reinforcePreference";
 import { ReviewPanel } from "../components/session/ReviewPanel";
-import { GoalsPage } from "../pages/GoalsPage";
-import { getApiErrorMessage, isInsufficientCreditsError } from "../api/errors";
+import { AccountPage } from "../pages/AccountPage";
+import { SettingsPage } from "../pages/SettingsPage";
 
-const flags = { v7_startTransition: true, v7_relativeSplatPath: true };
+const models = { topic_analysis: "m", session_plan: "m", session_content: "m" };
+const included = { source: "ENV", provider: "GEMINI", bundled: true, free_ai: null, models, fallback_reason: null };
+const ownKey = { source: "USER", provider: "GEMINI", models, fallback_reason: null };
+const unavailable = { source: "UNAVAILABLE", provider: null, models, fallback_reason: "Conecta tu API key." };
+const usage = (total: number) => ({ total, documents_used: 0, max_documents: 15, active_goals_used: 0, max_active_goals: 10 });
+const config = (deployment_mode: string, free_credits_enabled: boolean) => ({
+  deployment_mode,
+  auth_mode: "demo",
+  free_credits_enabled,
+});
 
-function balance(overrides: Partial<CreditBalanceDTO> = {}): CreditBalanceDTO {
-  return {
-    purchased: 0,
-    pass_credits: 0,
-    pass_expires_at: null,
-    total: 0,
-    tier: "free",
-    max_documents: 3,
-    max_active_goals: 1,
-    documents_used: 0,
-    active_goals_used: 0,
-    ...overrides,
-  };
-}
-
-function wrap(node: React.ReactNode) {
-  return (
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}>
-      <MemoryRouter future={flags}>{node}</MemoryRouter>
-    </QueryClientProvider>
+function show(node: React.ReactNode) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>{node}</MemoryRouter>
+    </QueryClientProvider>,
   );
 }
-
-function axiosError(status: number, data: object) {
-  return { isAxiosError: true, response: { status, data } };
-}
-
-const session = (status: SessionDetailDTO["reinforcement_status"] = "NONE") =>
-  ({ id: 7, reinforcement_status: status, reinforcement_error: "" }) as SessionDetailDTO;
 
 beforeEach(() => {
   vi.clearAllMocks();
   window.localStorage.clear();
-  api.getAppConfig.mockResolvedValue({ deployment_mode: "saas", auth_mode: "demo" });
-  api.getCredits.mockResolvedValue(balance({ purchased: 14, total: 14, tier: "credits" }));
-  api.getCreditHistory.mockResolvedValue([]);
-  api.getLlmRuntime.mockResolvedValue({ source: "UNAVAILABLE", provider: null, models: {}, fallback_reason: "" });
-  api.listPlans.mockResolvedValue([]);
-  api.listDocuments.mockResolvedValue([]);
-  api.listGoals.mockResolvedValue([]);
-  api.listProviderCatalog.mockResolvedValue([]);
+  writeFlag(REINFORCE_ALWAYS_FLAG, null);
+  api.getAppConfig.mockResolvedValue(config("saas", true));
+  api.getAccountUsage.mockResolvedValue(usage(10));
+  api.getLlmRuntime.mockResolvedValue(included);
+  api.listProviderCatalog.mockResolvedValue([
+    {
+      provider: "GEMINI",
+      label: "Gemini",
+      requires_model_selection: false,
+      default_model: "m",
+      default_base_url: null,
+      common_models: [],
+      key_placeholder: "",
+      requires_api_key: true,
+      supports_model_discovery: false,
+      supports_custom_base_url: false,
+      allows_custom_model: false,
+    },
+  ]);
   api.listLlmCredentials.mockResolvedValue([]);
 });
 
-describe("CreditNotice", () => {
-  it("free tier: shows the free credits left, the failure refund and the pricing link", async () => {
-    render(wrap(<CreditNotice balance={balance({ purchased: 2, total: 2 })} />));
-    expect(await screen.findByRole("link", { name: "Ver precios" })).toHaveAttribute("href", "/precios");
-    expect(screen.getByText(/Te quedan/)).toHaveTextContent("Te quedan 2 de 5 gratis");
-    expect(screen.getByText(/Si la generación falla, te devolvemos el crédito/)).toBeInTheDocument();
+describe("free credits", () => {
+  it.each([
+    ["AiStep", <AiStep />],
+    ["AccountPage", <AccountPage />],
+    ["SettingsPage", <SettingsPage />],
+  ])("shows the balance and the own-key notice in %s", async (_name, node) => {
+    show(node);
+    expect(await screen.findByText("IA incluida: 10 créditos; conecta tu clave para uso ilimitado.")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /precios|comprar/i })).not.toBeInTheDocument();
   });
 
-  it("free beta: hides the pricing link and shows configured signup credits", async () => {
-    api.getAppConfig.mockResolvedValue({
-      deployment_mode: "saas",
-      auth_mode: "demo",
-      billing_enabled: false,
-      signup_bonus_credits: 5,
-    });
-    render(wrap(<CreditNotice balance={balance({ purchased: 2, total: 2 })} />));
-    expect(await screen.findByText(/Beta gratuita/)).toBeInTheDocument();
-    expect(screen.getByText(/Te quedan/)).toHaveTextContent("Te quedan 2 de 5 gratis");
-    expect(screen.queryByRole("link", { name: "Ver precios" })).not.toBeInTheDocument();
+  it("shows the included AI as the one in use and the own key as optional", async () => {
+    show(<AiStep />);
+    expect(await screen.findByRole("button", { name: "IA incluida (en uso)" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Mi API key (opcional)" })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByText(/No necesitas conectar nada/)).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Proveedores disponibles" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Mi API key (opcional)" }));
+    expect(screen.getByRole("group", { name: "Proveedores disponibles" })).toBeInTheDocument();
   });
 
-  it("with purchased credits: shows the balance", () => {
-    render(wrap(<CreditNotice balance={balance({ tier: "credits", purchased: 14, total: 14 })} />));
-    expect(screen.getByText(/Tienes/)).toHaveTextContent("Tienes 14 créditos");
+  it("offers only the own key in the AI step without credits left", async () => {
+    api.getAccountUsage.mockResolvedValue(usage(0));
+    api.getLlmRuntime.mockResolvedValue(unavailable);
+    show(<AiStep />);
+    expect(await screen.findByRole("button", { name: "Mi API key" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByRole("button", { name: /IA incluida/ })).not.toBeInTheDocument();
   });
 
-  it("with a pass: shows expiry and the monthly credits", () => {
-    render(
-      wrap(
-        <CreditNotice
-          balance={balance({ tier: "pass", pass_credits: 120, total: 120, pass_expires_at: "2026-12-05T12:00:00Z" })}
-        />,
-      ),
-    );
-    const text = screen.getByText(/Tu pase vence/);
-    expect(text).toHaveTextContent(/Tu pase vence el 5 dic/);
-    expect(text).toHaveTextContent("Te quedan 120 de 150 créditos este mes");
+  it("offers to connect a key when credits run out", async () => {
+    api.getAccountUsage.mockResolvedValue(usage(0));
+    api.getLlmRuntime.mockResolvedValue(unavailable);
+    show(<CreditNotice />);
+    expect(await screen.findByRole("link", { name: "Conectar mi clave" })).toHaveAttribute("href", "/settings");
+    expect(screen.getByText("IA incluida: 0 créditos")).toBeInTheDocument();
   });
-});
 
-describe("CreditChip", () => {
-  it("shows the balance and opens the history dialog", async () => {
-    api.getCreditHistory.mockResolvedValue([
-      {
-        id: 1,
-        delta: -1,
-        reason: "plan",
-        source: "purchased",
-        reference_type: "plan",
-        reference_id: 3,
-        balance_after: 13,
-        created_at: "2026-11-02T10:00:00",
+  it("says the learner's own key spends nothing", async () => {
+    api.getLlmRuntime.mockResolvedValue(ownKey);
+    show(<CreditNotice />);
+    expect(await screen.findByText(/Usas tu clave: no gastas créditos/)).toHaveTextContent("10 créditos");
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["saas without free credits", config("saas", false)],
+    ["self-hosted", config("self_hosted", false)],
+  ])("shows nothing in %s", async (_name, value) => {
+    api.getAppConfig.mockResolvedValue(value);
+    const { container } = show(<CreditNotice />);
+    await waitFor(() => expect(api.getAppConfig).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(container).toBeEmptyDOMElement();
+    expect(api.getAccountUsage).not.toHaveBeenCalled();
+    expect(api.getLlmRuntime).not.toHaveBeenCalled();
+  });
+
+  it("blocks the reinforcement without credits and never auto-starts it", async () => {
+    writeFlag(REINFORCE_ALWAYS_FLAG, "1");
+    api.getAccountUsage.mockResolvedValue(usage(0));
+    api.getLlmRuntime.mockResolvedValue(unavailable);
+    show(<ReviewPanel session={{ id: 7, reinforcement_status: "NONE", reinforcement_error: "" } as SessionDetailDTO} />);
+    expect(await screen.findByRole("link", { name: "Conectar mi clave" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Reforzar con IA" })).toBeDisabled();
+    expect(api.startReinforcement).not.toHaveBeenCalled();
+  });
+
+  it("re-reads the balance after starting a reinforcement", async () => {
+    api.startReinforcement.mockResolvedValue({ id: 7, reinforcement_status: "PROCESSING" });
+    show(<ReviewPanel session={{ id: 7, reinforcement_status: "FAILED", reinforcement_error: "" } as SessionDetailDTO} />);
+    await screen.findByRole("button", { name: "Reintentar con IA" });
+    await waitFor(() => expect(api.getAccountUsage).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole("button", { name: "Reintentar con IA" }));
+    await waitFor(() => expect(api.getAccountUsage).toHaveBeenCalledTimes(2));
+  });
+
+  it("shows the server message of LLM_UNAVAILABLE", () => {
+    const error = {
+      isAxiosError: true,
+      response: {
+        status: 502,
+        data: {
+          detail: "Conecta tu API key en Conectar IA.",
+          code: "LLM_UNAVAILABLE",
+          provider: null,
+          upstream_status: null,
+          retryable: false,
+          retry_after_seconds: null,
+        },
       },
-    ]);
-    render(wrap(<CreditChip />));
-
-    const chip = await screen.findByRole("button", { name: /14 créditos/ });
-    fireEvent.click(chip);
-
-    const dialog = await screen.findByRole("dialog", { name: "Tus créditos" });
-    expect(await within(dialog).findByText("Plan de estudio")).toBeInTheDocument();
-    expect(within(dialog).getByText("-1")).toBeInTheDocument();
-  });
-
-  it("flags the empty state when no credits are left", async () => {
-    api.getCredits.mockResolvedValue(balance());
-    render(wrap(<CreditChip />));
-    expect(await screen.findByRole("button", { name: /Sin créditos/ })).toBeInTheDocument();
-  });
-});
-
-describe("ReviewPanel with credits", () => {
-  it("disables the AI button with its reason when there are no credits", async () => {
-    api.getCredits.mockResolvedValue(balance());
-    render(wrap(<ReviewPanel session={session()} />));
-
-    const button = await screen.findByRole("button", { name: "Reforzar con IA" });
-    await waitFor(() => expect(button).toBeDisabled());
-    const reason = document.getElementById(button.getAttribute("aria-describedby") ?? "");
-    expect(reason).toHaveTextContent(/Sin créditos/);
-  });
-
-  it("warns before spending a credit", async () => {
-    render(wrap(<ReviewPanel session={session()} />));
-    expect(await screen.findByText(/usa 1 crédito/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Reforzar con IA" })).toBeEnabled();
-  });
-
-  it("opens the out-of-credits dialog on a 402 and closes it", async () => {
-    api.startReinforcement.mockRejectedValue(axiosError(402, { detail: "Sin créditos.", code: "INSUFFICIENT_CREDITS" }));
-    render(wrap(<ReviewPanel session={session()} />));
-
-    fireEvent.click(await screen.findByRole("button", { name: "Reforzar con IA" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Solo esta sesión" }));
-
-    const dialog = await screen.findByRole("dialog", { name: "Te quedaste sin créditos" });
-    expect(within(dialog).getByRole("link", { name: /Ver precios/ })).toHaveAttribute("href", "/precios");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Ahora no" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-  });
-
-  it("free beta: disables AI without a pricing link and opens free-beta out-of-credits dialog", async () => {
-    api.getAppConfig.mockResolvedValue({
-      deployment_mode: "saas",
-      auth_mode: "demo",
-      billing_enabled: false,
-      signup_bonus_credits: 5,
-    });
-    api.getCredits.mockResolvedValue(balance());
-    render(wrap(<ReviewPanel session={session()} />));
-
-    const button = await screen.findByRole("button", { name: "Reforzar con IA" });
-    await waitFor(() => expect(button).toBeDisabled());
-    const reason = document.getElementById(button.getAttribute("aria-describedby") ?? "");
-    expect(reason).toHaveTextContent(/beta gratuita/);
-    expect(screen.queryByRole("link", { name: /Ver precios/ })).not.toBeInTheDocument();
-  });
-
-  it("free beta: out-of-credits dialog hides recharge link and shows beta copy", async () => {
-    api.getAppConfig.mockResolvedValue({
-      deployment_mode: "saas",
-      auth_mode: "demo",
-      billing_enabled: false,
-      signup_bonus_credits: 5,
-    });
-    api.startReinforcement.mockRejectedValue(axiosError(402, { detail: "Sin créditos.", code: "INSUFFICIENT_CREDITS" }));
-    render(wrap(<ReviewPanel session={session()} />));
-
-    fireEvent.click(await screen.findByRole("button", { name: "Reforzar con IA" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Solo esta sesión" }));
-
-    const dialog = await screen.findByRole("dialog", { name: "Te quedaste sin créditos" });
-    expect(within(dialog).getByText(/5 créditos gratis/)).toBeInTheDocument();
-    expect(within(dialog).queryByRole("link", { name: /Ver precios/ })).not.toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole("button", { name: "Entendido" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-  });
-});
-
-describe("free beta navigation and setup", () => {
-  it("LegalLinks shows Beta gratuita instead of Precios when billing is disabled", async () => {
-    api.getAppConfig.mockResolvedValue({
-      deployment_mode: "saas",
-      auth_mode: "demo",
-      billing_enabled: false,
-      signup_bonus_credits: 5,
-    });
-    render(wrap(<LegalLinks />));
-    expect(await screen.findByRole("link", { name: "Beta gratuita" })).toHaveAttribute("href", "/precios");
-    expect(screen.queryByRole("link", { name: "Precios" })).not.toBeInTheDocument();
-  });
-
-  it("StudySetup hides Recargar créditos when billing is disabled", async () => {
-    api.getAppConfig.mockResolvedValue({
-      deployment_mode: "saas",
-      auth_mode: "demo",
-      billing_enabled: false,
-      signup_bonus_credits: 5,
-    });
-    api.getCredits.mockResolvedValue(balance());
-    api.listDocuments.mockResolvedValue([
-      {
-        id: 1,
-        filename: "apuntes.pdf",
-        content_type: "application/pdf",
-        size_bytes: 1200,
-        status: "INDEXED",
-        error_message: "",
-        chunk_count: 4,
-        created_at: "2026-11-01T00:00:00Z",
-      },
-    ]);
-    render(wrap(<StudySetup />));
-
-    fireEvent.click(await screen.findByLabelText(/apuntes\.pdf/));
-    fireEvent.click(screen.getByRole("button", { name: "Continuar" }));
-    fireEvent.change(await screen.findByLabelText("Tu meta"), { target: { value: "Aprobar cálculo" } });
-    fireEvent.click(screen.getByRole("button", { name: "Continuar" }));
-
-    expect(await screen.findByText(/Ya usaste los 5 créditos incluidos en la beta gratuita/)).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Recargar créditos" })).not.toBeInTheDocument();
-  });
-});
-
-describe("saas-only wiring", () => {
-  it("self_hosted: no chip and /account/credits is never called", async () => {
-    api.getAppConfig.mockResolvedValue({ deployment_mode: "self_hosted", auth_mode: "demo" });
-    api.getDashboard.mockResolvedValue({ scores: [], weak_topics: [], upcoming_reviews: [], sessions_completed: 0, average_score: 0 });
-    render(
-      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <MemoryRouter initialEntries={["/inicio"]} future={flags}>
-          <App />
-        </MemoryRouter>
-      </QueryClientProvider>,
-    );
-    expect(await screen.findByText("Paso 1 de 4")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /créditos/ })).not.toBeInTheDocument();
-    expect(api.getCredits).not.toHaveBeenCalled();
-  });
-
-  it("saas: the chip is in the shell", async () => {
-    api.getDashboard.mockResolvedValue({ scores: [], weak_topics: [], upcoming_reviews: [], sessions_completed: 0, average_score: 0 });
-    render(
-      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <MemoryRouter initialEntries={["/inicio"]} future={flags}>
-          <App />
-        </MemoryRouter>
-      </QueryClientProvider>,
-    );
-    expect((await screen.findAllByRole("button", { name: /14 créditos/ })).length).toBeGreaterThan(0);
-  });
-});
-
-describe("errors", () => {
-  it("recognises 402 INSUFFICIENT_CREDITS only", () => {
-    expect(isInsufficientCreditsError(axiosError(402, { code: "INSUFFICIENT_CREDITS" }))).toBe(true);
-    expect(isInsufficientCreditsError(axiosError(402, { code: "OTHER" }))).toBe(false);
-    expect(isInsufficientCreditsError(axiosError(403, { code: "PLAN_LIMIT_REACHED" }))).toBe(false);
-  });
-
-  it("shows the server message of a PLAN_LIMIT_REACHED 403", () => {
-    const error = axiosError(403, { detail: "Llegaste al límite de 3 documentos.", code: "PLAN_LIMIT_REACHED" });
-    expect(getApiErrorMessage(error, "x")).toBe("Llegaste al límite de 3 documentos.");
-  });
-});
-
-describe("GoalsPage archive (saas)", () => {
-  const goal = (id: number, title: string, archived_at: string | null = null) => ({
-    id,
-    title,
-    description: "",
-    goal_type: "LEARNING",
-    exam_date: null,
-    archived_at,
-    created_at: "2026-11-01T00:00:00Z",
-  });
-
-  it("archives an active goal and folds archived ones apart", async () => {
-    api.listGoals.mockResolvedValue([goal(1, "Cálculo"), goal(2, "Historia", "2026-11-02T00:00:00Z")]);
-    api.archiveGoal.mockResolvedValue(goal(1, "Cálculo", "2026-11-03T00:00:00Z"));
-    render(wrap(<GoalsPage />));
-
-    expect(await screen.findByText("Archivadas · 1")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Desarchivar «Historia»" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Archivar «Cálculo»" }));
-    await waitFor(() => expect(api.archiveGoal).toHaveBeenCalledWith(1));
-  });
-
-  it("shows the server message when unarchiving hits the plan limit", async () => {
-    api.listGoals.mockResolvedValue([goal(2, "Historia", "2026-11-02T00:00:00Z")]);
-    api.unarchiveGoal.mockRejectedValue(axiosError(403, { detail: "Solo puedes tener 1 meta activa.", code: "PLAN_LIMIT_REACHED" }));
-    render(wrap(<GoalsPage />));
-
-    fireEvent.click(await screen.findByRole("button", { name: "Desarchivar «Historia»" }));
-    expect(await screen.findByText("Solo puedes tener 1 meta activa.")).toBeInTheDocument();
+    };
+    expect(getApiErrorMessage(error, "otro")).toBe("Conecta tu API key en Conectar IA.");
   });
 });

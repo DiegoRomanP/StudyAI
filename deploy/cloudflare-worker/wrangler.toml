@@ -1,0 +1,7 @@
+name = "studyai-api-proxy"
+main = "api-proxy.js"
+compatibility_date = "2026-01-01"
+workers_dev = false
+
+[triggers]
+crons = ["0 9 */4 * *"]

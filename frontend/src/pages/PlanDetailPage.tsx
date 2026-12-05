@@ -19,6 +19,8 @@ import {
   Skeleton,
 } from "../components/ui";
 import { useLlmRuntime, usePlan, useResumePlan } from "../hooks/queries";
+import { useCredits } from "../hooks/useCredits";
+import { CreditNotice } from "../components/credits/CreditNotice";
 import { parsePositiveSafeRouteId } from "../lib/routeIds";
 import { findNextSession, isSessionReady, rankTopics, routeOrder, type RankedTopic } from "../lib/studyProgress";
 
@@ -273,6 +275,8 @@ function IncompletePlan({ plan, updateError }: { plan: PlanDTO; updateError: Rea
   const reasonId = useId();
 
   const noFreeUses = runtime.data?.bundled === true && runtime.data.free_ai?.remaining === 0;
+  const { outOfCredits } = useCredits();
+  const blocked = noFreeUses || outOfCredits;
   const selectedTopics = plan.topics.filter((topic) => topic.selected).length;
   const total = plan.progress_total ?? 0;
   const kept =
@@ -311,12 +315,13 @@ function IncompletePlan({ plan, updateError }: { plan: PlanDTO; updateError: Rea
       <div className="space-y-2">
         <Button
           type="button"
-          disabled={noFreeUses || resume.isPending}
-          aria-describedby={noFreeUses ? reasonId : undefined}
+          disabled={blocked || resume.isPending}
+          aria-describedby={blocked ? reasonId : undefined}
           onClick={continueGeneration}
         >
           {resume.isPending ? "Continuando…" : "Continuar generación"}
         </Button>
+        <CreditNotice onlyEmpty id={reasonId} />
         {noFreeUses && (
           <p id={reasonId} className="text-sm text-text-muted">
             Sin usos gratis hoy.{" "}
@@ -331,8 +336,7 @@ function IncompletePlan({ plan, updateError }: { plan: PlanDTO; updateError: Rea
         <Link className="underline" to="/settings">
           Conectar IA
         </Link>{" "}
-        y continúa la generación. Si usas Ollama, comprueba que su servidor tenga OLLAMA_CONTEXT_LENGTH de al menos
-        16384.
+        y continúa la generación.
       </p>
     </div>
   );

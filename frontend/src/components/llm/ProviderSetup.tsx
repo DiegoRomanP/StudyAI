@@ -1,11 +1,9 @@
-import { ChevronDown, Lock, RefreshCw, SquareTerminal, Trash2 } from "lucide-react";
+import { ChevronDown, Lock, Trash2 } from "lucide-react";
 
-import { getApiErrorMessage } from "../../api/errors";
 import type { LLMCredentialDTO, ProviderCatalogEntry } from "../../api/types";
 import { HelpTip } from "../help/HelpTip";
 import { Badge, Button, Card, Input, Select } from "../ui";
 import { useProviderSetup } from "../../hooks/useProviderSetup";
-import { AGENT_CLI_LOGIN, isAgentCli } from "../../lib/aiSetupHelp";
 
 export type ProviderSetupVariant = "compact" | "advanced";
 
@@ -33,15 +31,14 @@ export function ProviderSetup({
   });
   const advanced = variant === "advanced";
   const providerId = catalogEntry.provider.toLowerCase();
-  const modelFieldVisible =
-    catalogEntry.requires_model_selection && (Boolean(credential) || !catalogEntry.requires_api_key);
+  const modelFieldVisible = catalogEntry.requires_model_selection && Boolean(credential);
 
   // Why a button is disabled, shown under the buttons and linked with aria-describedby.
   // Transient "operation pending" states are not explained: they clear by themselves.
   const missingModel = catalogEntry.requires_model_selection && !setup.resolvedModel;
   const modelReason = missingModel
     ? "Elige un modelo de la lista o escribe su ID."
-    : setup.changingKey && catalogEntry.requires_api_key
+    : setup.changingKey
       ? "Guarda la clave nueva antes de cambiar el modelo."
       : null;
   const activateReason = setup.changingKey
@@ -49,15 +46,12 @@ export function ProviderSetup({
     : setup.hasUnsupportedStoredModel
       ? "Este modelo ya no está disponible: elige otro y guárdalo."
       : !setup.isVerifiedForDraft
-        ? catalogEntry.requires_api_key
-          ? "Primero pulsa «Probar configuración guardada»."
-          : "Primero pulsa «Guardar y verificar modelo»."
+        ? "Primero pulsa «Probar configuración guardada»."
         : null;
   const clearUrlReason = setup.resolvedModel
     ? null
     : "Elige un modelo primero: se guardará junto con la dirección predeterminada.";
   const showsActivate = Boolean(credential) && !setup.isActive && !setup.isStoredActive;
-  const showsModelSave = !catalogEntry.requires_api_key || Boolean(credential);
   const modelReasonId = `provider-${providerId}-model-reason`;
   const activateReasonId = `provider-${providerId}-activate-reason`;
   const clearUrlReasonId = `provider-${providerId}-clear-url-reason`;
@@ -77,13 +71,7 @@ export function ProviderSetup({
             {/* advanced: name and status live in the SettingsPage <summary> */}
             {credential ? (
               <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-text-muted">
-                <span className="font-mono text-xs">
-                  {catalogEntry.requires_api_key
-                    ? credential.masked_api_key
-                    : isAgentCli(catalogEntry)
-                      ? "Sesión de la terminal"
-                      : "Modelo local"}
-                </span>
+                <span className="font-mono text-xs">{credential.masked_api_key}</span>
                 {advanced ? (
                   <span className="sr-only">{setup.isVerifiedForDraft ? "Verificada" : "Sin verificar"}</span>
                 ) : (
@@ -93,29 +81,8 @@ export function ProviderSetup({
                 )}
               </div>
             ) : !advanced ? (
-              <p className="mt-1 text-sm text-text-muted">
-                {catalogEntry.requires_api_key
-                  ? "Todavía no está configurada"
-                  : isAgentCli(catalogEntry)
-                    ? "Usa tu suscripción o sus modelos gratuitos"
-                    : "Configura un modelo local"}
-              </p>
+              <p className="mt-1 text-sm text-text-muted">Todavía no está configurada</p>
             ) : null}
-            {catalogEntry.installed === false && (
-              <p className="mt-1 text-sm text-state-warning" role="status">
-                No está instalada en el equipo donde corre StudyInFlow. Instálala e inicia sesión en la terminal.
-              </p>
-            )}
-            {isAgentCli(catalogEntry) && AGENT_CLI_LOGIN[catalogEntry.provider] && (
-              <p className="mt-1 flex items-center gap-1.5 text-xs text-text-muted">
-                {advanced ? (
-                  <SquareTerminal aria-hidden="true" className="h-4 w-4 shrink-0" />
-                ) : (
-                  <>Inicia sesión una vez en la terminal:</>
-                )}{" "}
-                <code className="font-mono">{AGENT_CLI_LOGIN[catalogEntry.provider]}</code>
-              </p>
-            )}
           </div>
           {setup.isActive && (advanced ? <span className="sr-only">Activo</span> : <Badge color="green">Activo</Badge>)}
         </div>
@@ -160,21 +127,13 @@ export function ProviderSetup({
             <Select
               id={`provider-${providerId}-model`}
               label="Modelo"
-              hint={
-                advanced
-                  ? undefined
-                  : isAgentCli(catalogEntry)
-                  ? "Modelos que esta herramienta permite usar con tu sesión."
-                  : catalogEntry.supports_model_discovery
-                  ? "Elige un modelo disponible en el servidor del proveedor."
-                  : "El modelo sugerido viene del catálogo del servidor."
-              }
+              hint={advanced ? undefined : "El modelo sugerido viene del catálogo del servidor."}
               value={setup.modelChoice}
               onChange={(event) => {
                 setup.setModelChoice(event.target.value);
                 setup.markDraftChanged();
               }}
-              disabled={setup.operationPending || setup.isDiscoveryLoading}
+              disabled={setup.operationPending}
             >
               <option value="">Selecciona un modelo</option>
               {setup.modelOptions.map((model) => (
@@ -198,30 +157,6 @@ export function ProviderSetup({
                 }}
                 disabled={setup.operationPending}
               />
-            )}
-
-            {catalogEntry.supports_model_discovery && (
-              <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-text-muted">
-                <span>
-                  {advanced ? setup.modelOptions.length : `${setup.modelOptions.length} modelos disponibles`}
-                </span>
-                <Button
-                  variant="ghost"
-                  type="button"
-                  aria-label={advanced ? "Actualizar modelos" : undefined}
-                  className="px-2 py-2 text-action"
-                  onClick={() => void setup.refetchDiscoveredModels()}
-                  disabled={setup.operationPending || setup.isDiscoveryLoading}
-                >
-                  {advanced ? <RefreshCw aria-hidden="true" className="h-4 w-4" /> : "Actualizar modelos"}
-                </Button>
-              </div>
-            )}
-
-            {catalogEntry.supports_model_discovery && setup.discoveryError && (
-              <p className="text-sm text-state-error" role="alert">
-                {getApiErrorMessage(setup.discoveryError, "No se pudieron descubrir los modelos disponibles.")}
-              </p>
             )}
 
             {setup.hasUnsupportedStoredModel && (
@@ -316,27 +251,12 @@ export function ProviderSetup({
 
         <div className="flex flex-wrap items-center gap-2">
           {setup.showKeyForm && (
-            <Button type="button" onClick={setup.handleSaveKey} disabled={setup.verifying}>
+            <Button type="button" onClick={setup.handleSaveKey} disabled={setup.operationPending}>
               {setup.activeAction === "save-key" ? "Guardando…" : "Guardar clave"}
             </Button>
           )}
 
-          {!catalogEntry.requires_api_key && (
-            <Button
-              type="button"
-              onClick={setup.handleConfigureWithoutKey}
-              disabled={setup.verifying || (catalogEntry.requires_model_selection && !setup.resolvedModel)}
-              aria-describedby={missingModel ? modelReasonId : undefined}
-            >
-              {setup.activeAction === "configure"
-                ? "Verificando…"
-                : credential
-                  ? "Guardar y verificar modelo"
-                  : "Conectar y verificar modelo"}
-            </Button>
-          )}
-
-          {credential && catalogEntry.requires_api_key && (
+          {credential && (
             <Button
               type="button"
               onClick={setup.handleSaveModel}
@@ -347,7 +267,7 @@ export function ProviderSetup({
             </Button>
           )}
 
-          {credential && catalogEntry.requires_api_key && (
+          {credential && (
             <Button
               variant="secondary"
               type="button"
@@ -386,7 +306,7 @@ export function ProviderSetup({
             </Button>
           )}
 
-          {credential && catalogEntry.requires_api_key && !setup.changingKey && (
+          {credential && !setup.changingKey && (
             <Button
               variant={advanced ? "ghost" : "secondary"}
               type="button"
@@ -429,9 +349,9 @@ export function ProviderSetup({
           )}
         </div>
 
-        {((showsModelSave && modelReason) || (showsActivate && activateReason)) && (
+        {((credential && modelReason) || (showsActivate && activateReason)) && (
           <div className="space-y-1 text-sm text-text-muted">
-            {showsModelSave && modelReason && <p id={modelReasonId}>{modelReason}</p>}
+            {credential && modelReason && <p id={modelReasonId}>{modelReason}</p>}
             {showsActivate && activateReason && <p id={activateReasonId}>{activateReason}</p>}
           </div>
         )}

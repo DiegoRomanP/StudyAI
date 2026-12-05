@@ -15,6 +15,7 @@ afterEach(cleanup);
 
 // A test's unfinished quiz answers must not resume in the next test.
 afterEach(() => {
+  if (typeof window === "undefined") return;
   for (const key of Object.keys(window.localStorage)) {
     if (key.startsWith("studyai.quizDraft.")) window.localStorage.removeItem(key);
   }

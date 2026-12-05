@@ -160,6 +160,14 @@ describe("LoginPage", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Correo o contraseña incorrectos.");
   });
 
+  it("states the minimum age and the legal texts next to Google", async () => {
+    renderAt("/login");
+
+    expect(await screen.findByText(/confirmas que tienes 18 años o más/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "términos de uso" })).toHaveAttribute("href", "/terminos");
+    expect(screen.getByRole("link", { name: "política de privacidad" })).toHaveAttribute("href", "/privacidad");
+  });
+
   it("continues with Google and keeps the destination", async () => {
     auth.signInWithOAuth.mockResolvedValue({ error: null });
     renderAt("/login?next=%2Fplan");
@@ -205,6 +213,31 @@ describe("SignupPage", () => {
       password: "secreto123",
       options: { emailRedirectTo: `${window.location.origin}/inicio` },
     });
+  });
+
+  it("asks to confirm the minimum age", async () => {
+    renderAt("/registro");
+
+    expect(await screen.findByRole("checkbox", { name: /18 años o más/ })).toBeInTheDocument();
+  });
+
+  it("mentions the free credits and keeps the own key optional", async () => {
+    api.getAppConfig.mockResolvedValue({
+      deployment_mode: "saas",
+      auth_mode: "supabase",
+      free_credits_enabled: true,
+      signup_bonus_credits: 10,
+    });
+    renderAt("/registro");
+
+    expect(await screen.findByText(/10 créditos gratis de IA.*API key es opcional/)).toBeInTheDocument();
+  });
+
+  it("asks for the own key without free credits", async () => {
+    renderAt("/registro");
+
+    expect(await screen.findByText(/conecta tu propia API key para generar tus planes/)).toBeInTheDocument();
+    expect(screen.queryByText(/créditos/)).not.toBeInTheDocument();
   });
 
   it("rejects a short password before calling Supabase", async () => {

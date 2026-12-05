@@ -10,9 +10,11 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy import text
 
 from app.api.v1.router import api_router
 from app.core.config import DEFAULT_SECRET_KEY, get_settings
+from app.core.edge import origin_verified
 from app.core.exceptions import (
     AuthenticationError,
     ConflictError,
@@ -45,17 +47,18 @@ logger = get_logger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    configure_logging()
-    if get_settings().SECRET_KEY == DEFAULT_SECRET_KEY:
+    settings = get_settings()
+    configure_logging(settings.LOG_LEVEL)
+    if settings.SECRET_KEY == DEFAULT_SECRET_KEY:
         logger.warning("SECRET_KEY is the default value: stored API keys are encrypted with a public key; set a random SECRET_KEY.")
-    init_db()
-    # Background tasks die with the process (reload, crash): nothing would ever finish them.
-    with SessionLocal() as db:
-        recover_interrupted_plans(db)
-        recover_interrupted_reinforcements(db)
-        QuizRepository(db).recover_interrupted_grading()
-    register_handlers()  # wire SM-2 updates to the session.completed event
-    register_route_handlers()  # exams adjust the adaptive route
+    if not settings.RUNNING_IN_LAMBDA:
+        init_db()
+        with SessionLocal() as db:
+            recover_interrupted_plans(db)
+            recover_interrupted_reinforcements(db)
+            QuizRepository(db).recover_interrupted_grading()
+    register_handlers()
+    register_route_handlers()
     logger.info("StudyAI backend ready.")
     try:
         yield
@@ -94,10 +97,25 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
 
+    @app.middleware("http")
+    async def _verify_origin(request: Request, call_next):
+        if get_settings().ORIGIN_VERIFY_SECRET and not origin_verified(request):
+            return JSONResponse(status_code=403, content={"detail": "Forbidden"})
+        return await call_next(request)
+
     _register_exception_handlers(app)
 
     @app.get("/health", tags=["system"])
     def health() -> dict[str, str]:
+        return {"status": "ok"}
+
+    @app.get("/health/db", tags=["system"])
+    def health_db():
+        try:
+            with SessionLocal() as db:
+                db.execute(text("SELECT 1"))
+        except Exception:
+            return JSONResponse(status_code=503, content={"status": "error"})
         return {"status": "ok"}
 
     # Endpoints are mounted at the root to match docs/api_contract.yaml

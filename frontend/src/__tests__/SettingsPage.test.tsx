@@ -11,7 +11,6 @@ const api = vi.hoisted(() => ({
   listLlmCredentials: vi.fn(),
   getLlmRuntime: vi.fn(),
   saveLlmCredential: vi.fn(),
-  listProviderModels: vi.fn(),
   updateLlmCredentialModel: vi.fn(),
   testLlmCredential: vi.fn(),
   activateLlmCredential: vi.fn(),
@@ -130,6 +129,37 @@ describe("SettingsPage", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Conectar IA" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: `Ayuda: ${PAGE_GUIDES["conectar-ia"].title}` })).toBeInTheDocument();
     expect(await screen.findByText("Modo demo (respuestas de ejemplo, sin costo)")).toBeInTheDocument();
+  });
+
+  it("lists exactly the five BYOK providers in a single list", async () => {
+    const labels = ["Anthropic (Claude)", "OpenAI", "Google Gemini", "DeepSeek", "xAI Grok"];
+    api.listProviderCatalog.mockResolvedValue(
+      (["ANTHROPIC", "OPENAI", "GEMINI", "DEEPSEEK", "XAI"] as const).map((provider, i) => ({
+        ...catalog,
+        provider,
+        label: labels[i],
+      })),
+    );
+    renderSettings();
+
+    const list = await screen.findByRole("region", { name: "Proveedores" });
+    expect([...list.querySelectorAll("summary")].map((item) => item.textContent?.replace("Sin configurar", ""))).toEqual(labels);
+    expect(screen.getAllByRole("region", { name: /^Proveedores/ })).toHaveLength(1);
+    expect(screen.queryByText(/terminal|ollama/i)).not.toBeInTheDocument();
+  });
+
+  it("asks to connect a key when the runtime is unavailable", async () => {
+    api.getLlmRuntime.mockResolvedValue({
+      source: "UNAVAILABLE",
+      provider: null,
+      models: { topic_analysis: "no disponible", session_plan: "no disponible", session_content: "no disponible" },
+      fallback_reason: "Conecta tu API key en Conectar IA para generar planes.",
+    });
+    renderSettings();
+
+    expect(await screen.findByText("Aún no has conectado tu IA")).toBeInTheDocument();
+    expect(screen.getByText("Conecta tu API key en Conectar IA para generar planes.")).toBeInTheDocument();
+    expect(screen.queryByText(/modo demo/i)).not.toBeInTheDocument();
   });
 
   it("persists URL B before testing the returned revision", async () => {
@@ -265,62 +295,6 @@ describe("SettingsPage", () => {
     });
   });
 
-  it("uses a new Ollama credential's revision after deleting its previous configuration", async () => {
-    const confirmation = vi.spyOn(window, "confirm").mockReturnValue(true);
-    const ollamaCatalog: ProviderCatalogEntry = {
-      ...catalog,
-      provider: "OLLAMA",
-      label: "Ollama local",
-      default_model: "",
-      common_models: [],
-      requires_api_key: false,
-      supports_model_discovery: true,
-      supports_custom_base_url: false,
-      allows_custom_model: false,
-    };
-    const ollamaCredential: LLMCredentialDTO = {
-      ...credential,
-      provider: "OLLAMA",
-      label: "Ollama local",
-      masked_api_key: "",
-      model: "qwen3.5:9b",
-      base_url: "",
-      config_revision: 7,
-      requires_api_key: false,
-      supports_model_discovery: true,
-      supports_custom_base_url: false,
-      allows_custom_model: false,
-    };
-    const savedCredential = { ...ollamaCredential, config_revision: 1, is_verified: false };
-    const draft = { ...savedCredential, config_revision: 2 };
-
-    api.listProviderCatalog.mockResolvedValue([ollamaCatalog]);
-    api.listLlmCredentials
-      .mockResolvedValueOnce([ollamaCredential])
-      .mockResolvedValueOnce([]);
-    api.listProviderModels.mockResolvedValue([
-      { id: "qwen3.5:9b", size_bytes: null, parameter_size: null, context_length: null },
-    ]);
-    api.saveLlmCredential.mockResolvedValue(savedCredential);
-    api.updateLlmCredentialModel.mockResolvedValue(draft);
-    api.testLlmCredential.mockResolvedValue({ ok: true, credential: draft });
-    renderSettings();
-
-    await screen.findByText("Ollama local");
-    fireEvent.click(screen.getByRole("button", { name: "Eliminar" }));
-
-    await waitFor(() => expect(api.listLlmCredentials).toHaveBeenCalledTimes(2));
-    fireEvent.click(screen.getByRole("button", { name: "Conectar y verificar modelo" }));
-
-    await waitFor(() => {
-      expect(api.updateLlmCredentialModel).toHaveBeenCalledWith("OLLAMA", {
-        model: "qwen3.5:9b",
-        expected_revision: 1,
-      });
-    });
-    confirmation.mockRestore();
-  });
-
   it("hides unsupported URL configuration and lets a historical Anthropic override be cleared", async () => {
     const anthropicCatalog: ProviderCatalogEntry = {
       ...catalog,
@@ -361,67 +335,67 @@ describe("SettingsPage", () => {
     });
   });
 
-  it("limits NVIDIA to validated models and flags a historical unsupported model", async () => {
-    const nvidiaCatalog: ProviderCatalogEntry = {
+  it("limits a closed catalog to validated models and flags a historical unsupported model", async () => {
+    const deepSeekCatalog: ProviderCatalogEntry = {
       ...catalog,
-      provider: "NVIDIA",
-      label: "NVIDIA NIM",
-      default_model: "meta/llama-3.3-70b-instruct",
-      default_base_url: "https://integrate.api.nvidia.com/v1",
-      common_models: [{ id: "meta/llama-3.3-70b-instruct", free: false }],
+      provider: "DEEPSEEK",
+      label: "DeepSeek",
+      default_model: "deepseek-v4-flash",
+      default_base_url: "https://api.deepseek.com",
+      common_models: [{ id: "deepseek-v4-flash", free: false }],
       supports_custom_base_url: false,
       allows_custom_model: false,
     };
     const historicalCredential: LLMCredentialDTO = {
       ...credential,
-      provider: "NVIDIA",
-      label: "NVIDIA NIM",
-      model: "nvidia/gliner-pii",
+      provider: "DEEPSEEK",
+      label: "DeepSeek",
+      model: "deepseek-reasoner",
       base_url: "",
       supports_custom_base_url: false,
       allows_custom_model: false,
     };
-    api.listProviderCatalog.mockResolvedValue([nvidiaCatalog]);
+    api.listProviderCatalog.mockResolvedValue([deepSeekCatalog]);
     api.listLlmCredentials.mockResolvedValue([historicalCredential]);
     renderSettings();
 
-    await screen.findByText("NVIDIA NIM");
+    await screen.findByText("DeepSeek");
     expect(screen.queryByText("Personalizado…")).not.toBeInTheDocument();
     expect(screen.queryByText("Configuración avanzada")).not.toBeInTheDocument();
     expect(screen.getByText(/modelo guardado ya no es compatible/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Activar" })).toBeDisabled();
   });
 
-  it("keeps the saved NVIDIA model selected when credentials finish loading", async () => {
-    const nvidiaModel = "nvidia/nemotron-3-super-120b-a12b";
-    const nvidiaCatalog: ProviderCatalogEntry = {
+  it("keeps the saved DeepSeek model selected when credentials finish loading", async () => {
+    const savedModel = "deepseek-v4-pro";
+    const deepSeekCatalog: ProviderCatalogEntry = {
       ...catalog,
-      provider: "NVIDIA",
-      label: "NVIDIA NIM",
-      default_model: "meta/llama-3.3-70b-instruct",
-      default_base_url: "https://integrate.api.nvidia.com/v1",
+      provider: "DEEPSEEK",
+      label: "DeepSeek",
+      default_model: "deepseek-v4-flash",
+      default_base_url: "https://api.deepseek.com",
       common_models: [
-        { id: "meta/llama-3.3-70b-instruct", free: false },
-        { id: nvidiaModel, free: false },
+        { id: "deepseek-v4-flash", free: false },
+        { id: savedModel, free: false },
       ],
       supports_custom_base_url: false,
       allows_custom_model: false,
     };
-    const nvidiaCredential: LLMCredentialDTO = {
+    const deepSeekCredential: LLMCredentialDTO = {
       ...credential,
-      provider: "NVIDIA",
-      label: "NVIDIA NIM",
-      model: nvidiaModel,
+      provider: "DEEPSEEK",
+      label: "DeepSeek",
+      model: savedModel,
       base_url: "",
       supports_custom_base_url: false,
       allows_custom_model: false,
     };
-    api.listProviderCatalog.mockResolvedValue([nvidiaCatalog]);
-    api.listLlmCredentials.mockResolvedValue([nvidiaCredential]);
+    api.listProviderCatalog.mockResolvedValue([deepSeekCatalog]);
+    api.listLlmCredentials.mockResolvedValue([deepSeekCredential]);
     renderSettings();
 
-    await screen.findByText("NVIDIA NIM");
-    expect(screen.getByRole("combobox")).toHaveValue(nvidiaModel);
+    await screen.findByText("DeepSeek");
+    expect(screen.getByRole("combobox")).toHaveValue(savedModel);
   });
 
   it("invalidates runtime after saving a model draft before its test completes", async () => {

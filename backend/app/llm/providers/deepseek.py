@@ -31,6 +31,7 @@ class DeepSeekDefinition(StandardChatDefinition):
             ModelOption("deepseek-flash"),
             ModelOption("deepseek-v4-pro"),
         ),
+        supports_custom_base_url=False,
     )
 
     def request_profile(self, model: str) -> RequestProfile:

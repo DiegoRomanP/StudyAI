@@ -14,7 +14,7 @@ from sqlalchemy import Date, Enum, Float, ForeignKey, Integer, JSON, String, Uni
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
-from app.models.mixins import TimestampMixin
+from app.models.mixins import ActivityMixin, TimestampMixin
 
 
 class PlanStatus(str, enum.Enum):
@@ -29,7 +29,7 @@ class GenerationStage(str, enum.Enum):
     CONTENT = "CONTENT"      # preparing each session's material and quiz
 
 
-class Plan(TimestampMixin, Base):
+class Plan(ActivityMixin, TimestampMixin, Base):
     __tablename__ = "plans"
     __table_args__ = (
         UniqueConstraint("user_id", "idempotency_key", name="uq_plans_user_idempotency_key"),

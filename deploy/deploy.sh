@@ -55,6 +55,6 @@ done
 
 echo "api no alcanzo healthy (estado: $status)" >&2
 $DC logs --tail 100 api >&2
-echo "Rollback: docker tag studyai-api:rollback studyai-api:latest && $DC up -d --no-build api" >&2
+echo "Rollback: cd /opt/studyai && $DC -f deploy/docker-compose.rollback.yml up -d --no-build api" >&2
 exit 1
 REMOTE

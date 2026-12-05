@@ -24,7 +24,7 @@ Léelo antes de empezar cualquier tarea que no sea trivial.
 | `docs/backend/arquitectura/capas-y-patrones.md` | Antes de crear/mover código en `backend/app/` | Capas, patrones (Factory, Strategy, Pipeline, Repository, Observer, Registry, fallback dual) y qué reutilizar |
 | `docs/backend/arquitectura/base-de-datos.md` | Antes de tocar modelos, columnas, SQL crudo o borrados | SQLite sin FK, borrados explícitos, backfills, diferencias con Postgres |
 | `docs/backend/arquitectura/configuracion-y-despliegue.md` | Antes de añadir variables de entorno o lógica `self_hosted`/`saas` | Config única, `.env`, modo de despliegue |
-| `docs/backend/llm/*.md` | Antes de tocar cualquier cosa en `backend/app/llm/` o que llame al LLM | Qué proveedor se usa, cuota gratuita, credenciales, SSRF, reintentos, agentes CLI, costes |
+| `docs/backend/llm/*.md` | Antes de tocar cualquier cosa en `backend/app/llm/` o que llame al LLM | Qué proveedor se usa, cuota gratuita, credenciales (BYOK, 5 proveedores), SSRF, reintentos, costes |
 | `docs/backend/generacion-planes/*.md` | Antes de tocar `plan_service.py`, prompts, v2 o borrados de plan/meta | Pipeline `2 + N`, generación reanudable, contenido adaptativo |
 | `docs/backend/documentos/ingesta-y-figuras.md` | Antes de tocar ingesta, RAG, figuras o SVG | Pipeline de ingesta y estímulos ricos |
 | `docs/backend/estudio/*.md` | Antes de tocar ruta adaptativa, refuerzo, quiz o asistente | Reglas de la ruta sin LLM, refuerzo y asistente |

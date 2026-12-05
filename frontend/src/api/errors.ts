@@ -20,22 +20,11 @@ const LLM_ERROR_CODES = new Set<LLMProviderErrorCode>([
   "LLM_RATE_LIMITED",
   "LLM_REFUSED",
   "LLM_TIMEOUT",
+  "LLM_UNAVAILABLE",
   "LLM_UNSUPPORTED_CONFIGURATION",
   "LLM_UNSUPPORTED_REQUEST",
 ]);
-const LLM_PROVIDERS = new Set<LLMProviderKey>([
-  "ANTHROPIC",
-  "OPENAI",
-  "DEEPSEEK",
-  "OPENROUTER",
-  "NVIDIA",
-  "OLLAMA",
-  "GEMINI",
-  "CLAUDE_CODE",
-  "OPENCODE",
-  "PI",
-  "CODEX",
-]);
+const LLM_PROVIDERS = new Set<LLMProviderKey>(["ANTHROPIC", "OPENAI", "GEMINI", "DEEPSEEK", "XAI"]);
 
 function isLlmErrorCode(code: unknown): code is LLMProviderErrorCode {
   return typeof code === "string" && LLM_ERROR_CODES.has(code as LLMProviderErrorCode);
@@ -94,14 +83,5 @@ export function isPlanDocumentsUnavailableError(error: unknown): boolean {
     axios.isAxiosError(error) &&
     error.response?.status === 400 &&
     (error.response.data as { code?: unknown } | undefined)?.code === "PLAN_DOCUMENTS_UNAVAILABLE"
-  );
-}
-
-/** 402 from a paid action (generate plan, reinforcement): the learner has no credits left. */
-export function isInsufficientCreditsError(error: unknown): boolean {
-  return (
-    axios.isAxiosError(error) &&
-    error.response?.status === 402 &&
-    (error.response.data as { code?: unknown } | undefined)?.code === "INSUFFICIENT_CREDITS"
   );
 }

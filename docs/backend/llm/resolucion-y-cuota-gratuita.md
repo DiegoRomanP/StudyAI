@@ -6,29 +6,32 @@
 
 ## Cadena de resolución (bring-your-own-key)
 
-Users configure their own API key per provider from **⚙️ Configuración** instead of only via `.env`.
-`get_llm_provider(db, user_id)` (`app/llm/factory.py`) resolves a provider in priority order:
+Cada usuario guarda su API key desde **Conectar IA** (`/settings`), en ambos modos.
+`resolve_llm_provider(db, user_id)` (`app/llm/factory.py`) resuelve:
 
-1. The user's `LLMCredential` with `is_active=True` (`app/models/llm_credential.py`) — decrypted and built
-   via `build_provider_from_credential()`.
-2. The operator's `.env` `ANTHROPIC_API_KEY` (legacy path, zero-migration for existing deployments).
-3. The included free-tier AI (`app/llm/default_free_provider.py`): DeepSeek via `DEEPSEEK_API_KEY`
-   (`DEFAULT_DEEPSEEK_MODEL`, default `deepseek-flash`, thinking disabled through its request profile).
-   NVIDIA NIM and Gemini are no longer free tiers (they remain as bring-your-own-key providers). The chain
-   shape is kept with a single tier: one whose server key stops working (out of quota — DeepSeek's 402
-   "saldo" —, rejected key, model gone) is skipped for a cooldown (in-process, `reset_cooldowns()` for
-   tests) and then it raises `LLM_QUOTA_EXHAUSTED` ("conecta tu propia IA"), **never silently falls to the
-   mock**. A temporary failure (timeout, 429, connection, 5xx) never benches the tier: it concerns one
-   call, so its real error is reported to that learner and everyone else keeps the free AI.
-4. `MockLLMProvider`.
+| Orden | `self_hosted` | `saas` | `source` |
+|---|---|---|---|
+| 1 | `LLMCredential` activa **y verificada** del usuario | igual | `USER` |
+| 2 | `ANTHROPIC_API_KEY` del `.env` | — | `ENV` |
+| 3 | IA gratuita incluida (`DEEPSEEK_API_KEY`, `default_free_provider.py`) | Gemini con `GEMINI_API_KEY`, si quedan créditos | `ENV`, `bundled=true` |
+| 4 | `MockLLMProvider` | — | `MOCK` |
+| fin | | `UnavailableLLMProvider` | `UNAVAILABLE` |
 
-In `saas` mode the chain is different (only the `SAAS_LLM_PROVIDER` server key; changing provider also
-means updating the processors listed in the privacy policy) — ver [../arquitectura/configuracion-y-despliegue.md](../arquitectura/configuracion-y-despliegue.md).
+En `saas` **nunca** se usa el mock ni las claves `ANTHROPIC_API_KEY`/`DEEPSEEK_API_KEY`: sin credencial
+verificada (o si no se puede descifrar o construir) se usa el proveedor Gemini de BYOK con la
+`GEMINI_API_KEY` del servidor mientras el usuario tenga [créditos](../pagos/creditos-y-cobros.md). Sin créditos
+o sin esa clave, la llamada falla con `LLM_UNAVAILABLE` y `fallback_reason` pide conectar la API key.
+El parámetro `prepaid` de `resolve_llm_provider` sustituye la comprobación de saldo en las tareas en segundo
+plano: `True` si la tarea conserva un crédito cobrado (aunque fuera el último), `False` si no lo tiene (así
+quitar la clave propia a mitad nunca da IA del servidor gratis).
+En `self_hosted` el modo demo sin `.env` es un invariante. La IA gratuita incluida: un tier cuya clave deja
+de funcionar (saldo, clave rechazada, modelo retirado) entra en cooldown en memoria y se lanza
+`LLM_QUOTA_EXHAUSTED`, nunca cae al mock; un fallo temporal (timeout, 429, 5xx) no lo desactiva.
 
 `resolve_llm_provider()` es la única resolución compartida por la generación y `GET /llm-settings/runtime`.
 El endpoint devuelve solo `source` (`USER`, `ENV`, `MOCK` o `UNAVAILABLE`), `bundled` (IA gratuita
 incluida del servidor), proveedor, modelos por tipo de llamada, `free_ai` (`limit`/`used`/`remaining`,
-null cuando el servidor no tiene claves gratuitas o hay clave Anthropic en `.env`) y un motivo de fallback
+null cuando el servidor no tiene claves gratuitas, hay clave Anthropic en `.env` o en `saas`) y un motivo de fallback
 saneado; no prueba conectividad ni expone/descifra claves hacia el navegador.
 
 Provider construction is cheap (an SDK/httpx client, no network I/O), so it's rebuilt on every call;
@@ -38,11 +41,13 @@ that's required because credentials can change at runtime. `PlanService._Generat
 ## Cuota diaria de la IA gratuita (patrón compartido: gastar → devolver una vez)
 
 Contada por usuario y día UTC en `free_ai_usage` (`app/services/free_ai_quota.py`). Solo cuenta cuando
-el proveedor resuelto es **bundled**; la clave propia, Ollama, los agentes CLI y el mock nunca cuentan.
+el proveedor resuelto es **bundled**; la clave propia y el mock nunca cuentan. En `saas`, planes y refuerzos
+no usan esta cuota (gastan créditos); el asistente y la corrección abierta sí, y además exigen tener al menos
+un crédito para usar la clave del servidor.
 
 | Uso | Límite | Se gasta en | Se devuelve | Error si no quedan |
 |---|---|---|---|---|
-| Generar un plan | `FREE_AI_DAILY_LIMIT` (3) | `PlanService.create_plan` (sin fila de plan si falla) | `_Generator` si la generación falla | 429 `FREE_AI_DAILY_LIMIT` |
+| Generar un plan (self_hosted) | `FREE_AI_DAILY_LIMIT` (3) | `PlanService.create_plan` (sin fila de plan si falla) | `_Generator` si la generación falla | 429 `FREE_AI_DAILY_LIMIT` |
 | Reanudar un plan | mismo contador | `resume_plan` (429 deja el plan FAILED con su mensaje) | igual que generar | 429 `FREE_AI_DAILY_LIMIT` |
 | Refuerzo con IA | mismo contador | `POST /sessions/{id}/reinforcement` | **solo la tarea en segundo plano** (fallo, cancelación o plan borrado); cancelar por sí solo no | 429 `FREE_AI_DAILY_LIMIT` |
 | Asistente | `FREE_AI_ASSISTANT_DAILY_LIMIT` (20), columna `assistant_uses` | cada mensaje | si la llamada falla | 429 `FREE_AI_ASSISTANT_LIMIT` |

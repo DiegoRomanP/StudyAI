@@ -179,6 +179,19 @@ describe("AppShell", () => {
     expect(bottomNavigation).not.toContainElement(overflowNavigation);
   });
 
+  it("adds Cuenta next to Conectar IA when the account exists", () => {
+    render(
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <AppShell showAccount>
+          <h1>Contenido de prueba</h1>
+        </AppShell>
+      </MemoryRouter>,
+    );
+
+    const links = within(screen.getByRole("navigation", { name: "Navegación principal" })).getAllByRole("link");
+    expect(links.map((link) => link.getAttribute("href"))).toEqual(expect.arrayContaining(["/settings", "/cuenta"]));
+  });
+
   it("marks Conectar IA on the Más trigger and restores focus when its current route is chosen", () => {
     renderShell("/settings");
     const moreButton = screen.getByRole("button", { name: /Más/ });

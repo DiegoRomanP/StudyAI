@@ -466,7 +466,7 @@ function DemoProvider() {
       <Card variant="glass" className="space-y-3 text-sm text-text-muted">
         <p>
           En la demostración no se piden claves. En la app, tu clave se guarda cifrada en el servidor y
-          nunca vuelve al navegador; sin clave, StudyInFlow funciona en modo demo con un LLM simulado.
+          nunca vuelve al navegador.
         </p>
         <ButtonLink to="/settings" variant="secondary">
           Ir a Conectar IA

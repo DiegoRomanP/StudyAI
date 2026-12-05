@@ -55,20 +55,19 @@ from app.services.adaptive_content_builder import build_adaptive_session_content
 from app.services.session_content_builder import build_session_content
 from app.models.document import DocumentStatus
 from app.models.assistant_message import AssistantMessage
-from app.models.flashcard import FlashcardReview
 from app.models.credit_ledger import CreditReason
+from app.models.flashcard import FlashcardReview
 from app.models.goal import Goal, GoalType
 from app.models.plan import GenerationStage, Plan, PlanStatus, PlanTopic
 from app.models.quiz import QuestionType, Quiz, QuizQuestion
 from app.models.session import Session as StudySession, SessionKind
 from app.models.session import SessionMaterial
 from app.repositories.adaptive_content_repository import AdaptiveContentRepository
-from app.repositories.credit_repository import CreditRepository
 from app.repositories.document_repository import DocumentRepository
 from app.repositories.goal_repository import GoalRepository
 from app.repositories.plan_repository import PlanRepository
 from app.rag.retriever import Retriever
-from app.services.credit_service import CreditService
+from app.services.ai_charge import charge_credit, refund_credit, uses_server_ai
 from app.services.free_ai_quota import FreeAiQuota, uses_free_ai
 from app.pedagogy.contracts import LearningObjective, PedagogySnapshot, ProfileId
 from app.pedagogy.registry import PROFILE_VISUALS, resolve_profile, snapshot_profile
@@ -164,40 +163,17 @@ class PlanService:
             ), False
         self.db.refresh(plan)
         if get_settings().is_saas:
-            self._charge_credit(plan)
+            self._charge_new_plan(plan)
         return plan, True
 
-    def _charge_credit(self, plan: Plan) -> None:
-        """saas: the plan row exists first (its id keys the charge); no credit deletes it, nothing is spent."""
-        charge_id = None
+    def _charge_new_plan(self, plan: Plan) -> None:
         try:
-            charge_id = CreditService(self.db).consume(
-                plan.user_id, reason=CreditReason.PLAN, reference_type="plan", reference_id=plan.id,
-                idempotency_key=f"plan:{plan.id}:charge",
-            )
-            self.db.execute(update(Plan).where(Plan.id == plan.id).values(charge_ledger_id=charge_id))
-            self.db.commit()
+            if uses_server_ai(self.db, plan.user_id):
+                charge_credit(self.db, plan.user_id, CreditReason.PLAN, Plan.charge_ledger_id, plan.id)
+                self.db.refresh(plan)
         except Exception:
             self.db.rollback()
-            if charge_id is not None:
-                CreditService(self.db).refund(charge_id)
-            self.repo.delete(self.db.get(Plan, plan.id))
-            raise
-        plan.charge_ledger_id = charge_id
-
-    def _charge_resume(self, user_id: int, plan_id: int) -> None:
-        """saas: a failed plan was refunded, so resuming it is a new paid attempt."""
-        attempt = CreditRepository(self.db).count_charges("plan", plan_id) + 1
-        charge_id = CreditService(self.db).consume(
-            user_id, reason=CreditReason.PLAN, reference_type="plan", reference_id=plan_id,
-            idempotency_key=f"plan:{plan_id}:charge:{attempt}",
-        )
-        try:
-            self.db.execute(update(Plan).where(Plan.id == plan_id).values(charge_ledger_id=charge_id))
-            self.db.commit()
-        except Exception:
-            self.db.rollback()
-            CreditService(self.db).refund(charge_id)
+            self.repo.delete(plan)
             raise
 
     def _require_indexed_documents(self, user_id: int, document_ids: list[int]) -> None:
@@ -312,8 +288,9 @@ class PlanService:
 
         spent_day = None
         try:
-            if get_settings().is_saas and plan.charge_ledger_id is None:
-                self._charge_resume(user_id, plan_id)
+            self.db.refresh(plan)
+            if get_settings().is_saas and plan.charge_ledger_id is None and uses_server_ai(self.db, user_id):
+                charge_credit(self.db, user_id, CreditReason.PLAN, Plan.charge_ledger_id, plan_id)
             if uses_free_ai(self.db, user_id):
                 spent_day = FreeAiQuota(self.db).consume(user_id)
                 self.db.execute(update(Plan).where(Plan.id == plan_id).values(free_ai_use_date=spent_day))
@@ -381,20 +358,19 @@ def _refund_plan_use(db: Session, plan_id: int, user_id: int) -> None:
         ).one_or_none()
         if row is None:
             return
-        day, charge = row
-        if day is None and charge is None:
+        day, charge_id = row
+        if charge_id is not None:
+            refund_credit(db, Plan.charge_ledger_id, plan_id, charge_id, Plan.status == PlanStatus.FAILED)
+        if day is None:
             return
         cleared = db.execute(
             update(Plan)
-            .where(Plan.id == plan_id, Plan.free_ai_use_date == day, Plan.charge_ledger_id == charge)
-            .values(free_ai_use_date=None, charge_ledger_id=None)
+            .where(Plan.id == plan_id, Plan.free_ai_use_date == day)
+            .values(free_ai_use_date=None)
         )
         db.commit()
         if cleared.rowcount == 1:
-            if day is not None:
-                FreeAiQuota(db).refund(user_id, day)
-            if charge is not None:
-                CreditService(db).refund(charge)
+            FreeAiQuota(db).refund(user_id, day)
     except Exception:  # noqa: BLE001 - bookkeeping must never hide the real outcome
         db.rollback()
         logger.warning("Could not refund the AI charge for plan %s", plan_id)
@@ -406,22 +382,28 @@ _INTERRUPTED_MESSAGE = (
 )
 
 
-def recover_interrupted_plans(db: Session) -> None:
+def recover_interrupted_plans(db: Session, before: datetime | None = None) -> None:
     """At startup, a PROCESSING plan has no live task left: make it resumable and refund it.
 
     Assumes a single backend process (the SQLite MVP); with several workers this would
     fail the live generations of the others.
     """
     interrupted = db.execute(
-        select(Plan.id, Plan.user_id).where(Plan.status == PlanStatus.PROCESSING)
+        select(Plan.id, Plan.user_id).where(Plan.status == PlanStatus.PROCESSING, Plan.stale(before))
     ).all()
     for plan_id, user_id in interrupted:
-        db.execute(
+        failed = db.execute(
             update(Plan)
-            .where(Plan.id == plan_id, Plan.status == PlanStatus.PROCESSING)
+            .where(Plan.id == plan_id, Plan.status == PlanStatus.PROCESSING, Plan.stale(before))
             .values(status=PlanStatus.FAILED, error_message=_INTERRUPTED_MESSAGE)
         )
         db.commit()
+        if failed.rowcount:
+            _refund_plan_use(db, plan_id, user_id)
+    unrefunded = db.execute(
+        select(Plan.id, Plan.user_id).where(Plan.status == PlanStatus.FAILED, Plan.charge_ledger_id.is_not(None))
+    ).all()
+    for plan_id, user_id in unrefunded:
         _refund_plan_use(db, plan_id, user_id)
     if interrupted:
         logger.warning("Marked %d interrupted plan generation(s) as resumable", len(interrupted))
@@ -510,7 +492,8 @@ class _Generator:
             return
         user_id = plan.user_id
         try:
-            self.llm = get_llm_provider(self.db, user_id)
+            self._return_unused_credit(plan)
+            self.llm = get_llm_provider(self.db, user_id, plan.charge_ledger_id is not None)
             self.recorder = UsageRecorder(user_id=user_id, plan_id=plan_id)
             self._generate(plan)
             self._finish(plan_id)
@@ -539,6 +522,11 @@ class _Generator:
         finally:
             if self.llm is not None:
                 self.llm.close()
+
+    def _return_unused_credit(self, plan: Plan) -> None:
+        if plan.charge_ledger_id is not None and not uses_server_ai(self.db, plan.user_id, True):
+            refund_credit(self.db, Plan.charge_ledger_id, plan.id, plan.charge_ledger_id)
+            self.db.refresh(plan)
 
     def _generate(self, plan: Plan) -> None:
         goal = self.db.get(Goal, plan.goal_id)

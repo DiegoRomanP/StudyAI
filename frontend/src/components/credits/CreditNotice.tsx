@@ -1,58 +1,64 @@
+import { Coins } from "lucide-react";
 import { Link } from "react-router-dom";
 
-import type { CreditBalanceDTO } from "../../api/types";
-import { useAppConfig } from "../../hooks/useAppConfig";
-import { parseApiDate } from "../../lib/studyProgress";
+import { useCredits } from "../../hooks/useCredits";
+import { Alert, ButtonLink } from "../ui";
 
-export const PASS_MONTHLY_CREDITS = 150;
-export const PRICING_PATH = "/precios";
+export function CreditNotice({
+  id,
+  onlyEmpty = false,
+  inSettings = false,
+}: {
+  id?: string;
+  onlyEmpty?: boolean;
+  inSettings?: boolean;
+}) {
+  const { total, source, outOfCredits } = useCredits();
+  if (total === undefined || source === undefined) return null;
+  const amount = `${total} ${total === 1 ? "crédito" : "créditos"}`;
 
-const PRICING_LINK = (
-  <Link to={PRICING_PATH} className="font-medium text-action hover:underline">
-    Ver precios
-  </Link>
-);
-
-/** Grey notice shown before spending a credit. Texts fixed by §3.7 of the SaaS plan. */
-export function CreditNotice({ balance, id, className = "" }: { balance: CreditBalanceDTO; id?: string; className?: string }) {
-  const { billingEnabled, signupBonusCredits } = useAppConfig();
-  const cls = `text-sm text-text-muted ${className}`.trim();
-  if (balance.tier === "pass") {
-    const expires = parseApiDate(balance.pass_expires_at)?.toLocaleDateString("es", { day: "numeric", month: "short" });
+  if (outOfCredits) {
     return (
-      <p id={id} className={cls}>
-        Tu pase vence el {expires}. Te quedan <strong className="font-semibold text-text-primary">{balance.pass_credits} de {PASS_MONTHLY_CREDITS}</strong> créditos este mes.
-      </p>
+      <Alert id={id} tone="warning" title="IA incluida: 0 créditos">
+        <p>
+          {inSettings
+            ? "Guarda, prueba y activa tu clave en un proveedor de abajo para seguir usando la IA."
+            : "Conecta tu clave para seguir usando la IA, sin límite de créditos."}
+        </p>
+        {!inSettings && (
+          <div>
+            <ButtonLink to="/settings" variant="secondary">
+              Conectar mi clave
+            </ButtonLink>
+          </div>
+        )}
+      </Alert>
     );
   }
-  if (balance.tier === "free") {
-    return (
-      <p id={id} className={cls}>
-        Cada plan nuevo o repaso con IA usa 1 crédito. Te quedan{" "}
-        <strong className="font-semibold text-text-primary">{balance.total} de {signupBonusCredits} gratis</strong>. Subir material y crear metas no
-        gasta créditos. Si la generación falla, te devolvemos el crédito.
-        {billingEnabled ? <> · {PRICING_LINK}</> : " · Beta gratuita."}
-      </p>
-    );
-  }
-  return (
-    <p id={id} className={cls}>
-      Cada plan nuevo o repaso con IA usa 1 crédito. Tienes{" "}
-      <strong className="font-semibold text-text-primary">{balance.total} {balance.total === 1 ? "crédito" : "créditos"}</strong>.
-    </p>
-  );
-}
 
-/** Why a paid button is disabled; the button points at it with aria-describedby. */
-export function NoCreditsReason({ id }: { id: string }) {
-  const { billingEnabled } = useAppConfig();
+  if (onlyEmpty || (source !== "USER" && total === 0)) return null;
+
   return (
-    <p id={id} className="text-sm text-text-muted">
-      {billingEnabled ? (
-        <>Sin créditos. {PRICING_LINK} para recargar.</>
-      ) : (
-        "Sin créditos disponibles en esta cuenta durante la beta gratuita. Puedes seguir repasando tus planes y material."
+    <div id={id} className="space-y-1 rounded-surface border border-line bg-surface-subtle/50 p-3 text-sm">
+      <p className="flex items-start gap-2 font-medium text-text-primary">
+        <Coins aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
+        {source === "USER"
+          ? `Usas tu clave: no gastas créditos. Te quedan ${amount} de IA incluida.`
+          : `IA incluida: ${amount}; conecta tu clave para uso ilimitado.`}
+      </p>
+      {source !== "USER" && (
+        <>
+          <p className="text-text-muted">
+            Cada plan o refuerzo con IA gasta 1 crédito y se devuelve si falla. El asistente y la corrección no
+            gastan, pero necesitan al menos 1.
+          </p>
+          {!inSettings && (
+            <Link to="/settings" className="inline-flex min-h-11 items-center font-medium text-action hover:underline">
+              Conectar mi clave
+            </Link>
+          )}
+        </>
       )}
-    </p>
+    </div>
   );
 }

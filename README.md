@@ -65,8 +65,8 @@ pipeline de varios pasos con LLM decide *qué* estudiar, *en qué orden* y *cuá
 | 🖼️ **Figuras del documento** | Las imágenes de tus PDF se extraen y pueden usarse como estímulo en las preguntas. |
 | 🎞️ **Visuales por pasos** | Diagramas, derivaciones y gráficas de funciones que se recorren paso a paso; la IA los describe como datos y la app los dibuja. |
 | ♻️ **Generación reanudable** | Si la generación falla o el servidor se reinicia, el plan queda **Incompleto** y conserva lo hecho; «Continuar generación» pide solo lo que falta. |
-| 🆓 **IA gratuita incluida** | Quien no conecta su propia IA usa la del servidor, con un cupo diario por estudiante. |
-| 🔑 **Trae tu propia IA** | Anthropic, OpenAI, DeepSeek, Gemini, OpenRouter, NVIDIA NIM, **Ollama local** o tu suscripción mediante agentes de terminal (Claude Code, Codex, OpenCode, Pi). Claves cifradas y verificación antes de activar. |
+| 🆓 **IA incluida (autoalojado)** | Si el operador pone `DEEPSEEK_API_KEY`, quien no conecta su IA usa la del servidor, con cupo diario. |
+| 🔑 **Trae tu propia IA** | Anthropic, OpenAI, Google Gemini, DeepSeek o xAI (Grok) con tu API key. Claves cifradas y verificación antes de activar. |
 | 📊 **Estadísticas reales** | Precisión por periodo, racha, temas débiles y próximas revisiones, derivadas de la API. |
 | 🛡️ **Seguro por diseño** | Claves cifradas (Fernet), protección SSRF, validación de documentos en servidor y salida del LLM nunca renderizada como URL, HTML o SVG inline. |
 
@@ -88,7 +88,7 @@ Desde **Inicio** un asistente guía el primer plan. Cada paso se valida antes de
 | Paso 2 · Meta | Paso 3 · IA |
 |---|---|
 | <img src="docs/assets/capturas/03-meta.png" alt="Elegir meta" /> | <img src="docs/assets/capturas/04-ia.png" alt="Elegir IA" /> |
-| Plantillas (Universidad, Certificaciones, Entrevistas técnicas, Aprender desde cero u otra propia), tipo de estudio, fecha de examen opcional y enseñanza adaptada al perfil académico. | Tu API key, un modelo local con Ollama o tu suscripción desde la terminal. Si solo quieres probar, «Seguir en modo demo». |
+| Plantillas (Universidad, Certificaciones, Entrevistas técnicas, Aprender desde cero u otra propia), tipo de estudio, fecha de examen opcional y enseñanza adaptada al perfil académico. | Tu API key. En autoalojado, si solo quieres probar, «Seguir en modo demo». |
 
 <img src="docs/assets/capturas/05-listo.png" alt="Resumen antes de estudiar" width="900" />
 
@@ -190,7 +190,7 @@ studyai/
 │       ├── models/ schemas/  # Entidades ORM y DTOs
 │       ├── processors/       # Parseo PDF / Markdown (Factory) + pipeline de ingesta
 │       ├── rag/              # Chunker, Embedder, VectorStore, Retriever
-│       ├── llm/              # Proveedores, registro, harness de agentes CLI, prompts y parsers
+│       ├── llm/              # Proveedores, registro, prompts y parsers
 │       ├── pedagogy/         # Perfiles académicos, estímulos y saneado de SVG
 │       ├── strategies/       # Estrategia por tipo de meta (Strategy)
 │       ├── algorithms/       # SM-2, Pareto, ruta adaptativa
@@ -215,6 +215,7 @@ studyai/
 | `/temas` · `/preguntas` | Temas clave con Pareto · historial del asistente |
 | `/documents` · `/goals` | Recursos y metas |
 | `/dashboard` · `/settings` | Estadísticas · Conectar IA |
+| `/cuenta` · `/terminos` · `/privacidad` · `/contacto` | Límites de uso · legales y contacto |
 
 ## 🧭 Decisiones de diseño
 
@@ -230,7 +231,7 @@ Lo que hace a StudyAI distinto no es la lista de pantallas, sino las decisiones 
    | Vector store | ChromaDB persistente (o pgvector) | Almacén en memoria con persistencia JSON |
    | Chunker | LangChain splitter | Splitter en Python puro |
    | PDF | PyMuPDF / pymupdf4llm | Carga diferida (no rompe el arranque) |
-   | LLM | Anthropic, OpenAI, DeepSeek, Gemini, OpenRouter, NVIDIA, Ollama, agentes CLI | `MockLLMProvider` |
+   | LLM | Anthropic, OpenAI, Gemini, DeepSeek, xAI | `MockLLMProvider` |
 
 2. **Pocas llamadas al LLM, y reanudables.** Generar un plan cuesta **`2 + N` llamadas** (N = sesiones): una para
    analizar los temas, una para repartirlos y una por sesión. Se confirma cada paso, así que un fallo nunca deja
@@ -255,26 +256,23 @@ Lo que hace a StudyAI distinto no es la lista de pantallas, sino las decisiones 
 
 ### Conectar tu IA: orden de prioridad
 
+En autoalojado:
+
 1. **Tu propia IA** (sección **Conectar IA**, `/settings`).
 2. **Clave del servidor** (`ANTHROPIC_API_KEY` en `.env`).
-3. **IA gratuita incluida** (DeepSeek del servidor, `FREE_AI_DAILY_LIMIT` usos al día por estudiante).
+3. **IA incluida** (DeepSeek del servidor, `FREE_AI_DAILY_LIMIT` usos al día por estudiante).
 
-Si nada de lo anterior está disponible, se usa el **modo demo**.
+Si nada de lo anterior está disponible, se usa el **modo demo**. En el despliegue público (`saas`) solo vale
+tu API key verificada; sin ella no se genera nada.
 
 <details>
 <summary><b>Notas por proveedor</b></summary>
 
-- **Razonamiento apagado o mínimo** (Ollama y NVIDIA `reasoning_effort: "none"`, DeepSeek `thinking` desactivado,
-  Gemini 3.x `thinkingLevel` mínimo) para que los tokens de salida alcancen para el JSON. Si el modelo se queda sin
-  espacio, se reintenta **una vez** con el doble (tope 8192).
-- **Ollama** necesita al menos **16 384 tokens de contexto**: `OLLAMA_CONTEXT_LENGTH=16384 ollama serve`. La tarjeta
-  descubre los modelos instalados y excluye `:cloud`. Dentro de Docker, `OLLAMA_BASE_URL` debe resolver hacia el host.
-- **DeepSeek**: clave en <https://platform.deepseek.com/api_keys>; modelos `deepseek-flash` (por defecto) y
-  `deepseek-v4-pro`. No admite URL base personalizada.
-- **NVIDIA NIM** usa siempre `https://integrate.api.nvidia.com/v1` y solo modelos con contrato validado en el servidor.
-  No repite un POST tras un `202`.
-- **OpenAI y OpenRouter** permiten una URL base personalizada (validada contra SSRF).
-- **Agentes de terminal** (Claude Code, Codex, OpenCode, Pi): usan tu suscripción local; los tests nunca invocan un CLI real.
+- Proveedores y modelos sugeridos: [`docs/backend/llm/proveedores-y-credenciales.md`](docs/backend/llm/proveedores-y-credenciales.md).
+- **Razonamiento apagado o mínimo** (DeepSeek `thinking` desactivado, Gemini 3.x y xAI en bajo) para que los
+  tokens de salida alcancen para el JSON. Si el modelo se queda sin espacio, se reintenta **una vez** con el
+  doble (tope 8192).
+- Ninguno admite URL base personalizada.
 - Los fallos de proveedor se exponen como `502` con `code`, `provider`, `upstream_status`, `retryable` y
   `retry_after_seconds`, sin cuerpos de respuesta, prompts ni claves. Un 429 temporal respeta `Retry-After`.
 </details>
@@ -346,15 +344,14 @@ Contrato completo en [`docs/api_contract.yaml`](docs/api_contract.yaml) y en viv
 
 | Variable | Por defecto | Descripción |
 |---|---|---|
-| `ANTHROPIC_API_KEY` | *(vacío)* | Alternativa del servidor cuando no hay credencial de usuario activa. |
+| `ANTHROPIC_API_KEY` | *(vacío)* | Alternativa del servidor cuando no hay credencial de usuario activa (solo autoalojado). |
 | `DEEPSEEK_API_KEY` | *(vacío)* | Activa la IA gratuita incluida. |
 | `DEFAULT_DEEPSEEK_MODEL` | `deepseek-flash` | Modelo de la IA gratuita incluida. |
 | `FREE_AI_DAILY_LIMIT` | `3` | Usos diarios (UTC) por estudiante: generar un plan o reforzar un repaso. |
 | `LLM_MODEL_PLAN` / `LLM_MODEL_QUIZ` | ver `.env.example` | Modelos de Anthropic para el plan y para el contenido de cada sesión. |
 | `LLM_TIMEOUT_SECONDS` / `LLM_TOTAL_BUDGET_SECONDS` | `180` / `600` | Timeout por intento y presupuesto total por llamada. |
 | `LLM_MAX_RETRIES` / `LLM_MAX_RATE_LIMIT_RETRIES` | `3` / `6` | Reintentos por errores transitorios y por 429. |
-| `LLM_REQUEST_PACING_SECONDS` | `2.0` | Pausa entre llamadas de una generación (se ignora con mock y Ollama). |
-| `OLLAMA_BASE_URL` | `http://127.0.0.1:11434` | Endpoint de Ollama visto por el backend. |
+| `LLM_REQUEST_PACING_SECONDS` | `2.0` | Pausa entre llamadas de una generación (se ignora con mock). |
 | `DATABASE_URL` | `sqlite:///./studyai.db` | SQLite en modo WAL (o Postgres). |
 | `CHROMA_PERSIST_DIR` / `UPLOAD_DIR` | `./storage/chroma` / `./storage/uploads` | Persistencia del vector store y de los archivos. |
 | `EMBEDDING_MODEL` | `all-MiniLM-L6-v2` | Modelo de embeddings (si instalas RAG). |
@@ -381,30 +378,26 @@ Frontend (`frontend/.env`): `VITE_API_URL` (por defecto `http://localhost:8001`)
 
 ### Estado
 
-Hoy StudyAI es un **MVP de un solo usuario** (usuario demo fijo) y está completo de punta a punta: ingesta, RAG,
-generación `2 + N`, sesiones, evaluación adaptativa, repetición espaciada, asistente, estadísticas y conexión de IA.
-La última verificación completa registrada (2026-11-11) fue de 733 pruebas de backend, 391 de frontend, 11 de
-navegador y 21 solicitudes de API en QA aislado; el estado detallado por fases está en
-[`docs/AGENTS_STATUS.md`](docs/AGENTS_STATUS.md). Desde entonces se añadieron el asistente de estudio, las figuras de
-documento y los proveedores por agente de terminal, de modo que conviene volver a correr las suites antes de publicar.
+Por defecto StudyAI corre como **MVP autoalojado de un solo usuario** (usuario demo) y está completo de punta
+a punta: ingesta, RAG, generación `2 + N`, sesiones, evaluación adaptativa, repetición espaciada, asistente,
+estadísticas y conexión de IA. El modo `saas` añade cuentas (Supabase), aislamiento entre usuarios y límites
+de uso; es gratuito y cada estudiante usa su propia API key. Estado detallado y última verificación en
+[`docs/AGENTS_STATUS.md`](docs/AGENTS_STATUS.md).
 
 ### Mejoras previstas
 
-- [ ] Autenticación real y multiusuario (Supabase), créditos y *rate limiting* propio.
 - [ ] Ocultar las respuestas del quiz clásico hasta el envío (la evaluación v2 ya lo hace).
-- [ ] Suscripciones ChatGPT Plus/Pro y Claude Pro/Max con contrato oficial.
 - [ ] Verificación *live* con cuentas reales de cada proveedor (la suite usa transporte simulado).
 - [ ] Revisión pedagógica humana del [piloto de perfiles académicos](docs/backend/generacion-planes/piloto-perfiles.md).
 - [ ] Optimizar el chunk JS del frontend (~525 kB minificado) y el consumo de tokens con PDF grandes.
-- [ ] Despliegue de la beta (Cloudflare Pages + AWS Lightsail + Supabase + R2).
+- [ ] Corte del backend de AWS Lightsail a [AWS Lambda + Cloudflare](docs/backend/despliegue/aws-lambda-zero-cost.md) (frontend en Pages, Supabase y R2).
 
 ### Recomendaciones
 
-- **Antes de exponerla en internet:** cambia `SECRET_KEY`, restringe `CORS_ORIGINS` y no la publiques como
-  multiusuario hasta tener autenticación: todos los datos pertenecen hoy al usuario demo.
+- **Antes de exponerla en internet:** usa `DEPLOYMENT_MODE=saas` (exige Supabase Auth, Postgres, S3 y una
+  `SECRET_KEY` propia); en autoalojado todos los datos pertenecen al usuario demo.
 - **Para una mejor experiencia:** conecta una IA real y instala `requirements-rag.txt`; el modo demo sirve para
   recorrer el flujo, no para estudiar con calidad.
-- **Con Ollama:** usa al menos 16 384 tokens de contexto o la generación fallará por falta de espacio.
 - **Para contribuir:** lee [`CLAUDE.md`](CLAUDE.md) y [`docs/README.md`](docs/README.md) (mapa «si tocas este código →
   lee este documento») y mantén intacto el camino de respaldo en `llm/`, `rag/` y `processors/`.
 
@@ -414,7 +407,7 @@ documento y los proveedores por agente de terminal, de modo que conviene volver 
 - [`docs/api_contract.yaml`](docs/api_contract.yaml): contrato OpenAPI.
 - [`docs/AGENTS_STATUS.md`](docs/AGENTS_STATUS.md): estado y pendientes.
 - [`docs/backend/historial.md`](docs/backend/historial.md) · [`docs/frontend/historial.md`](docs/frontend/historial.md): lo ya ejecutado.
-- [`docs/backend/despliegue/saas-produccion.md`](docs/backend/despliegue/saas-produccion.md): hoja de ruta hacia SaaS de pago.
+- [`docs/backend/despliegue/saas-produccion.md`](docs/backend/despliegue/saas-produccion.md): hoja de ruta hacia SaaS de pago (aplazada).
 
 ## 📄 Licencia y autor
 

@@ -10,5 +10,4 @@ response arrives, *before* validation, because a `LLM_OUTPUT_LIMIT` call is stil
 commit (the generator's rollback would erase them) and never raises. Cost comes from
 `Settings.LLM_PRICES_USD_PER_MTOK` (empty = tokens only, `cost_usd` NULL). `llm_usage` has no FK to plans:
 rows outlive a deleted plan, and SQLite may reuse a plan id. `python scripts/usage_report.py` prints cost
-per plan and per reinforcement. NVIDIA's async (202) result path does not report usage yet. Agent CLIs
-record tokens when reported; cost stays NULL.
+per plan and per reinforcement.

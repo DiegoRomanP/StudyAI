@@ -5,18 +5,19 @@ from __future__ import annotations
 import re
 import tempfile
 import uuid
+from datetime import datetime
 from pathlib import Path
 
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.core.exceptions import NotFoundError, ProcessingError, ValidationError
+from app.core.exceptions import NotFoundError, PlanLimitError, ProcessingError, ValidationError
 from app.core.logging import get_logger
 from app.models.document import Document, DocumentStatus
 from app.processors.factory import SUPPORTED_EXTENSIONS
 from app.processors.pdf_processor import inspect_pdf
 from app.processors.pipeline import IngestionPipeline
-from app.services.credit_service import CreditService
 from app.services.document_asset_service import FigureDescriber, remove_document_assets
 from app.storage import get_file_storage
 from app.rag.vector_store import VectorStore
@@ -74,7 +75,9 @@ class DocumentService:
                 raise ValidationError("El archivo de texto no es UTF-8 válido.") from None
 
         if self.settings.is_saas:  # last check: a refused file must not cost a stored copy
-            CreditService(self.db).ensure_document_slot(user_id)
+            limit = self.settings.FREE_MAX_DOCUMENTS_PER_USER
+            if self.repo.count_for_user(user_id) >= limit:
+                raise PlanLimitError(f"Tu plan permite hasta {limit} documentos.")
 
         storage_path = f"users/{user_id}/documents/{uuid.uuid4().hex}.{ext}"
         get_file_storage().save(storage_path, content)
@@ -120,6 +123,15 @@ class DocumentService:
 
         remove_document_assets(self.db, document_id)
         self.repo.delete(document)
+
+
+def recover_interrupted_documents(db: Session, before: datetime) -> None:
+    db.execute(
+        update(Document)
+        .where(Document.status == DocumentStatus.PENDING, Document.stale(before))
+        .values(status=DocumentStatus.FAILED, error_message=INDEX_FAILED_MESSAGE)
+    )
+    db.commit()
 
 
 def index_document_task(document_id: int) -> None:

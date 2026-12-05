@@ -1,5 +1,9 @@
 # StudyAI → SaaS en producción
 
+> **Hoja de ruta aplazada.** El producto actual es gratuito y BYOK: sin créditos, Mercado Pago ni clave de
+> IA del servidor, y el destino de despliegue es [aws-lambda-zero-cost.md](aws-lambda-zero-cost.md).
+> Se conserva como referencia para volver al modelo de pago.
+
 > Reporte de análisis y hoja de ruta · 2026-10-20
 > Alcance: qué le falta a StudyAI para pasar de prototipo funcional a un SaaS de pago para
 > estudiantes universitarios peruanos (cuentas, créditos, pagos con Yape y Visa, métricas,

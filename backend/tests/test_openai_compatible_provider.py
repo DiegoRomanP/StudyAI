@@ -15,10 +15,9 @@ import traceback
 from app.core.exceptions import LLMError
 from app.core.config import LLMCallPolicy
 from app.llm.openai_compatible_provider import OpenAICompatibleProvider
-from app.llm.providers.ollama import OLLAMA_CHAT_PROFILE
 from app.llm.providers.openai import definition as openai_definition
 from app.llm.providers.deepseek import definition as deepseek_definition
-from app.llm.request_profiles import STANDARD_CHAT_PROFILE
+from app.llm.request_profiles import RequestProfile, STANDARD_CHAT_PROFILE
 
 BASE_URL = "https://api.example.com/v1"
 ORIGINAL_ASYNCIO_SLEEP = asyncio.sleep
@@ -80,16 +79,17 @@ def test_sends_bearer_auth_header_and_requested_model():
     assert json.loads(request.content)["model"] == "test-model"
 
 
+@pytest.mark.parametrize("model", ["o4-mini", "gpt-5", "gpt-5-mini", "gpt-5-2025-08-07"])
 @respx.mock
-def test_openai_o_series_uses_max_completion_tokens_only():
+def test_openai_o_series_and_gpt5_use_max_completion_tokens_only(model):
     route = respx.post(f"{BASE_URL}/chat/completions").mock(
         return_value=httpx.Response(200, json=_successful_response("ok"))
     )
     provider = OpenAICompatibleProvider(
         base_url=BASE_URL,
         api_key="test-key",
-        model="o4-mini",
-        request_profile=openai_definition.request_profile("o4-mini"),
+        model=model,
+        request_profile=openai_definition.request_profile(model),
     )
 
     provider.complete(kind="quiz", system="sys", prompt="prompt", max_tokens=128)
@@ -128,29 +128,6 @@ def test_deepseek_disables_thinking_on_every_request():
     assert test_payload["thinking"] == {"type": "disabled"}
 
 
-@respx.mock
-def test_ollama_turns_reasoning_off_on_every_request():
-    route = respx.post(f"{BASE_URL}/chat/completions").mock(
-        return_value=httpx.Response(200, json=_successful_response("ok"))
-    )
-    provider = OpenAICompatibleProvider(
-        base_url=BASE_URL,
-        api_key=None,
-        model="gemma4:e4b",
-        request_profile=OLLAMA_CHAT_PROFILE,
-        requires_request_pacing=False,
-    )
-
-    provider.complete(kind="session_content", system="sys", prompt="prompt", max_tokens=128)
-    provider.test_connection()
-
-    payload = json.loads(route.calls[0].request.content)
-    assert payload["reasoning_effort"] == "none"
-    test_payload = json.loads(route.calls[1].request.content)
-    assert test_payload["max_tokens"] == 32
-    assert test_payload["reasoning_effort"] == "none"
-
-
 def test_standard_profile_sends_no_vendor_extras():
     assert STANDARD_CHAT_PROFILE.payload_parameters("quiz", 64) == {"max_tokens": 64}
 
@@ -163,7 +140,7 @@ def test_unknown_openai_model_uses_the_conservative_standard_profile(model):
 
 
 @respx.mock
-def test_omits_authentication_and_requests_json_for_local_provider():
+def test_omits_authentication_and_requests_json_when_profile_allows():
     route = respx.post(f"{BASE_URL}/chat/completions").mock(
         return_value=httpx.Response(
             200,
@@ -172,11 +149,19 @@ def test_omits_authentication_and_requests_json_for_local_provider():
             },
         )
     )
+    json_profile = RequestProfile(
+        identifier="test-json",
+        version="v1",
+        token_limit_parameter="max_tokens",
+        test_max_tokens=32,
+        requires_usage=False,
+        json_response_kinds=frozenset({"topic_analysis"}),
+    )
     provider = OpenAICompatibleProvider(
         base_url=BASE_URL,
         api_key=None,
         model="local-model",
-        request_profile=OLLAMA_CHAT_PROFILE,
+        request_profile=json_profile,
         requires_request_pacing=False,
     )
     provider.complete(kind="topic_analysis", system="sys", prompt="prompt")
@@ -187,7 +172,34 @@ def test_omits_authentication_and_requests_json_for_local_provider():
     assert payload["response_format"] == {"type": "json_object"}
     assert payload["max_tokens"] == 4096
     assert "max_completion_tokens" not in payload
-    assert set(payload) == {"model", "messages", "response_format", "max_tokens", "reasoning_effort"}
+    assert set(payload) == {"model", "messages", "response_format", "max_tokens"}
+
+
+def test_assessment_grading_uses_interactive_grading_policy():
+    received_timeouts: list[httpx.Timeout] = []
+
+    class Client:
+        async def post(self, _url, **kwargs):
+            received_timeouts.append(kwargs["timeout"])
+            return httpx.Response(
+                200,
+                json=_successful_response("ok"),
+                request=httpx.Request("POST", f"{BASE_URL}/chat/completions"),
+            )
+
+    provider = OpenAICompatibleProvider(
+        base_url=BASE_URL,
+        api_key="test-key",
+        model="test-model",
+        request_profile=STANDARD_CHAT_PROFILE,
+    )
+    provider._client = Client()
+
+    provider.complete(kind="assessment_grading", system="sys", prompt="prompt")
+
+    assert received_timeouts[0].connect == 5.0
+    assert received_timeouts[0].read == 25.0
+    assert provider._grading_policy.total_budget_seconds == 40.0
 
 
 @respx.mock

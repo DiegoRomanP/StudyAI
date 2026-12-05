@@ -37,19 +37,25 @@
   (`skipFirst`). Las filas de `SessionTimeline` usan el patrón de presión
   (`transition-interactive duration-micro ease-flow motion-safe:active:scale-press active:duration-press`).
 
-## Créditos y metas archivadas (solo `saas`)
+## Subida de documentos (`DocumentUpload`, `lib/pdfToMarkdown.ts`)
 
-En `self_hosted`/demo nada de esto aparece ni llama a `/account/credits`.
+- Un `.pdf` de más de 4 MB (`MAX_DIRECT_UPLOAD_BYTES`; la Function URL de Lambda admite ~4,4 MB) se convierte
+  en el navegador a `.md` antes de subirlo. Los PDF de 4 MB o menos y los `.md` se suben tal cual.
+- Límites en cliente: 100 MB para PDF (`MAX_PDF_SIZE_MB`), 25 MB para Markdown y, al convertir, 200 páginas
+  (`MAX_PDF_PAGES`, igual que el del backend: hay que cambiar los dos a la vez).
+- `pdfjs-dist` (build `legacy`) y su worker se cargan con `import()` solo al convertir; el worker es un asset
+  propio, compatible con `script-src 'self'`.
+- La conversión conserva el texto de todas las páginas: títulos por tamaño de fuente, listas y párrafos. Las
+  imágenes no se envían.
+- Se rechaza con mensaje visible: PDF de más de 200 páginas, sin texto (escaneado), dañado, con contraseña, o
+  cuyo texto supere 4 MB.
+- Limitaciones: no se distribuyen los CMaps de pdfjs (fuentes CJK antiguas sin `ToUnicode`), y el backend no
+  aplica `MAX_PDF_PAGES` al `.md` resultante (el límite del convertido solo lo impone el cliente).
 
-- **Saldo**: `CreditChip` en la cabecera (sidebar y barra móvil). «N créditos», o «Sin créditos» con
-  color de aviso más texto. Al pulsarlo abre un `Dialog` con el aviso y el historial de movimientos
-  (`GET /account/credits/history`, fechas con `parseApiDate`). `/settings` no existe en saas, por eso el
-  historial vive aquí.
-- **Aviso gris antes de gastar** (`CreditNotice`, textos de §3.7 del plan SaaS): paso «Listo» de
-  `StudySetup` y `ReviewPanel` (refuerzo). Sin saldo el botón queda deshabilitado con su motivo
-  (`aria-describedby`); en `StudySetup` aparece además «Recargar créditos».
-- **402 `INSUFFICIENT_CREDITS`** (generar plan, continuar, refuerzo): abre `OutOfCreditsDialog`, que enlaza a
-  `/precios` y se puede cerrar con «Ahora no».
+## Límites y metas archivadas
+
+No hay créditos ni cobros en la UI.
+
 - **403 `PLAN_LIMIT_REACHED`** (subir documento, crear meta, desarchivar): se muestra el mensaje del servidor.
 - **Metas**: botón archivar/desarchivar en `GoalsPage`; las archivadas van en una sección «Archivadas · N»
   aparte, atenuadas, con borde discontinuo e insignia, plegadas con `useShowMore` (2 visibles).

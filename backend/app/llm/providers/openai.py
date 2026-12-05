@@ -30,11 +30,14 @@ class OpenAIDefinition(StandardChatDefinition):
             ModelOption("gpt-4.1"),
             ModelOption("gpt-4o"),
         ),
-        supports_custom_base_url=True,
+        supports_custom_base_url=False,
     )
 
     def request_profile(self, model: str) -> RequestProfile:
-        return OPENAI_O_SERIES_PROFILE if model.casefold() in _O_SERIES_MODELS else STANDARD_CHAT_PROFILE
+        normalized = model.strip().casefold()
+        if normalized in _O_SERIES_MODELS or normalized.startswith("gpt-5"):
+            return OPENAI_O_SERIES_PROFILE
+        return STANDARD_CHAT_PROFILE
 
 
 definition = OpenAIDefinition()

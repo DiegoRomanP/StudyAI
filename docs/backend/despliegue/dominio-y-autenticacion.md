@@ -46,7 +46,7 @@ despliegue SaaS. Complementa [saas-produccion.md](saas-produccion.md) y `plans/S
 5. **Supabase → Sign In / Providers → Google**: pegar Client ID y Client Secret y guardar.
 6. Probar «Continuar con Google» en local y el registro con un correo ajeno al equipo antes de seguir.
 7. Despliegue: frontend en Cloudflare Pages/Workers con dominio `studyinflow.app`; backend en
-   `api.studyinflow.app`; la URL del webhook de Mercado Pago apunta a `https://api.studyinflow.app/...` (al final).
+   `api.studyinflow.app`.
 
 ## Gotchas vistos
 

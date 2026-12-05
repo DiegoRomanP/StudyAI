@@ -18,6 +18,7 @@ import {
 import { Link, matchPath, useLocation } from "react-router-dom";
 
 import { LogoMark } from "./brand/Logo";
+import { AdSlot } from "./support/AdSlot";
 import { Button } from "./ui";
 import { PageTransition } from "./motion/PageTransition";
 import { useEnterAnimation } from "./motion/useEnterAnimation";
@@ -35,8 +36,7 @@ interface NavigationItem {
   /** Extra routes that belong to this destination. */
   activePatterns?: string[];
   title: string;
-  /** Only in this deployment mode (saas = the shell got `hideAiSettings`). */
-  mode?: "saas" | "self_hosted";
+  accountOnly?: boolean;
   adminOnly?: boolean;
 }
 
@@ -57,8 +57,8 @@ export const NAVIGATION: NavigationItem[] = [
   { to: "/preguntas", label: "Mis preguntas", shortLabel: "Preguntas", icon: MessageCircleQuestion, title: "Mis preguntas" },
   { to: "/documents", label: "Recursos", icon: FolderOpen, title: "Recursos" },
   { to: "/goals", label: "Metas", icon: Target, title: "Metas" },
-  { to: "/settings", label: "Conectar IA", icon: KeyRound, title: "Conectar IA", mode: "self_hosted" },
-  { to: "/cuenta", label: "Cuenta", icon: UserRound, activePatterns: ["/pago/resultado"], title: "Cuenta", mode: "saas" },
+  { to: "/settings", label: "Conectar IA", icon: KeyRound, title: "Conectar IA" },
+  { to: "/cuenta", label: "Cuenta", icon: UserRound, title: "Cuenta", accountOnly: true },
   { to: "/dashboard", label: "Estadísticas", icon: ChartColumn, primary: true, title: "Estadísticas" },
   { to: "/admin", label: "Administración", icon: ShieldCheck, title: "Administración", adminOnly: true },
 ];
@@ -71,7 +71,6 @@ function matchesRoute(path: string, pathname: string) {
 function pageTitle(pathname: string, showAdmin = false) {
   if (matchesRoute("/plan/:planId", pathname)) return "Detalle del plan | StudyInFlow";
   if (matchesRoute("/session/:sessionId", pathname)) return "Sesión de estudio | StudyInFlow";
-  if (matchesRoute("/pago/resultado", pathname)) return "Resultado del pago | StudyInFlow";
   const item = NAVIGATION.find((entry) => matchesRoute(entry.to, pathname));
   if (!item || (item.adminOnly && !showAdmin)) return "Página no encontrada | StudyInFlow";
   return `${item.title} | StudyInFlow`;
@@ -142,28 +141,23 @@ export function AppShell({
   children,
   sidebarFooter,
   chrome = "default",
-  hideAiSettings = false,
   onSignOut,
-  creditChip,
   footer,
+  showAccount = false,
   showAdmin = false,
 }: {
   children: ReactNode;
   sidebarFooter?: ReactNode;
   chrome?: "default" | "focus";
-  /** SaaS: the learner does not choose or connect an AI, so "Conectar IA" does not exist. */
-  hideAiSettings?: boolean;
   /** Only with a Supabase session: shows «Cerrar sesión». */
   onSignOut?: () => void;
-  /** SaaS only: credit balance chip (the shell stays free of data hooks). */
-  creditChip?: ReactNode;
   /** SaaS only: legal links under the page content. */
   footer?: ReactNode;
+  showAccount?: boolean;
   showAdmin?: boolean;
 }) {
-  const mode = hideAiSettings ? "saas" : "self_hosted";
   const navigation = NAVIGATION.filter(
-    (item) => (!item.mode || item.mode === mode) && (!item.adminOnly || showAdmin),
+    (item) => (!item.accountOnly || showAccount) && (!item.adminOnly || showAdmin),
   );
   const primaryNavigation = navigation.filter((item) => item.primary);
   const overflowNavigation = navigation.filter((item) => !item.primary);
@@ -232,7 +226,6 @@ export function AppShell({
           <NavigationLinks pathname={pathname} items={navigation} />
         </nav>
         <div className="mt-auto space-y-3 pt-6">
-          {creditChip}
           {sidebarFooter}
           {onSignOut && <SignOutButton onClick={onSignOut} className="w-full justify-start" />}
         </div>
@@ -241,10 +234,7 @@ export function AppShell({
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex items-center justify-between border-b border-line bg-surface-paper/80 px-4 py-2 md:hidden">
           <BrandLink className="flex items-center gap-2 rounded-control py-2 text-text-primary" />
-          <div className="flex items-center gap-1">
-            {creditChip}
-            {onSignOut && <SignOutButton onClick={onSignOut} />}
-          </div>
+          {onSignOut && <SignOutButton onClick={onSignOut} />}
         </header>
 
         <main
@@ -255,6 +245,7 @@ export function AppShell({
         >
           <div className="mx-auto max-w-6xl px-4 pt-8 pb-[calc(6rem+env(safe-area-inset-bottom))] md:px-8 md:py-8">
             <PageTransition routeKey={pathname}>{children}</PageTransition>
+            <AdSlot />
             {footer && <footer className="mt-12 border-t border-line pt-2">{footer}</footer>}
           </div>
         </main>

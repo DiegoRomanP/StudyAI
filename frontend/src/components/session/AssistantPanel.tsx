@@ -3,6 +3,7 @@ import { MessageCircleQuestion, Send, X } from "lucide-react";
 
 import { getApiErrorMessage } from "../../api/errors";
 import type { AssistantMode } from "../../api/types";
+import { CreditNotice } from "../credits/CreditNotice";
 import { useEnterAnimation } from "../motion/useEnterAnimation";
 import { useAskAssistant, useAssistantHistory } from "../../hooks/queries";
 import { Alert, Badge, Button, Spinner } from "../ui";
@@ -187,7 +188,10 @@ export function AssistantPanel({
 
       <form onSubmit={send} className="space-y-2 border-t border-line p-4">
         {ask.isError && (
-          <Alert tone="error">{getApiErrorMessage(ask.error, "No se pudo enviar tu pregunta. Inténtalo de nuevo.")}</Alert>
+          <>
+            <Alert tone="error">{getApiErrorMessage(ask.error, "No se pudo enviar tu pregunta. Inténtalo de nuevo.")}</Alert>
+            <CreditNotice onlyEmpty />
+          </>
         )}
         <label htmlFor={`${titleId}-input`} className="sr-only">
           Tu pregunta

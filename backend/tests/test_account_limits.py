@@ -41,6 +41,8 @@ def _clean():
 @pytest.fixture
 def saas(monkeypatch):
     monkeypatch.setattr(get_settings(), "DEPLOYMENT_MODE", "saas")
+    monkeypatch.setattr(get_settings(), "FREE_MAX_DOCUMENTS_PER_USER", 3)
+    monkeypatch.setattr(get_settings(), "FREE_MAX_ACTIVE_GOALS_PER_USER", 2)
 
 
 def _upload(client, name="a.md", content=b"# T\n\n" + b"texto de prueba " * 40, mime="text/markdown"):
@@ -100,7 +102,7 @@ def test_credit_balance_endpoint(client, saas):
     body = client.get("/account/credits").json()
 
     assert body["purchased"] == 10 and body["total"] == 10 and body["pass_credits"] == 0
-    assert (body["tier"], body["max_documents"], body["max_active_goals"]) == ("credits", 30, 10)
+    assert (body["tier"], body["max_documents"], body["max_active_goals"]) == ("credits", 3, 2)
     assert body["active_goals_used"] == 1
 
 

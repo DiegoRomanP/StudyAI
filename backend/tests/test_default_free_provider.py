@@ -54,7 +54,7 @@ def _call(provider):
 
 
 def test_uses_the_first_tier_while_it_answers():
-    first, first_provider = _tier("nvidia", LLMProviderName.NVIDIA, "from nvidia")
+    first, first_provider = _tier("nvidia", LLMProviderName.DEEPSEEK, "from nvidia")
     second, second_provider = _tier("gemini", LLMProviderName.GEMINI, "from gemini")
 
     assert _call(FreeTierProvider([first, second])) == "from nvidia"
@@ -63,7 +63,7 @@ def test_uses_the_first_tier_while_it_answers():
 
 @pytest.mark.parametrize("code", ["LLM_QUOTA_EXHAUSTED", "LLM_AUTHENTICATION_FAILED", "LLM_MODEL_UNAVAILABLE"])
 def test_hands_over_to_the_next_tier_and_keeps_skipping_the_failed_one(code):
-    first, first_provider = _tier("nvidia", LLMProviderName.NVIDIA, LLMError("x", code=code))
+    first, first_provider = _tier("nvidia", LLMProviderName.DEEPSEEK, LLMError("x", code=code))
     second, second_provider = _tier("gemini", LLMProviderName.GEMINI, "from gemini")
     chain = FreeTierProvider([first, second])
 
@@ -90,7 +90,7 @@ def test_a_temporary_failure_is_reported_as_is_and_never_benches_the_tier(code):
 
 
 def test_a_bad_single_response_tries_the_next_tier_without_benching_the_first():
-    first, first_provider = _tier("nvidia", LLMProviderName.NVIDIA, LLMError("x", code="LLM_INVALID_RESPONSE"))
+    first, first_provider = _tier("nvidia", LLMProviderName.DEEPSEEK, LLMError("x", code="LLM_INVALID_RESPONSE"))
     second, _ = _tier("gemini", LLMProviderName.GEMINI, "from gemini")
     chain = FreeTierProvider([first, second])
 
@@ -100,7 +100,7 @@ def test_a_bad_single_response_tries_the_next_tier_without_benching_the_first():
 
 
 def test_reports_exhausted_free_use_when_every_tier_is_out():
-    first, _ = _tier("nvidia", LLMProviderName.NVIDIA, LLMError("x", code="LLM_QUOTA_EXHAUSTED"))
+    first, _ = _tier("nvidia", LLMProviderName.DEEPSEEK, LLMError("x", code="LLM_QUOTA_EXHAUSTED"))
     second, _ = _tier("gemini", LLMProviderName.GEMINI, LLMError("y", code="LLM_AUTHENTICATION_FAILED"))
     chain = FreeTierProvider([first, second])
 
@@ -115,7 +115,7 @@ def test_reports_exhausted_free_use_when_every_tier_is_out():
 
 
 def test_surfaces_the_real_error_when_it_is_not_about_quota():
-    first, _ = _tier("nvidia", LLMProviderName.NVIDIA, LLMError("x", code="LLM_INVALID_RESPONSE"))
+    first, _ = _tier("nvidia", LLMProviderName.DEEPSEEK, LLMError("x", code="LLM_INVALID_RESPONSE"))
     second, _ = _tier("gemini", LLMProviderName.GEMINI, LLMError("y", code="LLM_REFUSED"))
 
     with pytest.raises(LLMError) as failure:
@@ -124,7 +124,7 @@ def test_surfaces_the_real_error_when_it_is_not_about_quota():
 
 
 def test_an_output_limit_is_raised_without_trying_the_next_tier():
-    first, first_provider = _tier("nvidia", LLMProviderName.NVIDIA, LLMError("sin espacio", code="LLM_OUTPUT_LIMIT"))
+    first, first_provider = _tier("nvidia", LLMProviderName.DEEPSEEK, LLMError("sin espacio", code="LLM_OUTPUT_LIMIT"))
     second, second_provider = _tier("gemini", LLMProviderName.GEMINI, "ok")
     chain = FreeTierProvider([first, second])
 
@@ -138,7 +138,7 @@ def test_an_output_limit_is_raised_without_trying_the_next_tier():
 
 
 def test_close_releases_the_providers_that_were_built():
-    first, first_provider = _tier("nvidia", LLMProviderName.NVIDIA, "ok")
+    first, first_provider = _tier("nvidia", LLMProviderName.DEEPSEEK, "ok")
     chain = FreeTierProvider([first])
     _call(chain)
     chain.close()

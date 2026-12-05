@@ -47,11 +47,15 @@ Estado: H3 y H4 de `plans/SaaS_SinCredenciales.md`. Los pasos de la VM están en
   - El servicio `api` usa `image: studyai-api:latest` con el nombre de proyecto de compose por defecto.
 - Reversión manual (en la VM, `/opt/studyai`):
   ```bash
-  docker tag studyai-api:rollback studyai-api:latest && docker compose -f deploy/docker-compose.yml up -d --no-build api
+  docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.rollback.yml up -d --no-build api
   ```
-  La imagen anterior vuelve, pero **la base no retrocede**: `alembic upgrade head` ya pudo correr. Por eso las
+  `docker-compose.rollback.yml` arranca `studyai-api:rollback` solo con `uvicorn` y `PAYMENT_GATEWAY=none`. Sin él,
+  la imagen anterior falla con `Can't locate revision` porque **la base no retrocede**. Por eso las
   migraciones deben ser aditivas (expand/contract): añadir columnas/tablas nullable o con default, y eliminar o
-  renombrar solo en un deploy posterior, cuando ninguna versión desplegada dependa de lo antiguo.
+  renombrar solo en un deploy posterior, cuando ninguna versión desplegada dependa de lo antiguo. Excepciones ya
+  asumidas: `0005` borra credenciales sin vuelta atrás y el código antiguo no lee filas `XAI`. Probado en local
+  (imagen de `release/saas-launch` contra Postgres en `0006`): `/health` y `/config` responden.
+- `backup-db.sh usuario@host`: respaldo cifrado con borrado automático; uso y restauración en `deploy/README.md`.
 - DNS `api` en modo "DNS only" (si no, Caddy no emite el certificado).
 
 ## Base de datos existente (Supabase) y Alembic
@@ -110,13 +114,18 @@ Jobs:
 - Concurrencia `deploy-backend-production` con `cancel-in-progress: false`: los despliegues se serializan y nunca se
   cancela uno en curso. `timeout-minutes: 15`.
 
+## Destino serverless
+
+El reemplazo de la VM (AWS Lambda + Cloudflare) y el runbook de apagado de Lightsail están en
+[aws-lambda-zero-cost.md](aws-lambda-zero-cost.md). Hasta ejecutar el corte, lo de este documento sigue vigente.
+
 ## Checklist del `.env` del VPS antes de desplegar
 
 - `SECRET_KEY` de **≥ 32 caracteres** (`openssl rand -hex 32`).
-- `PAYMENT_GATEWAY=none` durante la beta gratuita; `SIGNUP_BONUS_CREDITS=5`; `NEW_ACCOUNTS_PER_IP_PER_DAY=20`.
-- Claves del proveedor LLM (`SAAS_LLM_PROVIDER` con su `*_API_KEY`), `SUPABASE_*` y `S3_*`/`R2_*` según
-  `backend/.env.example`.
-- `MP_LEGACY_REFERENCE_CUTOFF` si existen órdenes pendientes antiguas de Mercado Pago.
+- `NEW_ACCOUNTS_PER_IP_PER_DAY=20`; `SUPABASE_*` y `S3_*` según `backend/.env.example`.
+- `GEMINI_API_KEY` (sin ella los créditos quedan desactivados sin error), `SIGNUP_BONUS_CREDITS=10`,
+  `TASK_DISPATCHER=background` y `FREE_MAX_*`. Sin `PAYMENT_GATEWAY`, `MP_*` ni `SAAS_LLM_*`.
+- Antes de publicar: respaldo y `.env`, en el orden de `deploy/README.md`.
 - Supabase: «Confirm email» activado y **CAPTCHA / Turnstile desactivado** hasta implementar soporte en el
   frontend; activarlo antes rompería registro, login y recuperación por correo.
 - El `.env` se valida en cada deploy con un contenedor efímero; un valor faltante aborta antes de `up -d`.
@@ -148,7 +157,25 @@ Reversión y migraciones: ver «Reversión manual» arriba; las migraciones de A
   exige `user.is_admin == True` tras `get_current_user`; en caso contrario responde **403 `ADMIN_REQUIRED`**.
 - **Rate limits (`app/api/v1/routes/admin.py`):**
   - `admin_read`: **60/min** en `GET /admin/overview`, `GET /admin/users` y `GET /admin/users/{user_id}`.
-  - `admin_credit_adjust`: **30/min** en `POST /admin/users/{user_id}/credits/adjust`.
+
+## Registros técnicos y conservación
+
+uvicorn escribe el log de acceso (con la IP real del cliente, por `--proxy-headers`) en stdout y Docker lo
+guarda. `deploy/docker-compose.yml` no configura rotación (`logging`), así que duran lo que dure el contenedor.
+La política de privacidad lo declara así; cualquier cambio de retención obliga a actualizarla.
+
+## Eliminación de cuentas (solicitudes ARCO)
+
+No hay endpoint ni script. Plazo publicado: **10 días hábiles**. El borrado es manual, con copia previa y
+aprobación del propietario antes de ejecutar nada contra la base:
+
+1. Confirmar que la solicitud llega desde el correo de la cuenta.
+2. Borrar en R2 los originales y figuras de sus documentos.
+3. Borrar en la base `document_chunks` de sus documentos, las filas de sus metas, planes, sesiones y tests,
+   las tablas con su `user_id`, sus mensajes de `complaints` (se relacionan por correo) y la fila de `users`.
+4. Borrar el usuario en Supabase → Authentication.
+5. Responder al solicitante. Las copias de seguridad de `deploy/backup-db.sh` se borran solas a los 29 días;
+   cualquier otra copia manual debe eliminarse en máximo 30.
 
 ## Pendiente
 

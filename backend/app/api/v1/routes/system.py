@@ -15,7 +15,9 @@ router = APIRouter(tags=["system"])
 class ConfigResponse(BaseModel):
     deployment_mode: Literal["self_hosted", "saas"]
     auth_mode: Literal["demo", "supabase"]
-    billing_enabled: bool
+    byok_enabled: bool = True
+    billing_enabled: bool = False
+    free_credits_enabled: bool
     signup_bonus_credits: int
 
 
@@ -26,6 +28,8 @@ def get_config() -> ConfigResponse:
     return ConfigResponse(
         deployment_mode=settings.DEPLOYMENT_MODE,
         auth_mode=settings.AUTH_MODE,
-        billing_enabled=bool(getattr(settings, "billing_enabled", settings.is_saas and settings.PAYMENT_GATEWAY != "none")),
-        signup_bonus_credits=int(getattr(settings, "SIGNUP_BONUS_CREDITS", 5)),
+        byok_enabled=True,
+        billing_enabled=False,
+        free_credits_enabled=settings.free_credits_enabled,
+        signup_bonus_credits=settings.SIGNUP_BONUS_CREDITS if settings.free_credits_enabled else 0,
     )

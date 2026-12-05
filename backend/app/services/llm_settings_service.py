@@ -16,7 +16,6 @@ from app.core.exceptions import ConflictError, LLMError, NotFoundError, Validati
 from app.core.security import SecretDecryptionError, encrypt_secret, mask_secret
 from app.llm.credential_state import is_verified, verification_fingerprint
 from app.llm.factory import LLMRuntimeState, resolve_llm_provider
-from app.llm.ollama_client import OllamaModel
 from app.llm.provider_registry import get_provider_definition
 from app.models.llm_credential import LLMCredential, LLMProviderName
 from app.repositories.llm_credential_repository import LLMCredentialRepository
@@ -212,12 +211,6 @@ class LLMSettingsService:
                 "LLM_CONFIGURATION_CHANGED",
             )
         return verified
-
-    def list_ollama_models(self, provider: LLMProviderName) -> list[OllamaModel]:
-        list_models = getattr(get_provider_definition(provider), "list_models", None)
-        if not callable(list_models):
-            raise ValidationError("Este proveedor no permite descubrir modelos.")
-        return list_models()
 
     def _get_owned(self, user_id: int, provider: LLMProviderName) -> LLMCredential:
         credential = self.repo.find_for_user_and_provider(user_id, provider)
