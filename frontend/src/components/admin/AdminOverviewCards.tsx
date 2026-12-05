@@ -1,7 +1,6 @@
-import { CalendarDays, Coins, Cpu, CreditCard, Users } from "lucide-react";
+import { CalendarDays, Cpu, Users } from "lucide-react";
 
 import type { AdminOverviewDTO } from "../../api/types";
-import { formatPrice } from "../../hooks/useBilling";
 import { parseApiDate } from "../../lib/studyProgress";
 import { AsyncState } from "../AsyncState";
 import { Card, SegmentedControl, Skeleton, StatTile, type SegmentOption } from "../ui";
@@ -29,7 +28,7 @@ function OverviewSkeleton() {
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {Array.from({ length: 5 }).map((_, index) => (
+        {Array.from({ length: 3 }).map((_, index) => (
           <Skeleton key={index} height={104} />
         ))}
       </div>
@@ -84,13 +83,8 @@ export function AdminOverviewCards({
         onRetry={onRetry}
       >
         {(data) => {
-          const totalCredits = data.credits.total_purchased_balance + data.credits.total_pass_balance;
           const totalTokens = data.llm_usage.input_tokens + data.llm_usage.output_tokens;
           const failurePercent = (data.plans.failure_rate * 100).toFixed(1);
-          const adjustedText =
-            data.credits.admin_adjusted_in_period >= 0
-              ? `+${data.credits.admin_adjusted_in_period}`
-              : `${data.credits.admin_adjusted_in_period}`;
 
           return (
             <div className="space-y-6">
@@ -98,7 +92,7 @@ export function AdminOverviewCards({
                 <StatTile
                   label="Usuarios"
                   value={data.users.total.toLocaleString("es-PE")}
-                  hint={`${data.users.new} nuevos · ${data.users.verified} verificados · ${data.users.active_pass} pase activo · ${data.users.paid_users} de pago`}
+                  hint={`${data.users.new} nuevos · ${data.users.verified} verificados`}
                   icon={Users}
                 />
                 <StatTile
@@ -113,19 +107,6 @@ export function AdminOverviewCards({
                   value={formatUsd(data.llm_usage.cost_usd)}
                   hint={`${data.llm_usage.calls.toLocaleString("es-PE")} llamadas (${data.llm_usage.failed_calls} fallidas) · ${totalTokens.toLocaleString("es-PE")} tokens`}
                   icon={Cpu}
-                />
-                <StatTile
-                  label="Créditos en circulación"
-                  value={totalCredits.toLocaleString("es-PE")}
-                  hint={`+${data.credits.granted_in_period} otorgados · -${data.credits.spent_in_period} gastados · ${adjustedText} ajuste`}
-                  icon={Coins}
-                />
-                <StatTile
-                  label="Órdenes y cobros"
-                  value={formatPrice(data.orders.revenue_cents)}
-                  hint={`${data.orders.paid_count} pagadas · ${data.orders.pending_count} pendientes · ${data.orders.failed_count} fallidas`}
-                  icon={CreditCard}
-                  tone="success"
                 />
               </div>
 

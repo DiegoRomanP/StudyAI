@@ -10,7 +10,6 @@ const api = vi.hoisted(() => ({
   getAdminOverview: vi.fn(),
   getAdminUsers: vi.fn(),
   getAdminUserDetail: vi.fn(),
-  adjustAdminUserCredits: vi.fn(),
   listPlans: vi.fn(),
   listDocuments: vi.fn(),
   listGoals: vi.fn(),
@@ -197,8 +196,7 @@ beforeEach(() => {
   api.getAppConfig.mockResolvedValue({
     deployment_mode: "saas",
     auth_mode: "supabase",
-    billing_enabled: true,
-    signup_bonus_credits: 5,
+    byok_enabled: true,
   });
   api.getCredits.mockResolvedValue({
     purchased: 10,
@@ -221,23 +219,6 @@ beforeEach(() => {
   api.getAdminOverview.mockResolvedValue(OVERVIEW_MOCK);
   api.getAdminUsers.mockResolvedValue(USERS_PAGE_MOCK);
   api.getAdminUserDetail.mockResolvedValue(USER_DETAIL_MOCK);
-  api.adjustAdminUserCredits.mockResolvedValue({
-    ledger_entry: {
-      id: 92,
-      delta: 15,
-      reason: "admin_adjustment",
-      source: "purchased",
-      reference_type: null,
-      reference_id: null,
-      balance_after: 27,
-      actor_user_id: 1,
-      note: "Bono de soporte",
-      created_at: "2026-12-03T18:00:00Z",
-    },
-    credit_balance: 27,
-    pass_credits: 5,
-    total_credits: 32,
-  });
   api.listPlans.mockResolvedValue([]);
   api.listDocuments.mockResolvedValue([]);
   api.listGoals.mockResolvedValue([]);
@@ -278,8 +259,7 @@ describe("AdminPage and RequireAdmin", () => {
     api.getAppConfig.mockResolvedValue({
       deployment_mode: "self_hosted",
       auth_mode: "none",
-      billing_enabled: false,
-      signup_bonus_credits: 5,
+      byok_enabled: false,
     });
 
     renderAt("/admin");
@@ -301,7 +281,8 @@ describe("AdminPage and RequireAdmin", () => {
     expect(await screen.findAllByText("$1.2345")).toHaveLength(2);
     expect(screen.getByText("claude-sonnet-4-5")).toBeInTheDocument();
     expect(screen.getByText("90 listos · 2 en proceso · 8 fallidos (8.0% fallo)")).toBeInTheDocument();
-    expect(screen.getByText("330")).toBeInTheDocument();
+    expect(screen.getByText("8 nuevos · 35 verificados")).toBeInTheDocument();
+    expect(screen.queryByText(/créditos|órdenes|cobros|pase|de pago/i)).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "7d" }));
     await waitFor(() => {
@@ -314,7 +295,7 @@ describe("AdminPage and RequireAdmin", () => {
     });
   });
 
-  it("searches users and opens user detail with ledger audit notes", async () => {
+  it("searches users and opens user detail without credit or order views", async () => {
     renderAt("/admin");
 
     expect(await screen.findByText("estudiante@studyinflow.app")).toBeInTheDocument();
@@ -330,53 +311,8 @@ describe("AdminPage and RequireAdmin", () => {
 
     expect(await screen.findByText("Detalle de estudiante@studyinflow.app")).toBeInTheDocument();
     expect(screen.getByText("Cálculo Integral")).toBeInTheDocument();
-    expect(screen.getByText(/Compensación por caída de proveedor/)).toBeInTheDocument();
-  });
-
-  it("validates and submits credit adjustment with idempotency_key", async () => {
-    const uuidSpy = vi
-      .spyOn(crypto, "randomUUID")
-      .mockReturnValue("11111111-2222-4333-8444-555555555555");
-
-    renderAt("/admin");
-
-    expect(await screen.findByText("estudiante@studyinflow.app")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Ver detalle" }));
-    expect(await screen.findByText("Detalle de estudiante@studyinflow.app")).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: "Ajustar créditos" }));
-
-    const dialog = await screen.findByRole("dialog", { name: "Ajustar créditos" });
-    expect(within(dialog).getByText("12 →")).toBeInTheDocument();
-    expect(within(dialog).getByText("22")).toBeInTheDocument();
-
-    const deltaInput = within(dialog).getByLabelText("Ajuste de créditos");
-    const noteInput = within(dialog).getByLabelText("Motivo del ajuste");
-    const submitBtn = within(dialog).getByRole("button", { name: "Confirmar ajuste" });
-
-    fireEvent.change(deltaInput, { target: { value: "-20" } });
-    expect(within(dialog).getByText("-8")).toBeInTheDocument();
-    expect(submitBtn).toBeDisabled();
-
-    fireEvent.change(deltaInput, { target: { value: "15" } });
-    expect(within(dialog).getByText("27")).toBeInTheDocument();
-    fireEvent.change(noteInput, { target: { value: "Bono de soporte" } });
-    expect(submitBtn).not.toBeDisabled();
-
-    fireEvent.click(submitBtn);
-
-    await waitFor(() => {
-      expect(api.adjustAdminUserCredits).toHaveBeenCalledWith(7, {
-        delta: 15,
-        note: "Bono de soporte",
-        idempotency_key: "11111111-2222-4333-8444-555555555555",
-      });
-    });
-
-    await waitFor(() => {
-      expect(screen.queryByRole("dialog", { name: "Ajustar créditos" })).not.toBeInTheDocument();
-    });
-
-    uuidSpy.mockRestore();
+    expect(screen.queryByText(/Compensación por caída de proveedor/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/crédito|saldo|órdenes|pagos|pase/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Ajustar créditos" })).not.toBeInTheDocument();
   });
 });

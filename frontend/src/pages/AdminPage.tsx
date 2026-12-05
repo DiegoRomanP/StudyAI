@@ -1,8 +1,6 @@
 import { ShieldCheck } from "lucide-react";
 import { useState } from "react";
 
-import type { AdminUserRowDTO } from "../api/types";
-import { AdminCreditAdjustDialog } from "../components/admin/AdminCreditAdjustDialog";
 import { AdminOverviewCards, type AdminPeriodDays } from "../components/admin/AdminOverviewCards";
 import { AdminUsersTable } from "../components/admin/AdminUsersTable";
 import { PageHeader } from "../components/ui";
@@ -15,7 +13,6 @@ export function AdminPage() {
   const [search, setSearch] = useState("");
   const [offset, setOffset] = useState(0);
   const [selectedUserId, setSelectedUserId] = useState<number | null>(null);
-  const [adjustUser, setAdjustUser] = useState<AdminUserRowDTO | null>(null);
 
   const overviewQuery = useAdminOverview(Number(days));
   const usersQuery = useAdminUsers(search.trim(), USERS_PAGE_SIZE, offset);
@@ -57,13 +54,6 @@ export function AdminPage() {
         isDetailLoading={userDetailQuery.isPending}
         isDetailError={userDetailQuery.isError}
         onRetryDetail={() => void userDetailQuery.refetch()}
-        onOpenAdjust={setAdjustUser}
-      />
-
-      <AdminCreditAdjustDialog
-        user={adjustUser}
-        open={adjustUser !== null}
-        onClose={() => setAdjustUser(null)}
       />
     </div>
   );
