@@ -73,7 +73,7 @@ describe("legal pages", () => {
     expect(body).toMatch(/límites de gasto/i);
   });
 
-  it("privacy documents AWS Lambda, exclusive user-chosen AI provider transfer, Fernet deletion, and contextual ads", () => {
+  it("privacy announces AWS Lambda and documents exclusive user-chosen AI provider transfer, Fernet deletion, and contextual ads", () => {
     renderAt("/privacidad");
     const body = document.body.textContent ?? "";
     expect(body).toMatch(/AWS Lambda/);
@@ -91,8 +91,30 @@ describe("legal pages", () => {
   it("privacy matches the deployed infrastructure and warns about the Gemini free tier", () => {
     renderAt("/privacidad");
     const body = document.body.textContent ?? "";
-    expect(body).not.toMatch(/Brasil|São Paulo|registros de errores/i);
+    expect(body).toMatch(/AWS Lightsail/);
+    expect(body).toMatch(/São Paulo/);
+    for (const processor of [/Supabase/, /Cloudflare/, /R2/, /Resend/, /Gemini/]) expect(body).toMatch(processor);
+    expect(body).toMatch(/registros\s+técnicos/i);
+    expect(body).not.toMatch(/No conservamos registros/i);
+    expect(body).toMatch(/10 por\s+usuario registrado/);
+    expect(body).toMatch(/10 días hábiles/);
     expect(body).toMatch(/nivel gratuito de Google Gemini[^.]*entrenar/i);
+  });
+
+  it.each(["/terminos", "/privacidad"])("%s names the controller and contact without pending markers", (path) => {
+    renderAt(path);
+    const body = document.body.textContent ?? "";
+    expect(body).toMatch(/Diego Osvaldo Roman Palomino/);
+    expect(body).toMatch(/diegoromanwork@gmail\.com/);
+    expect(body).not.toMatch(/\[[^\]]*pendiente\]/i);
+  });
+
+  it("terms describe the 10 free credits and offer no purchase", () => {
+    renderAt("/terminos");
+    const body = document.body.textContent ?? "";
+    expect(body).toMatch(/10 créditos gratuitos/);
+    expect(body).toMatch(/no se venden ni se compran/);
+    expect(body).not.toMatch(/debes conectar tu propia clave/);
   });
 
   it("the contact form sends compatible ComplaintCreate fields without amount or RUC", () => {

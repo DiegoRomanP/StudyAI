@@ -4,8 +4,8 @@
 > `components/support/` o `hooks/useContact.ts`. Contrato: `docs/api_contract.yaml`
 > (`/account/credits`, `/complaints`).
 
-El producto es gratuito y BYOK: no existen `/precios`, `/pago/resultado`, saldo ni créditos en la UI. El
-diseño de cobros está archivado en
+El producto es gratuito: BYOK más 10 créditos gratuitos con la clave Gemini del servidor. No hay compras ni
+existen `/precios` o `/pago/resultado`. El diseño de cobros está archivado en
 [../../backend/pagos/creditos-y-cobros.md](../../backend/pagos/creditos-y-cobros.md).
 
 ## Cuenta
@@ -24,17 +24,23 @@ servidor. El panel `/admin` no muestra créditos ni órdenes, aunque el backend 
 ## Páginas legales y contacto (todas las modalidades)
 
 `/terminos`, `/privacidad` y `/contacto` (`/reclamaciones` es su alias) son públicas y usan
-`pages/legal/LegalDocument.tsx`, que pone el aviso **«Borrador pendiente de revisión legal»**. Los datos del
-responsable siguen como `[… pendiente]`.
+`pages/legal/LegalDocument.tsx`, que pone el aviso **«Borrador pendiente de revisión legal»**. Responsable:
+Diego Osvaldo Roman Palomino, `diegoromanwork@gmail.com` (publicado por decisión del propietario).
 
 - Términos: uso de la propia API key (relación directa con el proveedor, límites de gasto, cifrado y
-  revocación), gratuidad, donaciones y sostenibilidad. Sin precios, RUC ni pasarela.
-- Privacidad (Ley 29733): el material se envía solo al proveedor de IA que elija el usuario; las claves se
-  cifran en reposo; encargados Supabase, Cloudflare, AWS Lambda (EE. UU., `us-east-1` por defecto en
-  `deploy-lambda.yml`; cambiar `AWS_REGION` obliga a cambiar el texto) y Resend; la IP solo se usa en memoria y no
-  hay CloudWatch; aviso de que el nivel gratuito de Gemini puede usar los datos para entrenar
-  ([condiciones de la API de Gemini](https://ai.google.dev/gemini-api/terms)); publicidad futura solo
-  contextual, sin venta de datos ni uso de documentos. Un proveedor o encargado nuevo se nombra aquí.
+  revocación), 10 créditos gratuitos por usuario sin compra ni valor monetario, gratuidad, donaciones y
+  sostenibilidad. Sin precios, RUC ni pasarela.
+- Privacidad (Ley 29733), cierta para la VM actual: AWS Lightsail y Supabase en São Paulo, Cloudflare (web y
+  R2; la API va directa a la VM, DNS only), Resend, Google (Gemini de los créditos, login y fuentes de
+  `index.html`) y el proveedor BYOK. Aviso de que el nivel gratuito de Gemini puede usar los datos para
+  entrenar ([condiciones](https://ai.google.dev/gemini-api/terms)), extendido a la clave del servidor mientras
+  no se confirme que es de pago. Publicidad futura solo contextual. Un encargado nuevo se nombra aquí.
+- Plazos publicados: clave de API, borrado inmediato; eliminación de cuenta por correo, 10 días hábiles
+  ([procedimiento manual](../../backend/despliegue/operacion.md#eliminación-de-cuentas-solicitudes-arco));
+  respuestas ARCO 8/20/10 días hábiles (D.S. 016-2024-JUS, art. 69); copias de seguridad previas a cambios,
+  máximo 30 días. Los registros del servidor no tienen plazo fijo: si se configura rotación, actualizar el
+  texto.
+- El corte a Lambda obliga a reescribir ubicación, proxy y registros (anunciado en la sección 9).
 - Contacto: formulario simple (`useSubmitComplaint` en `hooks/useContact.ts`) sobre `POST /complaints`.
   El backend conserva el DTO del antiguo libro de reclamaciones, así que el formulario envía
   `document_id`, `address` y `phone` como `"N/A"` y `amount_cents: null`; muestra el código devuelto.

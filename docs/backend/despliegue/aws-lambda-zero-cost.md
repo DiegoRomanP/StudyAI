@@ -88,7 +88,8 @@ Cada paso lo ejecuta el propietario; ninguno es automático.
 2. Desplegar la Lambda y validar la Function URL con la cabecera: `/health` y `/health/db` → 200; sin
    cabecera → 403.
 3. Asignar `api.studyinflow.app` al Worker (sustituye el registro `A` a la VM). Anotar la IP para revertir.
-4. Probar registro, inicio de sesión, subida, plan completo, refuerzo, asistente y contacto; revisar que
+4. Actualizar la política de privacidad (ubicación, proxy de Cloudflare para la API, registros) en el mismo
+   corte. Probar registro, inicio de sesión, subida, plan completo, refuerzo, asistente y contacto; revisar que
    ningún plan quede en proceso.
 5. Parar los contenedores (`docker compose -f deploy/docker-compose.yml down`) y mantener la VM unos días.
    **Reversión:** levantar los contenedores y restaurar el registro `A` (DNS only).

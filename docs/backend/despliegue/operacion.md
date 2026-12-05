@@ -152,6 +152,25 @@ Reversión y migraciones: ver «Reversión manual» arriba; las migraciones de A
 - **Rate limits (`app/api/v1/routes/admin.py`):**
   - `admin_read`: **60/min** en `GET /admin/overview`, `GET /admin/users` y `GET /admin/users/{user_id}`.
 
+## Registros técnicos y conservación
+
+uvicorn escribe el log de acceso (con la IP real del cliente, por `--proxy-headers`) en stdout y Docker lo
+guarda. `deploy/docker-compose.yml` no configura rotación (`logging`), así que duran lo que dure el contenedor.
+La política de privacidad lo declara así; cualquier cambio de retención obliga a actualizarla.
+
+## Eliminación de cuentas (solicitudes ARCO)
+
+No hay endpoint ni script. Plazo publicado: **10 días hábiles**. El borrado es manual, con copia previa y
+aprobación del propietario antes de ejecutar nada contra la base:
+
+1. Confirmar que la solicitud llega desde el correo de la cuenta.
+2. Borrar en R2 los originales y figuras de sus documentos.
+3. Borrar en la base `document_chunks` de sus documentos, las filas de sus metas, planes, sesiones y tests,
+   las tablas con su `user_id`, sus mensajes de `complaints` (se relacionan por correo) y la fila de `users`.
+4. Borrar el usuario en Supabase → Authentication.
+5. Responder al solicitante. Las copias de seguridad previas a migraciones se eliminan en máximo 30 días desde
+   su creación.
+
 ## Pendiente
 
 Pruebas de humo en producción (checklist de la fase X) y runbook de reversión: se anotan aquí al ejecutarlas.
