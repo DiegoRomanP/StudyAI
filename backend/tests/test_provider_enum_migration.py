@@ -72,6 +72,7 @@ def test_postgres_enum_backfill_runs_after_create_all_and_commits(monkeypatch):
         "_ensure_llm_verification_columns",
         "_ensure_adaptive_route_columns",
         "_ensure_adaptive_content_columns",
+        "_ensure_activity_columns",
         "_seed_default_user",
         "_seed_products",
         "sync_id_sequences",
@@ -149,9 +150,7 @@ def test_alembic_0005_chains_from_0004_and_purges_retired_rows_on_sqlite(monkeyp
     alembic_ini = Path(__file__).resolve().parents[1] / "alembic.ini"
     cfg = Config(str(alembic_ini))
     script = ScriptDirectory.from_config(cfg)
-    head = script.get_current_head()
-    assert head == "0005_byok_five_providers"
-    rev = script.get_revision(head)
+    rev = script.get_revision("0005_byok_five_providers")
     assert rev is not None and rev.down_revision == "0004_admin_role_and_ledger_audit"
 
     db_url = f"sqlite:///{tmp_path / 'mig0005.db'}"
@@ -179,7 +178,7 @@ def test_alembic_0005_chains_from_0004_and_purges_retired_rows_on_sqlite(monkeyp
                 {"id": idx, "prov": prov},
             )
 
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, "0005_byok_five_providers")
     with mig_engine.connect() as conn:
         remaining = [row[0] for row in conn.execute(text("SELECT provider FROM llm_credentials")).all()]
     mig_engine.dispose()

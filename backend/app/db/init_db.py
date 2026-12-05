@@ -108,6 +108,7 @@ def _create_schema() -> None:
     _ensure_llm_verification_columns()
     _ensure_adaptive_route_columns()
     _ensure_adaptive_content_columns()
+    _ensure_activity_columns()
 
 
 def _enable_row_level_security() -> None:
@@ -311,6 +312,11 @@ def _ensure_adaptive_content_columns() -> None:
             "assessment_state": "VARCHAR(16)",
         },
     )
+
+
+def _ensure_activity_columns() -> None:
+    for table in ("documents", "plans", "sessions", "quizzes"):
+        _add_missing_columns(table, {"updated_at": "TIMESTAMP"})
 
 
 def _ensure_llm_verification_columns() -> None:

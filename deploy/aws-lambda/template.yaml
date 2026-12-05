@@ -15,6 +15,7 @@ Parameters:
   OriginVerifySecret:
     Type: String
     NoEcho: true
+    MinLength: 32
   SupabaseUrl:
     Type: String
   SupabaseJwksUrl:
@@ -72,8 +73,8 @@ Resources:
       Timeout: 900
       ReservedConcurrentExecutions: 2
       EventInvokeConfig:
-        MaximumRetryAttempts: 1
-        MaximumEventAgeInSeconds: 3600
+        MaximumRetryAttempts: 0
+        MaximumEventAgeInSeconds: 900
       Role: !GetAtt WorkerFunctionRole.Arn
       Environment:
         Variables:
@@ -87,6 +88,7 @@ Resources:
           LOG_LEVEL: WARNING
           DATABASE_URL: !Ref DatabaseUrl
           SECRET_KEY: !Ref SecretKey
+          ORIGIN_VERIFY_SECRET: !Ref OriginVerifySecret
           SUPABASE_URL: !Ref SupabaseUrl
           SUPABASE_JWKS_URL: !Ref SupabaseJwksUrl
           SUPABASE_PUBLISHABLE_KEY: !Ref SupabasePublishableKey

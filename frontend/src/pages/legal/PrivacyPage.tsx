@@ -3,7 +3,7 @@ import { LegalDocument } from "./LegalDocument";
 const PROCESSORS = [
   { name: "Supabase", purpose: "Cuentas, inicio de sesión y base de datos", place: "EE. UU." },
   { name: "Cloudflare", purpose: "Alojamiento de la web, proxy de API y almacenamiento de tus documentos", place: "Global (EE. UU. y otros)" },
-  { name: "Amazon Web Services (AWS Lambda)", purpose: "Procesamiento serverless bajo demanda de tus documentos y planes", place: "Brasil (São Paulo) y EE. UU." },
+  { name: "Amazon Web Services (AWS Lambda)", purpose: "Procesamiento serverless bajo demanda de tus documentos y planes", place: "EE. UU." },
   { name: "Resend", purpose: "Envío de correos (confirmación de cuenta y recuperación de contraseña)", place: "EE. UU." },
   {
     name: "Proveedor de IA elegido por ti (Anthropic, OpenAI, Google, DeepSeek o xAI)",
@@ -29,7 +29,10 @@ export function PrivacyPage() {
           <li>Clave de API (BYOK): la clave del proveedor de IA que decidas conectar, guardada cifrada en reposo con Fernet.</li>
           <li>Material de estudio: los documentos que subes y el texto que extraemos de ellos.</li>
           <li>Uso del servicio: metas, planes, respuestas a los tests y progreso de estudio.</li>
-          <li>Datos técnicos mínimos para la seguridad: dirección IP y registros de errores.</li>
+          <li>
+            Datos técnicos mínimos para la seguridad: tu dirección IP, que usamos temporalmente en memoria para limitar abusos y no
+            guardamos en nuestra base de datos. No conservamos registros de ejecución en AWS.
+          </li>
         </ul>
       </section>
       <section>
@@ -82,6 +85,11 @@ export function PrivacyPage() {
           OpenAI, Google, DeepSeek o xAI), el cual puede procesarlo fuera del Perú, incluido Estados Unidos y otras jurisdicciones según
           su propia política. Varios de los proveedores de infraestructura anteriores también tratan datos fuera del Perú. Al usar el
           servicio consientes estas transferencias, que se realizan con proveedores que ofrecen garantías adecuadas de protección.
+        </p>
+        <p>
+          <strong>Aviso sobre Gemini:</strong> si usas una clave del nivel gratuito de Google Gemini, Google puede usar lo que envías y
+          las respuestas para mejorar sus productos y entrenar sus modelos, y revisores humanos pueden leerlo; no subas información
+          sensible, confidencial ni personal.
         </p>
       </section>
       <section>

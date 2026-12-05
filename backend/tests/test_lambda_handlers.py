@@ -213,7 +213,8 @@ def test_lambda_packaging_and_sam_template_constraints(tmp_path):
         "AuthType: NONE",
         "ReservedConcurrentExecutions: 5",
         "ReservedConcurrentExecutions: 2",
-        "MaximumRetryAttempts: 1",
+        "MaximumRetryAttempts: 0",
+        "MaximumEventAgeInSeconds: 900",
         "lambda:InvokeFunction",
     ):
         assert required in template
@@ -229,6 +230,9 @@ def test_lambda_packaging_and_sam_template_constraints(tmp_path):
         "AWS::EC2::VPC",
     ):
         assert forbidden not in template
+
+    assert template.count("ORIGIN_VERIFY_SECRET: !Ref OriginVerifySecret") == 2
+    assert "MinLength: 32" in template
 
     build_script = ROOT / "deploy" / "aws-lambda" / "build_zip.sh"
     assert build_script.stat().st_mode & 0o111

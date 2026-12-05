@@ -69,7 +69,8 @@ truncated to 1000 chars, keeping everything already committed. That rollback + g
 recovery is why the pipeline never leaves a plan stuck in `PROCESSING`. A `BackgroundTask` dies with the
 process (`--reload`, crash), so the `lifespan` runs `recover_interrupted_plans` (PROCESSING → FAILED,
 resumable, free use or credit refunded) and `recover_interrupted_reinforcements` (PROCESSING → FAILED, no refund) at
-startup. Asume un solo proceso (ver [../arquitectura/base-de-datos.md](../arquitectura/base-de-datos.md#un-solo-proceso)).
+startup. En Lambda no hay recuperación al arrancar: la Worker las llama con un umbral de 15 min
+(ver [../despliegue/aws-lambda-zero-cost.md](../despliegue/aws-lambda-zero-cost.md)). La del arranque asume un solo proceso (ver [../arquitectura/base-de-datos.md](../arquitectura/base-de-datos.md#un-solo-proceso)).
 
 **Patrón reutilizable**: las máquinas de estado de trabajos en segundo plano (plan, refuerzo) usan UPDATE
 condicional para las transiciones (doble POST = una tarea), UPDATE guardado por estado para el progreso y

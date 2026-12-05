@@ -24,6 +24,11 @@ export default {
     const headers = new Headers(request.headers);
     headers.delete("host");
     headers.set("X-Origin-Verify", env.ORIGIN_VERIFY_SECRET);
+    headers.delete("X-Edge-Client-IP");
+    const clientIp = request.headers.get("CF-Connecting-IP");
+    if (clientIp) {
+      headers.set("X-Edge-Client-IP", clientIp);
+    }
 
     const init = {
       method: request.method,

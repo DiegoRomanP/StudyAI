@@ -14,7 +14,7 @@
 ## Arquitectura
 
 ```
-api.studyinflow.app → Cloudflare Worker (añade X-Origin-Verify) → Function URL → ApiFunction
+api.studyinflow.app → Cloudflare Worker (añade X-Origin-Verify y X-Edge-Client-IP) → Function URL → ApiFunction
 ApiFunction --lambda:InvokeFunction (Event)--> WorkerFunction
 Ambas → Supabase Postgres (Transaction Pooler :6543, NullPool) y Cloudflare R2
 Cron del Worker (cada 4 días, 09:00 UTC) → GET /health/db (evita la pausa de Supabase Free)
@@ -23,7 +23,7 @@ Cron del Worker (cada 4 días, 09:00 UTC) → GET /health/db (evita la pausa de 
 | Función | Handler | Memoria · timeout | Concurrencia reservada | Reintentos |
 |---|---|---|---|---|
 | `<stack>-api` | `lambda_handler.handler` (Mangum, `lifespan="off"`) | 512 MB · 60 s | 5 | — |
-| `<stack>-worker` | `worker_handler.handler` (`index_document`, `generate_plan`, `generate_reinforcement`) | 1024 MB · 900 s | 2 | 1, evento válido 1 h |
+| `<stack>-worker` | `worker_handler.handler` (`index_document`, `generate_plan`, `generate_reinforcement`) | 1024 MB · 900 s | 2 | 0, evento válido 15 min |
 
 - **Sin CloudWatch:** ningún rol tiene permisos `logs:*`; no se crean log groups.
 - **Presupuesto:** `AWS::Budgets::Budget` mensual de 5 USD con avisos por correo al 20 % (1 USD) y al 100 %
@@ -46,13 +46,14 @@ comprimido. `--dry-run` omite `pip install`. En Lambda no hay RAG semántico: em
    bucket R2 y sus claves. Copia de seguridad de la base antes de la primera migración (`0005` borra las
    credenciales de proveedores retirados).
 2. **Secrets de GitHub:** `DATABASE_URL`, `SECRET_KEY` (**la misma de la VM**, o las claves guardadas dejan
-   de descifrarse), `ORIGIN_VERIFY_SECRET`, `SUPABASE_URL`, `SUPABASE_JWKS_URL`, `SUPABASE_PUBLISHABLE_KEY`,
+   de descifrarse), `ORIGIN_VERIFY_SECRET` (≥ 32 caracteres), `SUPABASE_URL`, `SUPABASE_JWKS_URL`, `SUPABASE_PUBLISHABLE_KEY`,
    `S3_ENDPOINT_URL`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `AWS_ACCESS_KEY_ID`,
    `AWS_SECRET_ACCESS_KEY`, `BUDGET_ALERT_EMAIL`. Variables opcionales: `AWS_REGION`, `SAM_STACK_NAME`,
    `PUBLIC_APP_URL`, `PUBLIC_API_URL`, `CORS_ORIGINS`, `S3_REGION`.
 3. **Deploy Lambda** (`workflow_dispatch`): `alembic upgrade head` → `build_zip.sh` → `sam deploy`. La Lambda
-   nunca migra (`RUNNING_IN_LAMBDA=true`). El último paso comprueba `api.studyinflow.app/health`, que hasta el
-   corte sigue respondiendo la VM: valida la Function URL aparte (salida `ApiFunctionUrl`).
+   nunca migra (`RUNNING_IN_LAMBDA=true`). El último paso comprueba `/health/db` en la
+   Function URL (salida `ApiFunctionUrl`): 200 con `X-Origin-Verify` y 403 sin ella. No usa el dominio, que hasta
+   el corte sigue respondiendo la VM.
 4. **Cloudflare Worker**, desde `deploy/cloudflare-worker/`:
    ```bash
    npx wrangler secret put LAMBDA_FUNCTION_URL
@@ -69,10 +70,12 @@ Resolver o aceptar antes del corte:
 - **Cuerpo máximo de 6 MB** por petición síncrona en Lambda (menos en binario, que viaja en base64);
   `MAX_UPLOAD_MB` es 25. Las subidas grandes fallarán.
 - **60 s** de timeout en la API: las llamadas síncronas al LLM (asistente) que tarden más se cortan.
-- **Sin recuperación de tareas interrumpidas:** si la Worker agota 900 s o muere, el plan, refuerzo o
-  corrección puede quedar en proceso; `recover_interrupted_*` no corre en Lambda.
-- **Rate limit** en memoria por instancia y la IP vista es la de Cloudflare, no la del cliente: los límites
-  por IP (`complaints`, `new_account`) pasan a ser casi globales.
+- **Recuperación de tareas interrumpidas diferida:** la Worker no reintenta (gastaría de nuevo los tokens del
+  usuario) y descarta eventos de más de 15 min. Cada invocación de la Worker marca su fila (`updated_at`) y
+  pasa a FAILED (corrección: `open`) lo que lleve más de 15 min sin escribirse, incluidos documentos
+  `PENDING`. Sin otra invocación, lo atascado sigue en proceso.
+- **Rate limit** en memoria por instancia: cada límite se cuenta por instancia, no globalmente. La IP del
+  cliente llega en `X-Edge-Client-IP` desde el Worker.
 - `task_slots` no limita en la Worker; solo la concurrencia reservada.
 - Migrar antes de desplegar: mantener las migraciones aditivas.
 

@@ -44,6 +44,8 @@ servidor la tiene (la tabla `document_chunks` la crea el propio `_PgVectorStore`
 `0002_reinforcement_charge` añade `sessions.reinforcement_charge_ledger_id` (reembolso tras un reinicio).
 `0005_byok_five_providers` añade `'XAI'` al enum `llmprovidername` (Postgres) y borra las credenciales de
 proveedores retirados; no toca tablas contables y su `downgrade` no hace nada.
+`0006_activity_timestamps` añade `updated_at` (nullable) a `documents`, `plans`, `sessions` y `quizzes`;
+su backfill en SQLite es `_ensure_activity_columns()`.
 `0004_admin_role_and_ledger_audit` añade `users.is_admin` (`BOOLEAN NOT NULL DEFAULT FALSE`), `credit_ledger.actor_user_id` (FK nullable a `users.id` con `ondelete="SET NULL"`) y `credit_ledger.note` (`VARCHAR(255)` nullable); su backfill en SQLite (`self_hosted`) es `_ensure_admin_and_ledger_audit_columns()` en `init_db.py`.
 
 ## SQLite
@@ -100,3 +102,6 @@ Runs the same code: `pip install -r requirements-saas.txt` (psycopg 3) and
 
 La recuperación al arrancar (`recover_interrupted_plans`, `recover_interrupted_reinforcements`) **asume un
 único proceso backend**: con varios workers, uno que arranca fallaría las generaciones vivas de los otros.
+En Lambda no corre al arrancar: `worker_handler.py` llama a las mismas funciones con un umbral de 15 min
+sobre `updated_at` (`ActivityMixin` en `documents`, `plans`, `sessions` y `quizzes`; migración
+`0006_activity_timestamps`, aditiva; `NULL` en filas anteriores cuenta como antigua).

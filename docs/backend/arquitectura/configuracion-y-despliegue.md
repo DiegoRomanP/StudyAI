@@ -57,7 +57,7 @@ Todas con default seguro (self-hosted/demo); `tests/conftest.py` las fuerza vac�
 | `TASK_DISPATCHER` | `background` | `background` (`BackgroundTasks`) \| `lambda_async` (`core/task_dispatcher.py`) |
 | `LAMBDA_WORKER_FUNCTION_NAME` | vacío | Obligatoria al despachar con `lambda_async` |
 | `RUNNING_IN_LAMBDA` | `false` | Fuerza `NullPool`; `main.py` no ejecuta `init_db()` ni la recuperación de tareas interrumpidas |
-| `ORIGIN_VERIFY_SECRET` | vacío | Si se define, toda petición HTTP sin `X-Origin-Verify` igual recibe 403 |
+| `ORIGIN_VERIFY_SECRET` | vacío | Si se define, toda petición HTTP sin `X-Origin-Verify` igual recibe 403. Con `RUNNING_IN_LAMBDA` en saas + producción es obligatorio (≥ 32 caracteres, también en la Worker): el arranque falla sin él |
 | `LOG_LEVEL` | `INFO` | Nivel de log |
 | `RATE_LIMIT_ENABLED` | `true` | Límites por usuario/IP (solo actúan en `saas`); `tests/conftest.py` lo pone a `false` |
 
@@ -122,13 +122,17 @@ Nuevo límite: `dependencies=[Depends(rate_limit("bucket", limit=..., window_sec
 worker** (como la recuperación al arrancar); con varios, pasar a Redis. Cada 60 s se borran las claves
 sin golpes en su ventana, así que rotar IPs no hace crecer la memoria sin límite.
 
-En Lambda cada instancia tiene su propia memoria y la IP vista es la del proxy de Cloudflare: ver
+En Lambda cada instancia tiene su propia memoria: ver
 [las limitaciones del despliegue serverless](../despliegue/aws-lambda-zero-cost.md#limitaciones-conocidas).
 
 IP real (despliegue con Caddy): Caddy sobrescribe `X-Forwarded-For` con la IP del cliente (no confía en la que llega) y uvicorn
 corre con `--proxy-headers` y `FORWARDED_ALLOW_IPS="*"` (`deploy/docker-compose.yml`). Es seguro porque
 `api` solo se `expose` a la red interna de Docker: nadie llega sin pasar por Caddy. Sin esa variable,
 uvicorn solo confía en `127.0.0.1` y la cabecera se ignora.
+
+IP real (Lambda): el Cloudflare Worker borra cualquier `X-Edge-Client-IP` del cliente y la fija con
+`CF-Connecting-IP`; `core/edge.py::client_host` solo la usa si `X-Origin-Verify` es válida. En cualquier otro
+caso vale `request.client.host`.
 
 ## Autenticación (`AUTH_MODE`)
 

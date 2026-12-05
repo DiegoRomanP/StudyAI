@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.core.auth import SupabaseTokenVerifier
 from app.core.config import get_settings
+from app.core.edge import client_host
 from app.core.exceptions import AuthenticationError, ForbiddenError, NotFoundError
 from app.db.session import get_db
 from app.models.user import User
@@ -45,8 +46,7 @@ def get_current_user(
     if get_settings().AUTH_MODE == "supabase":
         if creds is None:
             raise AuthenticationError("Inicia sesión para continuar.", "AUTH_REQUIRED")
-        host = request.client.host if request.client else None
-        return get_or_create_supabase_user(db, verifier.verify(creds.credentials), client_host=host)
+        return get_or_create_supabase_user(db, verifier.verify(creds.credentials), client_host=client_host(request))
     user = db.get(User, DEFAULT_USER_ID)
     if user is None:
         # Self-heal in case the seed was skipped.

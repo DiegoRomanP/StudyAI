@@ -13,7 +13,7 @@ background task, or a double POST can never apply two writes or spend two uses.
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
@@ -58,11 +58,11 @@ _NOT_AVAILABLE = ConflictError("Este repaso no admite refuerzo con IA.", "REINFO
 _GENERIC_FAILURE = "No se pudo generar el refuerzo. Inténtalo de nuevo."
 
 
-def recover_interrupted_reinforcements(db: Session) -> None:
+def recover_interrupted_reinforcements(db: Session, before: datetime | None = None) -> None:
     """At startup no task is alive: mark interrupted reinforcements as failed (a free use is not given back)."""
     result = db.execute(
         update(StudySession)
-        .where(StudySession.reinforcement_status == Status.PROCESSING)
+        .where(StudySession.reinforcement_status == Status.PROCESSING, StudySession.stale(before))
         .values(
             reinforcement_status=Status.FAILED,
             reinforcement_error="El refuerzo se interrumpió porque el servidor se reinició. Inténtalo de nuevo.",
@@ -172,7 +172,7 @@ def _refund(db: Session, user_id: int, spent: date | None) -> None:
         return
     try:
         FreeAiQuota(db).refund(user_id, spent)
-    except Exception:  # noqa: BLE001 - bookkeeping must never hide the real outcome
+    except Exception:  # noqa: BLE001
         db.rollback()
         logger.warning("Could not refund the AI charge for user %s", user_id)
 

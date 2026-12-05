@@ -9,7 +9,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.algorithms.adaptive_route import adaptive_item_passed, is_adaptive_result
 from app.db.base import Base
-from app.models.mixins import TimestampMixin
+from app.models.mixins import ActivityMixin, TimestampMixin
 
 
 class QuestionType(str, enum.Enum):
@@ -17,7 +17,7 @@ class QuestionType(str, enum.Enum):
     MULTIPLE_CHOICE = "MULTIPLE_CHOICE"
 
 
-class Quiz(TimestampMixin, Base):
+class Quiz(ActivityMixin, TimestampMixin, Base):
     __tablename__ = "quizzes"
 
     id: Mapped[int] = mapped_column(primary_key=True)

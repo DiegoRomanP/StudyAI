@@ -53,10 +53,10 @@ class QuizRepository(BaseRepository[Quiz]):
         self.db.execute(stmt)
         self.db.commit()
 
-    def recover_interrupted_grading(self) -> int:
+    def recover_interrupted_grading(self, before: datetime | None = None) -> int:
         result = self.db.execute(
             update(Quiz)
-            .where(Quiz.assessment_state == "grading")
+            .where(Quiz.assessment_state == "grading", Quiz.stale(before))
             .values(assessment_state="open")
         )
         self.db.commit()

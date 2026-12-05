@@ -360,19 +360,19 @@ _INTERRUPTED_MESSAGE = (
 )
 
 
-def recover_interrupted_plans(db: Session) -> None:
+def recover_interrupted_plans(db: Session, before: datetime | None = None) -> None:
     """At startup, a PROCESSING plan has no live task left: make it resumable and refund it.
 
     Assumes a single backend process (the SQLite MVP); with several workers this would
     fail the live generations of the others.
     """
     interrupted = db.execute(
-        select(Plan.id, Plan.user_id).where(Plan.status == PlanStatus.PROCESSING)
+        select(Plan.id, Plan.user_id).where(Plan.status == PlanStatus.PROCESSING, Plan.stale(before))
     ).all()
     for plan_id, user_id in interrupted:
         db.execute(
             update(Plan)
-            .where(Plan.id == plan_id, Plan.status == PlanStatus.PROCESSING)
+            .where(Plan.id == plan_id, Plan.status == PlanStatus.PROCESSING, Plan.stale(before))
             .values(status=PlanStatus.FAILED, error_message=_INTERRUPTED_MESSAGE)
         )
         db.commit()

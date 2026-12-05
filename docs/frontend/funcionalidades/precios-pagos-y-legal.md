@@ -30,7 +30,10 @@ responsable siguen como `[… pendiente]`.
 - Términos: uso de la propia API key (relación directa con el proveedor, límites de gasto, cifrado y
   revocación), gratuidad, donaciones y sostenibilidad. Sin precios, RUC ni pasarela.
 - Privacidad (Ley 29733): el material se envía solo al proveedor de IA que elija el usuario; las claves se
-  cifran en reposo; encargados Supabase, Cloudflare, AWS Lambda y Resend; publicidad futura solo
+  cifran en reposo; encargados Supabase, Cloudflare, AWS Lambda (EE. UU., `us-east-1` por defecto en
+  `deploy-lambda.yml`; cambiar `AWS_REGION` obliga a cambiar el texto) y Resend; la IP solo se usa en memoria y no
+  hay CloudWatch; aviso de que el nivel gratuito de Gemini puede usar los datos para entrenar
+  ([condiciones de la API de Gemini](https://ai.google.dev/gemini-api/terms)); publicidad futura solo
   contextual, sin venta de datos ni uso de documentos. Un proveedor o encargado nuevo se nombra aquí.
 - Contacto: formulario simple (`useSubmitComplaint` en `hooks/useContact.ts`) sobre `POST /complaints`.
   El backend conserva el DTO del antiguo libro de reclamaciones, así que el formulario envía

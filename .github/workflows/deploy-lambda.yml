@@ -83,4 +83,15 @@ jobs:
               "BudgetAlertEmail=${{ secrets.BUDGET_ALERT_EMAIL }}"
 
       - name: Verify health endpoint
-        run: curl -fsS https://api.studyinflow.app/health
+        env:
+          STACK_NAME: ${{ vars.SAM_STACK_NAME || 'studyai-prod' }}
+          ORIGIN_VERIFY_SECRET: ${{ secrets.ORIGIN_VERIFY_SECRET }}
+        run: |
+          url=$(aws cloudformation describe-stacks --stack-name "$STACK_NAME" \
+            --query "Stacks[0].Outputs[?OutputKey=='ApiFunctionUrl'].OutputValue" --output text)
+          url="${url%/}/health/db"
+          check=(curl -sS -o /dev/null -w '%{http_code}' --max-time 60 --retry 3)
+          with=$(printf 'X-Origin-Verify: %s\n' "$ORIGIN_VERIFY_SECRET" | "${check[@]}" -H @- "$url")
+          without=$("${check[@]}" "$url")
+          echo "health/db: with header $with, without header $without"
+          [ "$with" = 200 ] && [ "$without" = 403 ]

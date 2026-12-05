@@ -88,6 +88,13 @@ describe("legal pages", () => {
     expect(body).toMatch(/cero venta de datos personales/i);
   });
 
+  it("privacy matches the deployed infrastructure and warns about the Gemini free tier", () => {
+    renderAt("/privacidad");
+    const body = document.body.textContent ?? "";
+    expect(body).not.toMatch(/Brasil|São Paulo|registros de errores/i);
+    expect(body).toMatch(/nivel gratuito de Google Gemini[^.]*entrenar/i);
+  });
+
   it("the contact form sends compatible ComplaintCreate fields without amount or RUC", () => {
     renderAt("/reclamaciones");
 
