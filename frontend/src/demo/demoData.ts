@@ -23,10 +23,9 @@ export const DEMO_TODAY = {
   minutes: 35,
   topic: "Algoritmos",
   steps: [
-    { label: "Repaso rápido", detail: "5 min" },
-    { label: "Preguntas", detail: "15 min" },
-    { label: "Práctica guiada", detail: "10 min" },
-    { label: "Resumen", detail: "5 min" },
+    { label: "Estudio", detail: "25 min" },
+    { label: "Receso", detail: "5 min" },
+    { label: "Test", detail: "5 min" },
   ],
 };
 

@@ -320,7 +320,7 @@ function DemoPractice() {
         <Card className="space-y-2">
           <p className="flex items-center gap-2 font-medium text-text-primary">
             <Timer aria-hidden="true" className="h-4 w-4 text-action-hover" />
-            Simulacro de 20 preguntas · 30 min
+            Simulacro: el test de una sesión
           </p>
           <p className="text-sm text-text-muted">
             En la app, el simulacro es el test real de cada sesión y tu resultado se guarda en
@@ -450,8 +450,8 @@ function DemoProvider() {
   return (
     <div className="mx-auto max-w-xl space-y-4">
       <div className="space-y-1 text-center">
-        <h1 className="font-display text-2xl font-bold text-text-primary">Conecta tu IA</h1>
-        <p className="text-text-muted">Usa tu propia API key para personalizar tu experiencia.</p>
+        <h1 className="font-display text-2xl font-bold text-text-primary">Tu IA</h1>
+        <p className="text-text-muted">La app incluye 10 créditos gratis de IA. Conectar tu propia API key es opcional.</p>
       </div>
       <div className="grid grid-cols-1 gap-2">
         {DEMO_PROVIDERS.map((item) => (

@@ -28,7 +28,7 @@
   Sin `free_credits_enabled` (o en `self_hosted`) no consulta el saldo y no se muestra nada de créditos.
 - `components/credits/CreditNotice` es la única pieza visual (AiStep, StudySetup, Cuenta, Conectar IA). Nunca
   ofrece compras ni precios. Estados:
-  - con créditos: «IA incluida: N créditos; conecta tu clave para uso ilimitado»;
+  - con créditos: «IA incluida: N créditos; conecta tu clave para seguir sin gastar créditos»;
   - `total = 0` y runtime `UNAVAILABLE`: aviso con CTA «Conectar mi clave»;
   - runtime `USER`: indica que la clave propia no gasta créditos.
 - `onlyEmpty` muestra solo el aviso sin créditos: junto a errores de plan, refuerzo, asistente y evaluación

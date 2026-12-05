@@ -29,7 +29,7 @@ export const PAGE_GUIDES: Record<GuideId, PageGuideContent> = {
   },
   "conectar-ia": {
     title: "¿Necesito conectar una IA?",
-    steps: ["Sin IA conectada, StudyInFlow usa respuestas de ejemplo.", "Guarda clave → Probar → Activar."],
+    steps: ["Tu clave es opcional mientras tengas créditos de IA incluida.", "Guarda clave → Probar → Activar."],
   },
   plan: {
     title: "¿Cómo se crea un plan?",

@@ -68,7 +68,7 @@ export const GLOSSARY: Record<TermId, GlossaryEntry> = {
   proveedorIA: {
     label: "proveedor de IA",
     definition:
-      "El servicio cuyo modelo genera tus planes (Anthropic, OpenAI, Google Gemini, DeepSeek o xAI). Usas tu propia clave y pagas a ese servicio, no a StudyInFlow.",
+      "El servicio cuyo modelo genera tus planes. Puede ser la IA incluida o tu propia clave (Anthropic, OpenAI, Google Gemini, DeepSeek o xAI); con tu clave, pagas a ese proveedor, no a StudyInFlow.",
   },
   modoDemo: {
     label: "modo demo",

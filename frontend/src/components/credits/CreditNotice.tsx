@@ -44,7 +44,7 @@ export function CreditNotice({
         <Coins aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
         {source === "USER"
           ? `Usas tu clave: no gastas créditos. Te quedan ${amount} de IA incluida.`
-          : `IA incluida: ${amount}; conecta tu clave para uso ilimitado.`}
+          : `IA incluida: ${amount}; conecta tu clave para seguir sin gastar créditos.`}
       </p>
       {source !== "USER" && (
         <>

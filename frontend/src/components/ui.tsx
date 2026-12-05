@@ -406,7 +406,7 @@ export function ProgressRing({
   const circumference = 2 * Math.PI * radius;
 
   return (
-    <figure className="flex flex-col items-center gap-2" aria-label={`${label}: ${bounded}%`} role="img">
+    <div className="flex flex-col items-center gap-2" aria-label={`${label}: ${bounded}%`} role="img">
       <div className="relative" style={{ width: size, height: size }}>
         <svg viewBox={`0 0 ${size} ${size}`} className="-rotate-90" aria-hidden="true" focusable="false">
           <defs>
@@ -444,8 +444,8 @@ export function ProgressRing({
           {bounded}%
         </span>
       </div>
-      {caption && <figcaption className="text-center text-sm text-text-muted">{caption}</figcaption>}
-    </figure>
+      {caption && <div className="text-center text-sm text-text-muted">{caption}</div>}
+    </div>
   );
 }
 
