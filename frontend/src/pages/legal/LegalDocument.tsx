@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { PublicLayout } from "../../components/PublicLayout";
 import { Alert } from "../../components/ui";
 
-export const LEGAL_UPDATED = "27 de noviembre de 2026";
+export const LEGAL_UPDATED = "4 de diciembre de 2026";
 
 /** Shared frame of the legal texts: draft notice on top until a lawyer approves them. */
 export function LegalDocument({ title, children }: { title: string; children: ReactNode }) {
