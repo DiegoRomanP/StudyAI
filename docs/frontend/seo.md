@@ -48,6 +48,9 @@ Se escribe `ruta.html` y no `ruta/index.html` porque Cloudflare Pages sirve `x.h
 `x/index.html` en `/x/` (redirige `/x` → `/x/`), lo que contradiría los canonical sin barra final.
 `main.tsx` sigue con `createRoot` (sin hidratación): React sustituye el HTML prerenderizado al arrancar.
 Para añadir una ruta pública indexable: añádela a `PRERENDERED_ROUTES` y a `sitemap.xml`.
+Los `Reveal` y el hero salen con `style="opacity:0"` (estado inicial de Motion). Un `<noscript>` en `index.html` los
+muestra sin JavaScript; con JavaScript la animación sigue igual. Una página sin `description` en `usePageMeta`
+elimina la descripción de la anterior.
 
 ## Redirecciones y 404 (`public/_redirects`)
 
