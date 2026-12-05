@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, Depends, status
@@ -16,6 +17,7 @@ from app.db.session import get_db
 from app.models.user import User
 from app.schemas.quiz import QuizResultResponse
 from app.schemas.session import SessionDetailResponse
+from app.services.ai_charge import AiCharge
 from app.services.quiz_service import QuizService
 from app.services.reinforcement_service import ReinforcementService, generate_reinforcement_task
 from app.services.session_service import SessionService
@@ -78,12 +80,15 @@ def start_reinforcement(
         arguments = (session.id, user.id, spent)
         if run_token is not None:
             arguments = (*arguments, run_token)
+        spent_payload = {"ledger_id": spent.ledger_id} if isinstance(spent, AiCharge) else None
+        if isinstance(spent, date):
+            spent_payload = spent.isoformat()
         get_task_dispatcher().dispatch(
             "generate_reinforcement",
             {
                 "session_id": session.id,
                 "user_id": user.id,
-                "spent": spent.isoformat() if spent else None,
+                "spent": spent_payload,
                 "run_token": run_token,
             },
             background_tasks,

@@ -1,14 +1,17 @@
 from __future__ import annotations
 
+import json
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
 import main
+import worker_handler
 from app.core.config import get_settings
 from app.core.exceptions import LLMError
 from app.db.session import SessionLocal
@@ -21,9 +24,12 @@ from app.models.credit_ledger import CreditLedger
 from app.models.llm_credential import LLMProviderName
 from app.models.plan import Plan, PlanStatus
 from app.models.user import User
-from app.services import plan_service
+from app.services import plan_service, reinforcement_service
+from app.services.ai_charge import AiCharge
 from app.services.plan_service import _refund_plan_use, recover_interrupted_plans
+from app.services.reinforcement_service import generate_reinforcement_task, recover_interrupted_reinforcements
 from tests.helpers import indexed_doc
+from tests.test_reinforcement import _review, tasks  # noqa: F401 - fixture
 
 USER_ID = 1
 
@@ -376,3 +382,139 @@ def test_concurrent_refunds_give_one_credit_back(client, saas, created_plans, mo
         list(pool.map(refund, range(4)))
 
     assert credits() == 1 and reasons(plan_id) == ["plan", "refund"]
+
+
+@pytest.fixture
+def review(client, created_plans) -> int:
+    return _review(client, created_plans, "Refuerzo créditos gratis")[1]
+
+
+def _start(client, review_id):
+    return client.post(f"/sessions/{review_id}/reinforcement")
+
+
+def _reinforcement(client, review_id) -> str:
+    return client.get(f"/sessions/{review_id}").json()["reinforcement_status"]
+
+
+def _recover(before=None):
+    with SessionLocal() as db:
+        recover_interrupted_reinforcements(db, before)
+
+
+def test_reinforcement_spends_the_last_credit_once(client, review, saas, tasks):
+    set_credits(1)
+
+    assert _start(client, review).status_code == 202
+    assert _start(client, review).status_code == 202
+    assert len(tasks) == 1
+    generate_reinforcement_task(*tasks[0])
+
+    assert _reinforcement(client, review) == "READY"
+    _recover()
+    assert credits() == 0 and reasons(review) == ["reinforcement"]
+
+
+def test_a_failed_reinforcement_is_refunded_once_and_a_retry_charges_again(client, review, saas, tasks, monkeypatch):
+    set_credits(1)
+    assert _start(client, review).status_code == 202
+    _break_gemini(monkeypatch)
+
+    generate_reinforcement_task(*tasks[0])
+    generate_reinforcement_task(*tasks[0])
+    _recover()
+
+    assert credits() == 1 and reasons(review) == ["reinforcement", "refund"]
+    assert _start(client, review).status_code == 202
+    assert credits() == 0
+
+
+def test_losing_the_race_for_the_last_credit_releases_the_reinforcement(client, review, saas, tasks, monkeypatch):
+    monkeypatch.setattr(reinforcement_service, "uses_server_ai", lambda *_: True)
+
+    response = _start(client, review)
+
+    assert (response.status_code, response.json()["code"]) == (402, "INSUFFICIENT_CREDITS")
+    assert _reinforcement(client, review) == "NONE" and tasks == []
+
+
+def test_reinforcement_with_own_key_spends_nothing(client, review, saas, tasks, monkeypatch, forget_own_key):
+    _own_key(monkeypatch, client)
+    set_credits(2)
+
+    assert _start(client, review).status_code == 202
+    generate_reinforcement_task(*tasks[0])
+
+    assert _reinforcement(client, review) == "READY"
+    assert credits() == 2 and ledger_rows() == 0
+
+
+def test_a_key_connected_before_the_reinforcement_runs_gives_the_credit_back(
+    client, review, saas, tasks, monkeypatch, forget_own_key
+):
+    set_credits(1)
+    assert _start(client, review).status_code == 202
+    _own_key(monkeypatch, client)
+
+    generate_reinforcement_task(*tasks[0])
+
+    assert _reinforcement(client, review) == "READY"
+    assert credits() == 1 and reasons(review) == ["reinforcement", "refund"]
+
+
+@pytest.mark.parametrize("cancel", [False, True])
+def test_restart_refunds_an_unfinished_reinforcement_once(client, review, saas, tasks, cancel):
+    set_credits(1)
+    _start(client, review)
+    if cancel:
+        client.post(f"/sessions/{review}/reinforcement/cancel")
+
+    _recover(datetime.now(timezone.utc) - timedelta(minutes=15))
+    assert credits() == 0
+    _recover()
+    _recover()
+
+    assert credits() == 1 and reasons(review) == ["reinforcement", "refund"]
+
+
+def test_the_sweep_refunds_and_fails_a_stuck_reinforcement(client, review, saas, tasks):
+    set_credits(1)
+    _start(client, review)
+
+    _recover(datetime.now(timezone.utc) + timedelta(minutes=1))
+
+    assert _reinforcement(client, review) == "FAILED"
+    assert credits() == 1 and reasons(review) == ["reinforcement", "refund"]
+
+
+def test_cancelling_while_the_ai_answers_keeps_the_credit_spent(client, review, saas, tasks, monkeypatch):
+    set_credits(1)
+    _start(client, review)
+    mock = MockLLMProvider()
+
+    def cancel_mid_call(self, **kwargs):
+        client.post(f"/sessions/{review}/reinforcement/cancel")
+        return mock.complete(**kwargs)
+
+    monkeypatch.setattr(GeminiProvider, "complete", cancel_mid_call)
+    generate_reinforcement_task(*tasks[0])
+    _recover()
+
+    assert credits() == 0 and reasons(review) == ["reinforcement"]
+
+
+def test_the_lambda_payload_carries_the_credit(client, review, saas, monkeypatch):
+    sent: list[dict] = []
+    monkeypatch.setattr(
+        "app.api.v1.routes.sessions.get_task_dispatcher",
+        lambda: SimpleNamespace(dispatch=lambda name, payload, *args: sent.append(payload)),
+    )
+    received: list[tuple] = []
+    monkeypatch.setattr(worker_handler, "generate_reinforcement_task", lambda *args: received.append(args))
+    set_credits(1)
+    _start(client, review)
+
+    worker_handler.handler(json.loads(json.dumps({"task": "generate_reinforcement", "payload": sent[0]})))
+
+    assert isinstance(received[0][2], AiCharge)
+    assert credits() == 0

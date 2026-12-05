@@ -30,6 +30,7 @@ from app.services.usage_recorder import UsageRecorder
 from app.llm.output_parsers import parse_llm_json
 from app.llm.prompts import adaptive_session_content, session_content
 from app.llm.prompts.reinforcement import build_reinforcement_prompt
+from app.models.credit_ledger import CreditReason
 from app.models.flashcard import FlashcardReview
 from app.models.goal import Goal, GoalType
 from app.models.plan import Plan
@@ -43,6 +44,7 @@ from app.repositories.adaptive_content_repository import AdaptiveContentReposito
 from app.repositories.document_repository import DocumentRepository
 from app.services.adaptive_content_builder import AdaptiveBuiltContent, build_adaptive_session_content
 from app.services.adaptive_learning_service import AdaptiveLearningService
+from app.services.ai_charge import AiCharge, charge_credit, refund_charge, refund_credit, uses_server_ai
 from app.services.free_ai_quota import FreeAiQuota, uses_free_ai
 from app.services.session_content_builder import build_session_content
 from app.services.session_service import SessionService
@@ -59,7 +61,8 @@ _GENERIC_FAILURE = "No se pudo generar el refuerzo. Inténtalo de nuevo."
 
 
 def recover_interrupted_reinforcements(db: Session, before: datetime | None = None) -> None:
-    """At startup no task is alive: mark interrupted reinforcements as failed (a free use is not given back)."""
+    """At startup no task is alive: refund unpublished credits (a free use is not given back)."""
+    _refund_unpublished_credits(db, before)
     result = db.execute(
         update(StudySession)
         .where(StudySession.reinforcement_status == Status.PROCESSING, StudySession.stale(before))
@@ -72,6 +75,21 @@ def recover_interrupted_reinforcements(db: Session, before: datetime | None = No
     db.commit()
     if result.rowcount:
         logger.warning("Marked %d interrupted reinforcement(s) as failed", result.rowcount)
+
+
+def _refund_unpublished_credits(db: Session, before: datetime | None) -> None:
+    unpublished = (StudySession.reinforcement_status != Status.READY, StudySession.stale(before))
+    rows = db.execute(
+        select(StudySession.id, StudySession.reinforcement_charge_ledger_id).where(
+            StudySession.reinforcement_charge_ledger_id.is_not(None), *unpublished
+        )
+    ).all()
+    for session_id, charge_id in rows:
+        try:
+            refund_credit(db, StudySession.reinforcement_charge_ledger_id, session_id, charge_id, *unpublished)
+        except Exception:  # noqa: BLE001 - the id stays, so the next sweep retries
+            db.rollback()
+            logger.warning("Could not refund the reinforcement credit of session %s", session_id)
 
 
 def _set_status(
@@ -100,7 +118,7 @@ class ReinforcementService:
     def __init__(self, db: Session) -> None:
         self.db = db
 
-    def start(self, user_id: int, session_id: int) -> tuple[StudySession, bool, date | None, str | None]:
+    def start(self, user_id: int, session_id: int) -> tuple[StudySession, bool, date | AiCharge | None, str | None]:
         """Return the session and the scheduling details of this specific claim."""
         session = SessionService(self.db).get_session(user_id, session_id)
         if (
@@ -140,7 +158,15 @@ class ReinforcementService:
             raise _NOT_AVAILABLE
 
         try:
-            spent = FreeAiQuota(self.db).consume(user_id) if uses_free_ai(self.db, user_id) else None
+            spent = None
+            if get_settings().is_saas:
+                if uses_server_ai(self.db, user_id):
+                    spent = AiCharge(charge_credit(
+                        self.db, user_id, CreditReason.REINFORCEMENT,
+                        StudySession.reinforcement_charge_ledger_id, session_id,
+                    ))
+            elif uses_free_ai(self.db, user_id):
+                spent = FreeAiQuota(self.db).consume(user_id)
         except Exception:
             # No task will run (over the limit / no credits, or an unexpected error): release the claim.
             self.db.rollback()
@@ -166,15 +192,14 @@ class ReinforcementService:
         return session
 
 
-def _refund(db: Session, user_id: int, spent: date | None) -> None:
-    """Give the free use back on the day it was spent. Never raises."""
-    if spent is None:
-        return
-    try:
-        FreeAiQuota(db).refund(user_id, spent)
-    except Exception:  # noqa: BLE001
-        db.rollback()
-        logger.warning("Could not refund the AI charge for user %s", user_id)
+def _keep_charge(db: Session, session_id: int, spent: date | AiCharge | None) -> None:
+    if isinstance(spent, AiCharge):
+        db.execute(
+            update(StudySession)
+            .where(StudySession.id == session_id, StudySession.reinforcement_charge_ledger_id == spent.ledger_id)
+            .values(reinforcement_charge_ledger_id=None)
+        )
+        db.commit()
 
 
 def _claim_publication(db: Session, session_id: int, run_token: str | None) -> bool:
@@ -281,7 +306,7 @@ def _generate_adaptive_content(
 
 
 def generate_reinforcement_task(
-    session_id: int, user_id: int, spent: date | None, run_token: str | None = None
+    session_id: int, user_id: int, spent: date | AiCharge | None, run_token: str | None = None
 ) -> None:
     """Background worker: builds the reinforcement content for one review session."""
     db = SessionLocal()
@@ -289,11 +314,11 @@ def generate_reinforcement_task(
     try:
         session = db.get(StudySession, session_id)
         if session is None:  # the plan was deleted in the meantime
-            _refund(db, user_id, spent)
+            refund_charge(db, user_id, spent)
             return
         plan = db.get(Plan, session.plan_id)
         if plan is None:
-            _refund(db, user_id, spent)
+            refund_charge(db, user_id, spent)
             return
         if plan.content_version == 2 and (
             run_token is None
@@ -301,11 +326,11 @@ def generate_reinforcement_task(
             or session.reinforcement_status != Status.PROCESSING
             or session.status != SessionStatus.PENDING
         ):
-            _refund(db, user_id, spent)
+            refund_charge(db, user_id, spent)
             return
         goal = db.get(Goal, plan.goal_id)
         if goal is None:
-            _refund(db, user_id, spent)
+            refund_charge(db, user_id, spent)
             return
         goal_text = f"{goal.title}. {goal.description}".strip()
         try:
@@ -313,12 +338,16 @@ def generate_reinforcement_task(
             if plan.content_version == 2 and plan.generation_goal_type is not None:
                 goal_type = GoalType(plan.generation_goal_type)
             config = GoalStrategyFactory.create(goal_type).get_session_config()
-            llm = get_llm_provider(db, user_id)
+            if isinstance(spent, AiCharge) and not uses_server_ai(db, user_id, True):
+                refund_charge(db, user_id, spent)
+                spent = None
+            llm = get_llm_provider(db, user_id, isinstance(spent, AiCharge))
             recorder = UsageRecorder(user_id=user_id, plan_id=plan.id, session_id=session_id)
             if plan.content_version == 2:
                 adaptive = _generate_adaptive_content(db, llm, session, plan, goal_text, config, recorder)
                 if not _claim_publication(db, session_id, run_token):
                     db.rollback()
+                    _keep_charge(db, session_id, spent)
                     return
                 _publish_adaptive_content(db, session, adaptive)
                 db.commit()
@@ -347,6 +376,7 @@ def generate_reinforcement_task(
                 raise LLMError("La IA no devolvió material de refuerzo válido.", code="LLM_INVALID_RESPONSE")
             if not _claim_publication(db, session_id, run_token):
                 db.rollback()
+                _keep_charge(db, session_id, spent)
                 return
             db.refresh(session)
             session.material.content_markdown = content.material_markdown
@@ -363,7 +393,7 @@ def generate_reinforcement_task(
                 db, session_id, Status.FAILED, only_if=[Status.PROCESSING],
                 error=message, run_token=run_token,
             )
-            _refund(db, user_id, spent)
+            refund_charge(db, user_id, spent)
             logger.error(
                 "Reinforcement failed for session %s (code=%s)", session_id, getattr(exc, "code", "UNKNOWN")
             )
