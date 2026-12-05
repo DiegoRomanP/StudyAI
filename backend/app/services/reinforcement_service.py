@@ -172,7 +172,7 @@ def _refund(db: Session, user_id: int, spent: date | None) -> None:
         return
     try:
         FreeAiQuota(db).refund(user_id, spent)
-    except Exception:  # noqa: BLE001 - bookkeeping must never hide the real outcome
+    except Exception:  # noqa: BLE001
         db.rollback()
         logger.warning("Could not refund the AI charge for user %s", user_id)
 

@@ -108,7 +108,6 @@ export default function App() {
       <Route path="/registro" element={<SignupPage />} />
       <Route path="/recuperar" element={<RecoverPage />} />
       <Route path="/restablecer" element={<ResetPasswordPage />} />
-      {/* Public pages: legal texts and contact. */}
       <Route path="/terminos" element={<TermsPage />} />
       <Route path="/privacidad" element={<PrivacyPage />} />
       <Route path="/contacto" element={<ComplaintsPage />} />

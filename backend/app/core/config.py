@@ -76,11 +76,6 @@ class Settings(BaseSettings):
     LLM_PRICES_USD_PER_MTOK: dict[str, list[float]] = {}
     LLM_MAX_RETRIES: int = Field(default=3, ge=1)
     LLM_MAX_RATE_LIMIT_RETRIES: int = Field(default=6, ge=0)
-    # 4096-token generations on a large hosted model (NVIDIA NIM's 70B/405B
-    # models, free-tier OpenRouter models under load, etc.) can legitimately
-    # take well over a minute; plan generation runs as a background task, so
-    # a generous timeout costs nothing and avoids spurious "generation failed"
-    # results from calls that were simply still working.
     LLM_TIMEOUT_SECONDS: float = Field(default=180.0, gt=0, allow_inf_nan=False)
     # A generation may make several attempts, but no individual provider call
     # should occupy a worker indefinitely.
@@ -135,8 +130,6 @@ class Settings(BaseSettings):
     APP_ENV: str = "production"
     PUBLIC_APP_URL: str = "http://localhost:5173"
     PUBLIC_API_URL: str = "http://localhost:8001"
-    # self_hosted: today's behaviour (demo user, own key, Ollama, mock allowed).
-    # saas: the learner's own key only; never the mock, never a server key.
     DEPLOYMENT_MODE: Literal["self_hosted", "saas"] = "self_hosted"
     SECRET_KEY: str = DEFAULT_SECRET_KEY
     # NoDecode: pydantic-settings otherwise tries to json.loads() env values for
@@ -161,7 +154,6 @@ class Settings(BaseSettings):
     S3_SECRET_ACCESS_KEY: str = ""
     S3_REGION: str = "auto"
 
-    # --- Lambda / Edge / Logging ---------------------------------------------
     ORIGIN_VERIFY_SECRET: str = ""
     TASK_DISPATCHER: Literal["background", "lambda_async"] = "background"
     LAMBDA_WORKER_FUNCTION_NAME: str = ""
